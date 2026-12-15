@@ -1,4 +1,5 @@
 use super::super::prelude::*;
+use crate::semantics::simple_read;
 
 impl<'unit> Emitter<'unit> {
     pub(super) fn read_snapshot(&mut self, operand: &SyntaxNode) -> String {
@@ -316,32 +317,6 @@ impl<'unit> Emitter<'unit> {
                     > 1
     }
 
-    pub(super) fn staged_read_snapshot(
-        &mut self,
-        operand: &SyntaxNode,
-        setup: &mut String,
-        index: &mut usize,
-    ) -> String {
-        let value = self.read_snapshot(operand);
-        let name = format!("__terrane_native_snapshot_{index}");
-        *index += 1;
-        write!(setup, "let {name} = {value}; ").expect("writing to a String cannot fail");
-        format!("&{name}")
-    }
-    pub(super) fn staged_native_value_argument(
-        &mut self,
-        operand: &SyntaxNode,
-        value_type: ValueType,
-        setup: &mut String,
-        index: &mut usize,
-    ) -> String {
-        let value = self.expression_as(operand, value_type);
-        let name = format!("__terrane_native_value_{index}");
-        *index += 1;
-        write!(setup, "let {name} = {value}; ").expect("writing to a String cannot fail");
-        format!("&{name}")
-    }
-
     pub(super) fn staged_native_future_receiver(
         receiver: impl std::fmt::Display,
         setup: &mut String,
@@ -405,6 +380,11 @@ impl<'unit> Emitter<'unit> {
         }
     }
 
+    pub(super) fn implicitly_borrows_iteration(&self, collection_type: Option<&ValueType>) -> bool {
+        collection_type
+            .is_some_and(|ty| crate::semantics::implicitly_borrows_iteration(self.package, ty))
+    }
+
     pub(super) fn for_iterable_source(
         &mut self,
         collection: &SyntaxNode,
@@ -412,12 +392,19 @@ impl<'unit> Emitter<'unit> {
         collection_type: Option<&ValueType>,
         text_iteration: Option<(String, String, crate::semantics::TextUnit)>,
         loop_index: usize,
+        borrowed_iteration: bool,
     ) -> (String, Option<crate::semantics::TextUnit>) {
         let (expression, unit) = if let Some((setup, source, unit)) = text_iteration {
             if !setup.is_empty() {
                 self.line(&setup);
             }
             (source, Some(unit))
+        } else if borrowed_iteration {
+            let (setup, reference) = self.operand_reference_parts(collection, false);
+            if !setup.is_empty() {
+                self.line(&setup);
+            }
+            (reference, None)
         } else if matches!(
             collection_type,
             Some(ValueType::List(item) | ValueType::Tuple(item, _))
@@ -477,6 +464,7 @@ impl<'unit> Emitter<'unit> {
         collection_type: Option<ValueType>,
         native: bool,
         text_unit: Option<crate::semantics::TextUnit>,
+        borrowed_iteration: bool,
     ) -> String {
         if let Some(unit) = text_unit {
             match unit {
@@ -498,6 +486,8 @@ impl<'unit> Emitter<'unit> {
             }
         } else if native {
             format!("{source}.iter()")
+        } else if borrowed_iteration {
+            format!("{source}.terrane_borrowing_iterator()")
         } else {
             Self::iterable_constructor(collection_type, source)
         }
@@ -513,15 +503,4 @@ fn read_root(mut operand: &SyntaxNode) -> &SyntaxNode {
         operand = inner;
     }
     operand
-}
-
-fn simple_read(operand: &SyntaxNode) -> bool {
-    matches!(
-        operand.kind,
-        SyntaxKind::Name
-            | SyntaxKind::Literal
-            | SyntaxKind::GroupExpression
-            | SyntaxKind::MemberExpression
-            | SyntaxKind::IndexExpression
-    ) && operand.children.iter().all(simple_read)
 }

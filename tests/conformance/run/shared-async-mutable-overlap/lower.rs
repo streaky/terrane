@@ -133,14 +133,11 @@ fn main() {
             let __terrane_shared_argument_0 = terrane_int_support::Int::from(4_i128);
             let __terrane_shared_argument_1 = started_left.sender;
             let __terrane_shared_argument_2 = gate_left.receiver;
-            let __terrane_shared_argument_3 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_4 = __terrane_shared_argument_1;
-            let __terrane_shared_argument_5 = __terrane_shared_argument_2;
             Accumulator::__terrane_shared_async_add(
                 __terrane_shared_call_handle,
-                __terrane_shared_argument_3,
-                __terrane_shared_argument_4,
-                __terrane_shared_argument_5,
+                __terrane_shared_argument_0,
+                __terrane_shared_argument_1,
+                __terrane_shared_argument_2,
             )
         };
         right_call = {
@@ -148,14 +145,11 @@ fn main() {
             let __terrane_shared_argument_0 = terrane_int_support::Int::from(7_i128);
             let __terrane_shared_argument_1 = started_right.sender;
             let __terrane_shared_argument_2 = gate_right.receiver;
-            let __terrane_shared_argument_3 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_4 = __terrane_shared_argument_1;
-            let __terrane_shared_argument_5 = __terrane_shared_argument_2;
             Accumulator::__terrane_shared_async_add(
                 __terrane_shared_call_handle,
-                __terrane_shared_argument_3,
-                __terrane_shared_argument_4,
-                __terrane_shared_argument_5,
+                __terrane_shared_argument_0,
+                __terrane_shared_argument_1,
+                __terrane_shared_argument_2,
             )
         };
         left = {

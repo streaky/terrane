@@ -102,8 +102,7 @@ fn observes_value(
     if node.kind == SyntaxKind::CallExpression
         && let [callee, args] = node.children.as_slice()
         && callee.kind == SyntaxKind::Name
-        && let Some(contract) =
-            emitter.contract_for_call(callee, crate::syntax::call_is_unsafe(node))
+        && let Some(contract) = emitter.unit.checked_contract_at(emitter.package, node.span)
         && match (args.children.as_slice(), contract.parameters.as_slice()) {
             ([arg], [parameter]) if matches!(parameter.value_type, Some(ValueType::List(_))) => {
                 !parameter.mutable
@@ -502,18 +501,11 @@ impl<'unit> Emitter<'unit> {
         if initial.kind != SyntaxKind::CallExpression || callee.kind != SyntaxKind::Name {
             return false;
         }
-        let Some(contract) = self.contract_for_call(callee, crate::syntax::call_is_unsafe(initial))
+        let Some((contract, Some(id), _)) = self.unit.checked_callee_at(self.package, initial.span)
         else {
             return false;
         };
-        let Some(unit) = self
-            .package
-            .units
-            .iter()
-            .find(|unit| unit.source.id() == contract.span.file)
-        else {
-            return false;
-        };
+        let unit = id.owner(self.package);
         let Some(body) = find_node_by_span(&unit.tree.root, contract.span).and_then(|node| {
             node.children
                 .iter()
@@ -593,8 +585,9 @@ impl<'unit> Emitter<'unit> {
         {
             return None;
         }
-        let contract =
-            self.contract_for_call(callee, crate::syntax::call_is_unsafe(writer.syntax))?;
+        let contract = self
+            .unit
+            .checked_contract_at(self.package, writer.syntax.span)?;
         let loans = self
             .package
             .aggregate_dispatch_loan_summary(object, contract.span)?;

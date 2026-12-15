@@ -11,3 +11,7 @@ where
 {
     callback(value)
 }
+
+pub fn sum_pair<F: Fn(i64) -> i64>(callback: F) -> i64 {
+    callback(1) + callback(2)
+}

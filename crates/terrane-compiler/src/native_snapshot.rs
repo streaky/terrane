@@ -1,6 +1,8 @@
 //! Resolved Cargo inputs carried from projection into generated native workspaces.
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+use terrane_rust_analysis::cargo_graph::Metadata;
 
 #[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct DependencySnapshot {
@@ -16,34 +18,26 @@ pub(crate) struct LocalManifest {
     pub(crate) manifest_path: PathBuf,
 }
 
-pub(crate) fn local_manifests(
-    metadata: &serde_json::Value,
-) -> Result<BTreeSet<LocalManifest>, String> {
-    let root = metadata["resolve"]["root"]
-        .as_str()
+pub(crate) fn local_manifests(metadata: &Metadata) -> Result<BTreeSet<LocalManifest>, String> {
+    let root = metadata
+        .resolve
+        .root
+        .as_deref()
         .ok_or("resolved Cargo metadata has no root package")?;
-    let packages = metadata["packages"]
-        .as_array()
-        .ok_or("resolved Cargo metadata has no packages")?;
-    let field = |package: &serde_json::Value, key: &str| {
-        package[key]
-            .as_str()
-            .ok_or_else(|| format!("resolved Cargo package is missing `{key}`"))
-            .map(str::to_owned)
-    };
-    packages
+    metadata
+        .packages
         .iter()
-        .filter(|package| package["source"].is_null() && package["id"].as_str() != Some(root))
+        .filter(|package| package.source.is_none() && package.id != root)
         .map(|package| {
-            let path = package["manifest_path"]
-                .as_str()
-                .ok_or("resolved Cargo package is missing `manifest_path`")?;
-            let manifest_path = Path::new(path).canonicalize().map_err(|error| {
-                format!("cannot canonicalize local Cargo manifest `{path}`: {error}")
+            let manifest_path = package.manifest_path.canonicalize().map_err(|error| {
+                format!(
+                    "cannot canonicalize local Cargo manifest `{}`: {error}",
+                    package.manifest_path.display()
+                )
             })?;
             Ok(LocalManifest {
-                name: field(package, "name")?,
-                version: field(package, "version")?,
+                name: package.name.clone(),
+                version: package.version.clone(),
                 manifest_path,
             })
         })

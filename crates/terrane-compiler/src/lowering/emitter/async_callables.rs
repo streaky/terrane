@@ -221,7 +221,7 @@ impl Emitter<'_> {
             operands.push_str(", ");
         }
         self.async_callable_arms(operand, moved, Some((&operands, &arguments)), |abi| {
-            let witness = if abi.has_witness() { "None" } else { "" };
+            let witness = abi.witness().unwrap_or_default();
             destination.adapt_future(
                 format!("callable({arguments}{witness})"),
                 &abi,

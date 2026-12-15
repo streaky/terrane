@@ -349,42 +349,23 @@ pub(super) fn select_unit_callable_contract_result(
             Some(selected)
         });
     let contract = closed_member.as_ref().unwrap_or(contract);
-    let arguments = call
-        .children
-        .get(1)
-        .ok_or(GenericSelectionFailure::InvalidArguments)?;
-    let callee = call
-        .children
-        .first()
-        .ok_or(GenericSelectionFailure::InvalidArguments)?;
+    let [callee, _] = call.children.as_slice() else {
+        return Err(GenericSelectionFailure::InvalidArguments);
+    };
     let mut substitutions = explicit_callable_arguments(unit, callee, contract)
         .ok_or(GenericSelectionFailure::InvalidArguments)?;
     let explicitly_selected = !substitutions.is_empty();
     let explicit_substitutions = substitutions.clone();
-    let mut positional = 0;
-    let mut named_seen = false;
     let mut bound_parameters = BTreeSet::new();
-    for argument in &arguments.children {
-        let named = argument
-            .children
-            .first()
-            .filter(|name| name.kind == SyntaxKind::Name && argument.children.len() > 1);
-        let (_, parameter) = super::calls::resolve_call_parameter(
-            unit,
-            argument,
-            named,
-            contract,
-            &mut positional,
-            &mut named_seen,
-        )
-        .map_err(|_| GenericSelectionFailure::InvalidArguments)?;
+    for binding in unit.call_arguments(call, contract) {
+        let (_, parameter, value) =
+            binding.map_err(|_| GenericSelectionFailure::InvalidArguments)?;
         if !parameter.variadic && !bound_parameters.insert(parameter.name.as_str()) {
             return Err(GenericSelectionFailure::InvalidArguments);
         }
         let Some(expected) = parameter.element_value_type() else {
             continue;
         };
-        let value = argument.children.last().unwrap_or(argument);
         if let Some(mut actual) =
             super::expressions::infer_boundary_value_type(unit, value, bindings)
                 .ok()

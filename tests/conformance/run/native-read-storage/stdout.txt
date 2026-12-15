@@ -15,6 +15,8 @@ true
 false
 changed list
 indexed storage
+2 Charlie
+Dora Charlie
 true
 true
 true
@@ -61,3 +63,48 @@ alpha|al
 al|alpha|al|alpha
 al|second
 alpha|tail
+true
+false
+false
+one new
+true
+two new
+forwarded
+replacement
+callable
+interface
+bound
+awaited
+2 committed
+false
+true
+native field
+nested write
+4
+true
+a
+b
+c
+c|b|a|done
+before|middle|after|done
+first
+overflow
+true
+true
+true
+extra
+true
+selected true
+ticket
+receiver
+argument
+false
+receiver
+second
+first
+true
+receiver
+before
+overflow
+bad receiver index
+false

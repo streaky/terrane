@@ -1,5 +1,6 @@
 namespace completion-parameter-body-only-restore
 from /core/collections import list
+from /core/errors import coercion-error
 
 function eat int; value list of int
     return value.length
@@ -12,5 +13,51 @@ function restored int; value list of int
         print; 9
     return value[0]
 
+function restored_explicitly int; value list of int
+    try
+        print; (eat; move value)
+        value = list; 2
+    catch
+        print; 9
+    return value[0]
+
+function routed int; value list of int, route int
+    index = 0
+    while index < 2
+        index = index + 1
+        try
+            if route == 0
+                throw coercion-error
+            print; (eat; move value)
+            value = list; (index + 2)
+            if index == 1
+                continue
+            if route == 1
+                return value[0]
+            break
+        catch coercion-error
+            print; value[0]
+            break
+        finally
+            print; value[0]
+    return value[0]
+
+function restored_nested int; value list of int
+    try
+        try
+            print; (eat; move value)
+            value = list; 3
+            throw coercion-error
+        finally
+            print; value[0]
+    catch coercion-error
+        print; value[0]
+    return value[0]
+
 function main;
     print; (restored; (list; 1))
+    print; (restored_explicitly; (list; 1))
+    print; (routed; (list; 1), 0)
+    print; (routed; (list; 1), 1)
+    print; (routed; (list; 1), 2)
+    print; (restored_nested; (list; 1))

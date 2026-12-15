@@ -36,21 +36,20 @@ fn main() {
         (), 1 /* terrane-site: src/main.trn:9:13-9:32 */))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 = {
-        let __terrane_conversion_input_0 = std::sync::Arc::new(identity);
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(terrane_opaque_result_witness::choose({ let
-        callback = __terrane_conversion_input_0; move | callback_argument_0 : i64 | {
-        match | | -> Result < _, crate ::TerraneForeignError > { let callback_value =
-        callback(terrane_int_support::Int::from(i128::from(callback_argument_0)));
-        Ok(terrane_int_support::coerce:: < i64 > (&callback_value).map_err(| error |
-        crate ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-        ::TERRANE_NO_SITE))) ?) } () { Ok(value) => value, Err(error) =>
-        std::panic::panic_any(error.0) } } })) })) { Ok(result) => result ?, Err(payload)
-        => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-opaque-result-witness", "terrane_opaque_result_witness::choose")) };
-        Ok:: < _, crate ::TerraneForeignError > (value) } } (), 2 /* terrane-site: src/main.trn:10:21-10:37 */) }; __terrane_raised(| | -> Result < _, crate
+        callback = identity; move | callback_argument_0 : i64 | { { let callback_value =
+        callback(terrane_int_support::Int::from(i128::from(callback_argument_0))); (| |
+        Ok:: < _, crate ::TerraneForeignError > (terrane_int_support::coerce:: < i64 >
+        (&callback_value).map_err(| error | crate ::TerraneForeignError(crate
+        ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?)) ().unwrap_or_else(|
+        error | std::panic::resume_unwind(std::boxed::Box::new(error.render()))) } } }))
+        })) { Ok(result) => result ?, Err(payload) => return Err(crate
+        ::__terrane_dependency_panic(payload, "terrane-opaque-result-witness",
+        "terrane_opaque_result_witness::choose")) }; Ok:: < _, crate
+        ::TerraneForeignError > (value) } } (), 2 /* terrane-site: src/main.trn:10:21-10:37 */); __terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > {

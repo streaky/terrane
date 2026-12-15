@@ -57,7 +57,6 @@ pub(crate) use types::ungrouped_expression;
 
 // Object, ownership, binding-lifetime, and diagnostic validation.
 mod bindings;
-pub(crate) use bindings::projected_macro_for_call;
 mod diagnostics;
 mod field_moves;
 mod mutation;
@@ -129,15 +128,19 @@ pub(crate) use bindings::{
     BindingStorage, binding_read_value_is_reused, binding_reads_confined,
     binding_requires_mutable_storage, binding_storage_is_replaced, binding_storage_is_written_in,
     binding_store_value_is_read, binding_stores_are_independent, binding_uses_confined,
-    callback_contract, descriptor_binding_is_materialized,
+    callback_contract, descriptor_binding_is_materialized, projected_function_for_call,
 };
 pub(crate) use bootstrap::BUILTIN_ERROR_NAMES;
 pub(crate) use calls::selected_callable_contract;
-pub(crate) use capabilities::{protocol_transfer_capabilities, rust_value_is_copy};
+pub(crate) use capabilities::{
+    protocol_transfer_capabilities, rust_value_is_copy, walk_value_type,
+};
 pub(crate) use collections::{collection_member_call, empty_collection_identity};
+pub(crate) use collections::{field_base, implicitly_borrows_iteration, simple_read};
 pub(crate) use contracts::{
     adaptive_integer_may_fail, descriptor_expression_category, descriptor_expression_type,
-    operation_may_fail_before_commit, task_expression_throwables, task_transfer_source,
+    direct_callable_contract, operation_may_fail_before_commit, task_completion_may_fail,
+    task_transfer_source,
 };
 pub(crate) use descriptors::{
     descriptor_conforms_to, descriptor_contract_by_identity, materialized_descriptor,
@@ -161,9 +164,9 @@ pub use model::{
     TaskTransferability, TextUnit, TypedBinding, ValueType, Visibility,
 };
 pub(crate) use model::{
-    BuiltinDescriptor, CanonicalDefault, CoercionPolicy, ContextualConstant, FloatMemberArgument,
-    FloatMemberOperation, ProjectedCallSpecialization, SourceEnumContract, StringFamily,
-    canonical_default, float_member_contract, value_type_contains_nonclone_foreign,
+    BuiltinDescriptor, CanonicalDefault, CheckedNativeCall, CoercionPolicy, ContextualConstant,
+    FloatMemberArgument, FloatMemberOperation, ProjectedCallSpecialization, SourceEnumContract,
+    StringFamily, canonical_default, float_member_contract, value_type_contains_nonclone_foreign,
 };
 pub(crate) use mutation::{ClosureWrites, binding_span_is_mutated, binding_span_is_mutated_in};
 pub(crate) use namespaces::class_designator_identity;
@@ -172,11 +175,12 @@ pub(crate) use objects::application_is_resource_owning;
 pub(crate) use objects::projected_type_is_cloneable;
 pub(crate) use objects::{
     EffectiveObjectField, bind_projected_requirement, canonicalize_native_value_type,
-    close_written_native_nominal, destination_projected_type, effective_object_fields,
-    effective_object_interfaces, effective_object_methods, native_alias_storage_type,
-    projected_stored_field_type, self_construction_designator,
+    close_written_native_nominal, closed_projected_value_type, destination_projected_type,
+    effective_object_fields, effective_object_interfaces, effective_object_methods,
+    native_alias_storage_type, projected_stored_field_type, self_construction_designator,
 };
 pub(crate) use objects::{value_type_is_cloneable, value_type_is_cloneable_assuming_parameters};
 pub(crate) use scope_validation::statement_may_continue;
+pub(crate) use selection::await_expression as select_await_expression;
 pub(crate) use types::reference_target_types_equal;
 pub(crate) use types::{is_numeric, narrowed_optional_type, narrowed_value_type};

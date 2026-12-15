@@ -607,24 +607,6 @@ pub fn terrane_static_trn_486f6c646572_new() -> Result<
         }
     }
 }
-pub fn query<'view>(
-    sql: &'view str,
-) -> Result<terrane_query_witness::View<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_query_witness::query(sql)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-query-witness",
-                    "terrane_query_witness::query",
-                ),
-            )
-        }
-    }
-}
 pub fn render<
     F: for<'a> std::ops::FnOnce(
             &'a terrane_query_witness::Config,

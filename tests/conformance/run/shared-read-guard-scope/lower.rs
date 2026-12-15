@@ -113,11 +113,10 @@ fn inspect(
                 .clone();
             __terrane_snapshot
         } + terrane_int_support::Int::from(1_i128);
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_2
             .lock()
             .expect("shared reference lock poisoned")
-            .update(__terrane_shared_argument_1);
+            .update(__terrane_shared_argument_0);
         __terrane_call_result
     };
     println!(
@@ -134,12 +133,13 @@ fn inspect(
                 .clone();
             __terrane_snapshot
         };
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-        let __terrane_shared_argument_2 = terrane_int_support::Int::from(1_i128);
         let __terrane_call_result = __terrane_owner_4
             .lock()
             .expect("shared reference lock poisoned")
-            .combine(__terrane_shared_argument_1, __terrane_shared_argument_2);
+            .combine(
+                __terrane_shared_argument_0,
+                terrane_int_support::Int::from(1_i128),
+            );
         __terrane_call_result
     };
     println!(
@@ -156,12 +156,10 @@ fn inspect(
             held.clone(),
             terrane_int_support::Int::from(1_i128),
         );
-        let __terrane_shared_argument_2 = __terrane_shared_argument_1;
-        let __terrane_shared_argument_3 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_6
             .lock()
             .expect("shared reference lock poisoned")
-            .combine(__terrane_shared_argument_2, __terrane_shared_argument_3);
+            .combine(__terrane_shared_argument_1, __terrane_shared_argument_0);
         __terrane_call_result
     };
     println!(
@@ -221,11 +219,10 @@ fn main() {
                 .clone();
             __terrane_snapshot
         } + terrane_int_support::Int::from(1_i128);
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_8
             .lock()
             .expect("reference lock poisoned")
-            .update(__terrane_shared_argument_1);
+            .update(__terrane_shared_argument_0);
         __terrane_call_result
     };
     println!(

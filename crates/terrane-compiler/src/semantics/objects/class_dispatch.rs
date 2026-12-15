@@ -229,10 +229,6 @@ impl OverrideEffectEdges {
 }
 
 impl SemanticUnit {
-    pub(crate) fn has_trait_slot_effects(&self) -> bool {
-        !self.trait_slot_effects.is_empty()
-    }
-
     pub(crate) fn trait_slot_errors(
         &self,
         receiver: &ObjectIdentity,
@@ -261,6 +257,34 @@ impl SemanticUnit {
 }
 
 impl SemanticPackage {
+    /// Nominal slot effects can exceed the ABI of a direct call. Only a
+    /// virtual carrier with emitted variants uses the widened return type.
+    pub(crate) fn trait_dispatch_throws(
+        &self,
+        unit: &SemanticUnit,
+        callee: &SyntaxNode,
+        method: &FunctionContract,
+    ) -> bool {
+        if unit.trait_slot_effects.is_empty() || method.is_static {
+            return false;
+        }
+        let Some(receiver) = callee
+            .type_designator_head()
+            .filter(|head| head.kind == SyntaxKind::MemberExpression)
+            .and_then(|head| head.children.first())
+        else {
+            return false;
+        };
+        if receiver.type_designator_head().is_some_and(|head| {
+            head.kind == SyntaxKind::Name
+                && matches!(node_text(&unit.source, head), "this" | "self")
+        }) {
+            return false;
+        }
+        unit.inferred_value_type(receiver)
+            .is_some_and(|ty| self.trait_carrier_throws(unit, &ty, method))
+    }
+
     pub(crate) fn trait_carrier_throws(
         &self,
         unit: &SemanticUnit,

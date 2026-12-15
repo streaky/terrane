@@ -3,6 +3,7 @@ use super::{
     prelude::*,
     types::ungrouped_expression,
 };
+use crate::rust_interop::projection::NativeInvocation;
 mod callable_captures;
 #[cfg(test)]
 mod evaluation_tests;
@@ -11,11 +12,103 @@ pub(super) mod implicit_transfers;
 mod lifetime_ends;
 mod reference_uses;
 use exclusive_loans::{
-    OwnerAccessWindow, first_owner_access_between, has_exclusive_lineage, owner_paths_overlap,
-    owner_place_path, reference_descends_from,
+    OwnerAccessWindow, first_owner_access_between, has_exclusive_lineage, owner_place_path,
+    reference_descends_from,
 };
 use lifetime_ends::LifetimeEnds;
 use reference_uses::ReferenceUses;
+
+// Ownership runs both before and after selection. Once a call is checked,
+// its native binding (including the absence of one) is authoritative.
+pub(super) fn native_invocation<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    call: &SyntaxNode,
+) -> Option<&'a NativeInvocation> {
+    if unit.checked_calls.get().is_some() {
+        return unit.checked_invocation_at(call.span);
+    }
+    let callee = ungrouped_expression(call.children.first()?);
+    projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(call))
+        .map(|operation| operation.invocation.as_ref())
+}
+
+// An escaping read owns its lender. In particular, a non-Clone list must
+// transfer, even when the future eventually passes only a slice to Rust.
+fn retains_sequence(
+    unit: &SemanticUnit,
+    call: Span,
+    asynchronous: bool,
+    parameter: &crate::rust_interop::projection::ProjectedParameter,
+) -> bool {
+    asynchronous
+        && parameter.borrows_sequence()
+        && immediate_await(unit, &unit.tree.root, call) != Some(ImmediateAwait::Direct)
+}
+
+pub(super) fn native_loan(
+    unit: &SemanticUnit,
+    call: Span,
+    function: Option<&NativeInvocation>,
+    index: usize,
+) -> Option<ReferenceAuthority> {
+    let function = function?;
+    let selected = unit
+        .projected_call_specializations
+        .get(&(call.file, call.start, call.end));
+    if selected.is_some_and(|plan| plan.lends_callback(index)) {
+        return Some(ReferenceAuthority::ReadOnly);
+    }
+    let parameter = selected
+        .and_then(|plan| plan.projected_parameters.get(index))
+        .or_else(|| function.parameters.get(index))?;
+    if !parameter.borrows_argument() || retains_sequence(unit, call, function.is_async(), parameter)
+    {
+        return None;
+    }
+    Some(if parameter.mutable_borrow {
+        ReferenceAuthority::Exclusive
+    } else {
+        ReferenceAuthority::ReadOnly
+    })
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum ImmediateAwait {
+    Direct,
+    Select,
+}
+
+pub(super) fn immediate_await(
+    unit: &SemanticUnit,
+    ancestor: &SyntaxNode,
+    call: Span,
+) -> Option<ImmediateAwait> {
+    // Move checking precedes the selection inventory. Only the outer operation
+    // is retained; an await while evaluating its operands still polls directly.
+    if ancestor.kind == SyntaxKind::SelectCase
+        && let Some((operand, ..)) = super::selection::await_expression(ancestor)
+        && ungrouped_expression(operand).span == call
+    {
+        return Some(ImmediateAwait::Select);
+    }
+    if ancestor.kind == SyntaxKind::UnaryExpression
+        && unary_operator_text(unit, ancestor).as_deref() == Some("await")
+        && ancestor
+            .children
+            .last()
+            .is_some_and(|operand| ungrouped_expression(operand).span == call)
+    {
+        return Some(ImmediateAwait::Direct);
+    }
+    ancestor
+        .span_candidates(call)
+        .iter()
+        .filter(|child| {
+            child.span.start <= call.start && call.end <= child.span.end && child.span != call
+        })
+        .find_map(|child| immediate_await(unit, child, call))
+}
 
 fn requires_noncopyable_projection_access(
     package: &SemanticPackage,
@@ -34,6 +127,13 @@ fn requires_noncopyable_projection_access(
         return Ok(false);
     };
     if matches!(&value_type, ValueType::TypeParameter(_)) {
+        return Ok(true);
+    }
+    if snapshot
+        && matches!(value_type, ValueType::Object(_))
+        && super::collections::field_base(value).kind == SyntaxKind::IndexExpression
+        && !value_type_is_cloneable(package, unit, &value_type)
+    {
         return Ok(true);
     }
     if value.kind == SyntaxKind::IndexExpression {
@@ -212,43 +312,17 @@ fn validate_field_snapshot(
     value: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     let value = ungrouped_expression(value);
-    if requires_noncopyable_projection_access(package, unit, value, true)? {
+    // Indexed snapshots are checked with their borrow/observation mode in
+    // collections::validate_index_read, including the element's copy capability.
+    if value.kind == SyntaxKind::MemberExpression
+        && requires_noncopyable_projection_access(package, unit, value, true)?
+    {
         return Err(failure(
             &unit.source,
             "T0135",
-            if value.kind == SyntaxKind::IndexExpression {
-                "indexing cannot copy an unconstrained type parameter; use a concrete typed adapter or a supported borrow"
-            } else {
-                "field snapshot cannot copy a non-Clone or unconstrained value; borrow the field or use explicit `move` through a mutable receiver"
-            },
+            "field snapshot cannot copy a non-Clone or unconstrained value; borrow the field or use explicit `move` through a mutable receiver",
             value.span,
         ));
-    }
-    // Follow the receiver place, not an owned snapshot of each intermediate
-    // field. An indexed non-Clone owner still cannot be materialized merely
-    // because the final selected field is Copy.
-    let mut path = value;
-    while path.kind == SyntaxKind::MemberExpression {
-        let Some(receiver) = path.children.first().map(ungrouped_expression) else {
-            break;
-        };
-        if receiver.kind == SyntaxKind::IndexExpression
-            && let Some(ValueType::Object(identity)) =
-                infer_value_type(unit, receiver, &unit.typed_bindings)?
-            && package
-                .projection
-                .item(&identity.namespace, &identity.name)
-                .is_none()
-            && !value_type_is_cloneable(package, unit, &ValueType::Object(identity))
-        {
-            return Err(failure(
-                &unit.source,
-                "T0135",
-                "indexed source objects cannot snapshot a non-Clone field; borrow the field or use a supported mutable receiver",
-                receiver.span,
-            ));
-        }
-        path = receiver;
     }
     Ok(())
 }
@@ -588,9 +662,18 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         if node.kind == SyntaxKind::UnaryExpression
             && unary_operator_text(unit, node).as_deref() == Some("move")
             && let Some(value) = node.children.last().map(ungrouped_expression)
-            && value.kind == SyntaxKind::IndexExpression
+            && matches!(
+                value.kind,
+                SyntaxKind::IndexExpression | SyntaxKind::MemberExpression
+            )
+            && super::collections::resource_indexed_place(package, unit, value)
         {
-            validate_field_snapshot(package, unit, value)?;
+            return Err(failure(
+                &unit.source,
+                "T0135",
+                "cannot move out of an indexed resource; remove the item to take ownership",
+                value.span,
+            ));
         }
         if node.kind == SyntaxKind::BinaryExpression
             && let [left, right] = node.children.as_slice()
@@ -621,6 +704,8 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         }
         if node.kind == SyntaxKind::ForStatement
             && let Some(collection) = node.children.get(1)
+            && !infer_value_type(unit, collection, &unit.typed_bindings)?
+                .is_some_and(|ty| super::collections::implicitly_borrows_iteration(package, &ty))
         {
             validate_field_snapshot(package, unit, collection)?;
         }
@@ -777,14 +862,9 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             }
             let callee = ungrouped_expression(callee);
             validate_callable_field_invocation(package, unit, callee)?;
-            let projected = super::bindings::projected_function_for_call(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(node),
-            );
+            let projected = native_invocation(package, unit, node);
             if let Some(function) = projected
-                && (function.is_async || function.into_future)
+                && !function.immediate()
                 && function.receiver.is_some()
                 && !function
                     .receiver
@@ -797,22 +877,13 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             if callee.kind == SyntaxKind::MemberExpression
                 && let [receiver, member] = callee.children.as_slice()
             {
-                let mut root = ungrouped_expression(receiver);
-                while root.kind == SyntaxKind::MemberExpression {
-                    let Some(parent) = root.children.first() else {
-                        break;
-                    };
-                    root = ungrouped_expression(parent);
-                }
-                if matches!(
-                    infer_value_type(unit, root, &unit.typed_bindings)?,
-                    Some(
-                        ValueType::Reference(_)
-                            | ValueType::MutableReference(_)
-                            | ValueType::SharedReference(_),
-                    )
-                ) && let Some(receiver_type) =
-                    infer_value_type(unit, receiver, &unit.typed_bindings)?
+                let root = super::collections::field_base(receiver);
+                if (infer_value_type(unit, root, &unit.typed_bindings)?
+                    .as_ref()
+                    .is_some_and(ValueType::is_reference)
+                    || super::collections::resource_indexed_place(package, unit, root))
+                    && let Some(receiver_type) =
+                        infer_value_type(unit, receiver, &unit.typed_bindings)?
                     && super::diagnostics::member_invocation_mode_at(
                         package,
                         unit,
@@ -840,8 +911,10 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     }
                 }
             }
-            if let Some(contract) = function_contract_for_call(package, unit, callee)
-                && callee.kind == SyntaxKind::MemberExpression
+            let Some(contract) = function_contract_for_call(package, unit, callee) else {
+                return Ok(());
+            };
+            if callee.kind == SyntaxKind::MemberExpression
                 && matches!(
                     contract.written_invocation_mode,
                     InvocationMode::Mutable | InvocationMode::Consuming
@@ -857,43 +930,66 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     ungrouped_expression(receiver).span,
                 ));
             }
-            if let Some(contract) = function_contract_for_call(package, unit, callee) {
-                if projected.is_none()
-                    && contract.owner.is_some()
-                    && !contract.is_static
-                    && contract.is_async
-                    && matches!(
-                        contract.written_invocation_mode,
-                        InvocationMode::Shared | InvocationMode::Mutable
-                    )
-                    && callee.kind == SyntaxKind::MemberExpression
-                    && let Some(receiver) = callee.children.first()
-                    && matches!(
-                        infer_value_type(unit, receiver, &unit.typed_bindings)?,
-                        Some(ValueType::Object(_))
-                    )
+            if projected.is_none()
+                && contract.owner.is_some()
+                && !contract.is_static
+                && contract.is_async
+                && matches!(
+                    contract.written_invocation_mode,
+                    InvocationMode::Shared | InvocationMode::Mutable
+                )
+                && callee.kind == SyntaxKind::MemberExpression
+                && let Some(receiver) = callee.children.first()
+                && matches!(
+                    infer_value_type(unit, receiver, &unit.typed_bindings)?,
+                    Some(ValueType::Object(_))
+                )
+            {
+                validate_async_receiver_field_borrow(unit, receiver)?;
+            }
+            let asynchronous = projected.is_some_and(NativeInvocation::is_async);
+            for (index, parameter, value) in unit.call_arguments(node, contract).flatten() {
+                let native = projected.and_then(|function| function.parameters.get(index));
+                let retained = native.is_some_and(|parameter| {
+                    retains_sequence(unit, node.span, asynchronous, parameter)
+                });
+                let borrowed = native.is_some_and(
+                    crate::rust_interop::projection::ProjectedParameter::borrows_argument,
+                ) || parameter
+                    .element_value_type_ref()
+                    .is_some_and(ValueType::is_reference);
+                if let Some(parameter) = native
+                    && parameter.mutable_borrow
+                    && parameter.borrows_sequence()
+                    && asynchronous
+                    && (retained || observation_needs_guard(package, unit, value))
                 {
-                    validate_async_receiver_field_borrow(unit, receiver)?;
+                    return Err(failure(
+                        &unit.source,
+                        "T0106",
+                        "a writable native sequence needs a stable, guard-free place and an immediate await",
+                        value.span,
+                    ));
                 }
-                for (index, parameter) in contract.parameters.iter().enumerate() {
-                    let borrowed = projected
-                        .and_then(|function| function.parameters.get(index))
-                        .is_some_and(|parameter| parameter.borrowed)
-                        || parameter.element_value_type().is_some_and(|value_type| {
-                            matches!(
-                                value_type,
-                                ValueType::Reference(_)
-                                    | ValueType::MutableReference(_)
-                                    | ValueType::SharedReference(_)
-                            )
-                        });
-                    if let Some(value) = argument_for_parameter(unit, arguments, contract, index) {
-                        if borrowed {
-                            validate_async_field_borrow(package, unit, value)?;
-                        } else {
-                            validate_field_snapshot(package, unit, value)?;
-                        }
-                    }
+                if retained
+                    && let Some(
+                        ValueType::Reference(inner)
+                        | ValueType::MutableReference(inner)
+                        | ValueType::SharedReference(inner),
+                    ) = unit.inferred_value_type(value)
+                    && !value_type_is_cloneable(package, unit, inner.value_type_ref())
+                {
+                    return Err(failure(
+                        &unit.source,
+                        "T0135",
+                        "a retained native read cannot copy a move-only list through a reference; await the read immediately or transfer the list",
+                        value.span,
+                    ));
+                }
+                if borrowed && !retained {
+                    validate_async_field_borrow(package, unit, value)?;
+                } else {
+                    validate_field_snapshot(package, unit, value)?;
                 }
             }
         }
@@ -1423,56 +1519,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
             && let [callee, arguments] = node.children.as_slice()
             && let Some(contract) = function_contract_for_call(package, unit, callee)
         {
-            let parameters = &contract.parameters;
-            for (index, argument) in arguments.children.iter().enumerate() {
-                let Some(parameter) = parameters
-                    .get(index)
-                    .or_else(|| parameters.last().filter(|parameter| parameter.variadic))
-                else {
-                    continue;
-                };
-                let Some(expected) = parameter.element_value_type() else {
-                    continue;
-                };
-                let Some(value) = argument.children.last() else {
-                    continue;
-                };
-                let expects_named_resource = match &expected {
-                    ValueType::PlatformStreamHandle
-                    | ValueType::PlatformResourceHandle
-                    | ValueType::PlatformTemporaryPath => true,
-                    ValueType::Object(name) => resolved_object_span(package, name)
-                        .is_some_and(|span| resource_objects.contains(&span_key(span))),
-                    ValueType::Function(_, _, effects)
-                    | ValueType::AsyncFunction(_, _, _, effects) => {
-                        effects.modes.written == InvocationMode::Consuming
-                    }
-                    _ => false,
-                };
-                if expects_named_resource
-                    && matches!(
-                        value.kind,
-                        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
-                    )
-                    && !value.children.first().is_some_and(|receiver| {
-                        receiver.kind == SyntaxKind::Name
-                            && node_text(&unit.source, receiver) == "this"
-                    })
-                {
-                    return Err(failure(
-                        &unit.source,
-                        "T0101",
-                        "resource transfer requires a named binding",
-                        value.span,
-                    ));
-                }
-            }
-            let projected = super::bindings::projected_function_for_call(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(node),
-            );
+            let projected = native_invocation(package, unit, node);
             let receiver_transferred = contract
                 .owner
                 .as_ref()
@@ -1507,9 +1554,11 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 loop_exits,
             )?;
             moved.extend(receiver_transferred);
-            let mut positional = 0;
-            let mut named_seen = false;
-            for argument in &arguments.children {
+            for (argument, destination) in arguments
+                .children
+                .iter()
+                .zip(unit.call_arguments(node, contract))
+            {
                 visit(
                     package,
                     unit,
@@ -1519,45 +1568,42 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     resource_objects,
                     loop_exits,
                 )?;
-                let name = argument
-                    .children
-                    .first()
-                    .filter(|child| argument.children.len() > 1 && child.kind == SyntaxKind::Name);
-                let Ok((index, parameter)) = super::calls::resolve_call_parameter(
-                    unit,
-                    argument,
-                    name,
-                    contract,
-                    &mut positional,
-                    &mut named_seen,
-                ) else {
+                let Ok((index, parameter, value)) = destination else {
                     continue;
                 };
-                let projected_parameter = projected.and_then(|function| {
-                    name.and_then(|name| {
-                        function
-                            .parameters
-                            .iter()
-                            .find(|candidate| candidate.name == node_text(&unit.source, name))
-                    })
-                    .or_else(|| function.parameters.get(index))
-                });
-                if projected_parameter.is_some_and(|parameter| parameter.borrowed) {
+                if native_loan(unit, node.span, projected, index).is_some() {
                     continue;
                 }
-                let Some(expected) = parameter.element_value_type() else {
+                let Some(expected) = parameter.element_value_type_ref() else {
                     continue;
                 };
+                let value = ungrouped_expression(value);
                 if matches!(
-                    expected,
-                    ValueType::Reference(_)
-                        | ValueType::MutableReference(_)
-                        | ValueType::SharedReference(_)
-                ) {
-                    continue;
+                    value.kind,
+                    SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
+                ) && !value.children.first().is_some_and(|receiver| {
+                    receiver.kind == SyntaxKind::Name && node_text(&unit.source, receiver) == "this"
+                }) && match expected {
+                    ValueType::PlatformStreamHandle
+                    | ValueType::PlatformResourceHandle
+                    | ValueType::PlatformTemporaryPath => true,
+                    ValueType::Object(name) => resolved_object_span(package, name)
+                        .is_some_and(|span| resource_objects.contains(&span_key(span))),
+                    ValueType::Function(_, _, effects)
+                    | ValueType::AsyncFunction(_, _, _, effects) => {
+                        effects.modes.written == InvocationMode::Consuming
+                    }
+                    _ => false,
+                } {
+                    return Err(failure(
+                        &unit.source,
+                        "T0101",
+                        "resource transfer requires a named binding",
+                        value.span,
+                    ));
                 }
-                if let Some(value) = argument.children.last().map(ungrouped_expression)
-                    && value.kind == SyntaxKind::Name
+                if value.kind == SyntaxKind::Name
+                    && !expected.is_reference()
                     && let Some(binding) =
                         binding_at(unit, node_text(&unit.source, value), value.span.start)
                     && (matches!(
@@ -1569,7 +1615,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                             | ValueType::Function(_, _, _)
                             | ValueType::AsyncFunction(_, _, _, _)
                             | ValueType::InvocationScopedNative { .. }
-                    ) || super::collection_uses_unique_storage(package, &expected)
+                    ) || super::collection_uses_unique_storage(package, expected)
                         || super::collection_uses_unique_storage(
                             package,
                             &unit.typed_bindings[binding].value_type,
@@ -2083,16 +2129,19 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 .children
                 .iter()
                 .find(|child| child.kind == SyntaxKind::Block);
-            let collection = (node.kind == SyntaxKind::ForStatement)
-                .then(|| {
-                    node.children
-                        .iter()
-                        .rev()
-                        .find(|child| child.kind != SyntaxKind::Block)
-                })
+            let collection = match node.children.as_slice() {
+                [target, collection, _] if target.kind == SyntaxKind::ForTarget => Some(collection),
+                _ => None,
+            };
+            let collection_type = collection
+                .map(|value| infer_value_type(unit, value, &unit.typed_bindings))
+                .transpose()?
                 .flatten();
-            if let Some(collection) = collection {
-                let cloneable = match infer_value_type(unit, collection, &unit.typed_bindings)? {
+            let implicit_borrow = collection_type
+                .as_ref()
+                .is_some_and(|ty| super::collections::implicitly_borrows_iteration(package, ty));
+            if let Some(collection) = collection.filter(|_| !implicit_borrow) {
+                let cloneable = match collection_type {
                     Some(
                         ValueType::List(item)
                         | ValueType::Set(item)
@@ -2151,7 +2200,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                     )?;
                 }
             }
-            if let Some(collection) = collection
+            if let Some(collection) = collection.filter(|_| !implicit_borrow)
                 && collection.kind == SyntaxKind::Name
                 && let Some(binding) = binding_at(
                     unit,
@@ -2230,7 +2279,6 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
         .collect();
     let work = super::parallel::source_work(&package.units);
     super::parallel::try_for_each_unit(package.units.iter(), work, |unit| {
-        super::collections::validate_copy_requirements(package, unit)?;
         visit(
             package,
             unit,
@@ -2252,238 +2300,143 @@ pub(super) fn call_argument_borrow_authority(
     call: &SyntaxNode,
     argument: &SyntaxNode,
 ) -> Option<ReferenceAuthority> {
-    fn visit(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        call: &SyntaxNode,
-        argument: &SyntaxNode,
-        result: &mut Option<ReferenceAuthority>,
-    ) {
+    let (owner, path) = call_argument_owner_path(package, unit, argument)?;
+    let mut result = None;
+    let mut node = &unit.tree.root;
+    loop {
         if node.kind == SyntaxKind::CallExpression
-            && node.span.start <= argument.span.start
-            && argument.span.end <= node.span.end
-            && let Some(authority) =
-                direct_call_argument_borrow_authority(package, unit, node, argument)
+            && let [callee, arguments] = node.children.as_slice()
+            && let Some(target) = containing_call_argument_index(arguments, argument.span)
+            && let Some(loans) = argument_loans(package, unit, node, callee, arguments)
         {
-            *result = Some(
-                if result.is_some_and(|current| current == ReferenceAuthority::Exclusive)
-                    || authority == ReferenceAuthority::Exclusive
+            if let Some(authority) =
+                call_receiver_borrow_authority(package, unit, callee, owner, &path)
+                && result != Some(ReferenceAuthority::Exclusive)
+            {
+                result = Some(authority);
+            }
+            for (position, (value, loan)) in loans.take(target + 1).enumerate() {
+                let Some(authority) = loan else { continue };
+                if position == target {
+                    // An owned read nested inside a borrowed operand is still
+                    // evaluated under the preceding loans of the outer call.
+                    if value.span == argument.span {
+                        // This query only preserves owned reads. Borrow conflicts
+                        // are checked in evaluation order after call selection.
+                        return None;
+                    }
+                } else if result != Some(ReferenceAuthority::Exclusive)
+                    && owner_place_path(package, unit, value, owner, &unit.reference_provenance)
+                        .is_some_and(|earlier| reference_paths_overlap(&path, &earlier))
                 {
-                    ReferenceAuthority::Exclusive
-                } else {
-                    ReferenceAuthority::ReadOnly
-                },
-            );
-        }
-        if node.kind == SyntaxKind::CallExpression && node.span == call.span {
-            return;
-        }
-        for child in &node.children {
-            if child.span.start <= argument.span.start && argument.span.end <= child.span.end {
-                visit(package, unit, child, call, argument, result);
-                break;
+                    result = Some(authority);
+                }
             }
         }
+        if node.kind == SyntaxKind::CallExpression && node.span == call.span {
+            break;
+        }
+        let Some(child) = node.children.iter().find(|child| {
+            child.span.start <= argument.span.start && argument.span.end <= child.span.end
+        }) else {
+            break;
+        };
+        node = child;
     }
-    if call_argument_is_borrowed(package, unit, call, argument) {
-        return None;
-    }
-    let mut result = None;
-    visit(package, unit, &unit.tree.root, call, argument, &mut result);
     result
 }
 
-fn call_argument_is_borrowed(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    call: &SyntaxNode,
-    argument: &SyntaxNode,
-) -> bool {
-    let [callee, arguments] = call.children.as_slice() else {
-        return false;
-    };
-    let contract = function_contract_for_call(package, unit, callee)
-        .or_else(|| super::bindings::callback_contract(package, unit, callee));
-    let projected =
-        projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(call));
-    let Some(index) = arguments
-        .children
-        .iter()
-        .position(|actual| actual.children.last().unwrap_or(actual).span == argument.span)
-    else {
-        return false;
-    };
-    if let Some(contract) = contract {
-        return contract
-            .parameters
-            .iter()
-            .enumerate()
-            .any(|(parameter_index, parameter)| {
-                argument_for_parameter(unit, arguments, contract, parameter_index).is_some_and(
-                    |actual| {
-                        actual.span == argument.span
-                            && (parameter.element_value_type().is_some_and(|ty| {
-                                matches!(
-                                    ty,
-                                    ValueType::Reference(_) | ValueType::MutableReference(_)
-                                )
-                            }) || projected
-                                .as_ref()
-                                .and_then(|function| function.parameters.get(parameter_index))
-                                .is_some_and(|parameter| parameter.borrowed))
-                    },
-                )
-            });
-    }
-    infer_value_type(unit, callee, &unit.typed_bindings)
-        .ok()
-        .flatten()
-        .and_then(|callable| match callable {
-            ValueType::Function(parameters, _, _)
-            | ValueType::AsyncFunction(parameters, _, _, _) => Some(parameters),
-            _ => None,
-        })
-        .as_ref()
-        .and_then(|parameters| {
-            parameters.get(index).or_else(|| {
-                parameters
-                    .last()
-                    .filter(|parameter| parameter.is_variadic())
-            })
-        })
-        .is_some_and(|parameter| {
-            matches!(
-                parameter.value_type_ref(),
-                ValueType::Reference(_) | ValueType::MutableReference(_)
-            )
-        })
-}
-
-fn direct_call_argument_borrow_authority(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    call: &SyntaxNode,
-    argument: &SyntaxNode,
-) -> Option<ReferenceAuthority> {
-    let [callee, arguments] = call.children.as_slice() else {
-        return None;
-    };
-    let contract = function_contract_for_call(package, unit, callee)
-        .or_else(|| super::bindings::callback_contract(package, unit, callee));
-    let callable = contract
-        .is_none()
-        .then(|| {
-            infer_value_type(unit, callee, &unit.typed_bindings)
-                .ok()
-                .flatten()
-        })
-        .flatten();
-    let callable_parameters = match &callable {
-        Some(
-            ValueType::Function(parameters, _, _) | ValueType::AsyncFunction(parameters, _, _, _),
-        ) => Some(parameters),
-        _ => None,
-    };
-    if contract.is_none() && callable_parameters.is_none() {
-        return None;
-    }
-    let projected =
-        projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(call));
-    let authority = |ty: &ValueType| match ty {
-        ValueType::Reference(_) => Some(ReferenceAuthority::ReadOnly),
-        ValueType::MutableReference(_) => Some(ReferenceAuthority::Exclusive),
-        _ => None,
-    };
-    let borrowed = |index: usize, value: &SyntaxNode| {
-        if let Some(contract) = contract {
-            contract
-                .parameters
-                .iter()
-                .enumerate()
-                .find_map(|(parameter_index, parameter)| {
-                    argument_for_parameter(unit, arguments, contract, parameter_index)
-                        .filter(|actual| actual.span == value.span)?;
-                    parameter
-                        .element_value_type()
-                        .as_ref()
-                        .and_then(authority)
-                        .or_else(|| {
-                            projected
-                                .as_ref()
-                                .and_then(|function| function.parameters.get(parameter_index))
-                                .filter(|parameter| parameter.borrowed)
-                                .map(|parameter| {
-                                    if parameter.mutable_borrow {
-                                        ReferenceAuthority::Exclusive
-                                    } else {
-                                        ReferenceAuthority::ReadOnly
-                                    }
-                                })
-                        })
-                })
-        } else {
-            callable_parameters
-                .and_then(|parameters| {
-                    parameters
-                        .get(index)
-                        .or_else(|| parameters.last().filter(|p| p.is_variadic()))
-                })
-                .and_then(|parameter| authority(parameter.value_type_ref()))
-        }
-    };
-    let target_index = containing_call_argument_index(arguments, argument.span)?;
-    let target = argument;
-    if borrowed(target_index, target).is_some() {
-        return None;
-    }
-    let (target_owner, target_path) = call_argument_owner_path(package, unit, target)?;
-    arguments
-        .children
-        .iter()
-        .enumerate()
-        .take(target_index)
-        .filter_map(|(index, actual)| {
-            let place = actual.children.last().unwrap_or(actual);
-            let authority = borrowed(index, place)?;
-            owner_place_path(
-                package,
-                unit,
-                place,
-                target_owner,
-                &unit.reference_provenance,
-            )
-            .filter(|path| owner_paths_overlap(&target_path, path))
-            .map(|_| authority)
-        })
-        .chain(call_receiver_borrow_authority(
+fn argument_loans<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    call: &'a SyntaxNode,
+    callee: &SyntaxNode,
+    arguments: &'a SyntaxNode,
+) -> Option<impl Iterator<Item = (&'a SyntaxNode, Option<ReferenceAuthority>)>> {
+    let contract = if unit.checked_calls.get().is_some() {
+        // An unselected callable uses its reaching signature, not an initial
+        // binding or a shadowed function with the same spelling.
+        unit.checked_contract_at(package, call.span)
+    } else {
+        function_contract_for_call_with_safety(
             package,
             unit,
             callee,
-            target_owner,
-            &target_path,
-        ))
-        .max_by_key(|authority| matches!(authority, ReferenceAuthority::Exclusive))
+            crate::syntax::call_is_unsafe(call),
+        )
+        .or_else(|| callback_contract(package, unit, callee))
+    };
+    let mut declared = contract.map(|contract| unit.call_arguments(call, contract));
+    let projected = contract.and_then(|_| native_invocation(package, unit, call));
+    let indirect = if contract.is_none() {
+        match indirect_signature(unit, callee, &unit.typed_bindings).ok()?? {
+            ValueType::Function(parameters, ..) | ValueType::AsyncFunction(parameters, ..) => {
+                Some(parameters)
+            }
+            _ => return None,
+        }
+    } else {
+        None
+    };
+    let authority = ValueType::reference_authority;
+    Some(
+        arguments
+            .children
+            .iter()
+            .enumerate()
+            .map(move |(position, argument)| {
+                let loan = if let Some(bindings) = &mut declared {
+                    bindings
+                        .next()
+                        .and_then(Result::ok)
+                        .and_then(|(index, parameter, value)| {
+                            let expected = parameter.element_value_type_ref();
+                            let loan = native_loan(unit, call.span, projected, index)
+                                .or_else(|| expected.and_then(authority));
+                            // Native reads of copyable text and sequences snapshot
+                            // the value if an argument writes its owner. Source refs
+                            // and move-only elements still need the original place.
+                            if loan == Some(ReferenceAuthority::ReadOnly)
+                                && let Some(
+                                    ty @ (ValueType::Scalar(ScalarType::String | ScalarType::Bytes)
+                                    | ValueType::List(_)),
+                                ) = expected
+                                && let Some(root) =
+                                    exclusive_loans::root_place_binding(package, unit, value)
+                                && binding_span_is_mutated_in(
+                                    package,
+                                    unit,
+                                    arguments,
+                                    root,
+                                    true,
+                                    ClosureWrites::Include,
+                                )
+                                && value_type_is_cloneable(package, unit, ty)
+                            {
+                                return None;
+                            }
+                            loan
+                        })
+                } else {
+                    indirect
+                        .as_ref()
+                        .and_then(|parameters| {
+                            parameters
+                                .get(position)
+                                .or_else(|| parameters.last().filter(|p| p.is_variadic()))
+                        })
+                        .and_then(|parameter| authority(parameter.value_type_ref()))
+                };
+                (argument.children.last().unwrap_or(argument), loan)
+            }),
+    )
 }
 
 fn containing_call_argument_index(arguments: &SyntaxNode, value: Span) -> Option<usize> {
-    arguments
-        .children
-        .iter()
-        .position(|actual| actual.children.last().unwrap_or(actual).span == value)
-        .or_else(|| {
-            arguments
-                .children
-                .iter()
-                .enumerate()
-                .filter_map(|(index, actual)| {
-                    let actual = actual.children.last().unwrap_or(actual);
-                    (actual.span.start <= value.start && value.end <= actual.span.end)
-                        .then_some((index, actual.span.end - actual.span.start))
-                })
-                .min_by_key(|(_, width)| *width)
-                .map(|(index, _)| index)
-        })
+    arguments.children.iter().position(|argument| {
+        let span = argument.children.last().unwrap_or(argument).span;
+        span.start <= value.start && value.end <= span.end
+    })
 }
 
 fn call_receiver_borrow_authority(
@@ -2499,7 +2452,7 @@ fn call_receiver_borrow_authority(
         return None;
     }
     let path = owner_place_path(package, unit, receiver, owner, &unit.reference_provenance)?;
-    if !owner_paths_overlap(target_path, &path)
+    if !reference_paths_overlap(target_path, &path)
         || package.reference_owner_uses_shared_storage(unit, owner)
     {
         return None;
@@ -2531,16 +2484,13 @@ fn call_argument_owner_path(
         }
         place
     };
-    unit.typed_bindings.iter().find_map(|binding| {
-        owner_place_path(
-            package,
-            unit,
-            place,
-            binding.span,
-            &unit.reference_provenance,
-        )
-        .map(|path| (binding.span, path))
-    })
+    let root = exclusive_loans::root_place_binding(package, unit, place)?;
+    let owner = unit
+        .reference_provenance
+        .get(&(root.start, root.end))
+        .map_or(root, |loan| loan.owner);
+    let path = owner_place_path(package, unit, place, owner, &unit.reference_provenance)?;
+    Some((owner, path))
 }
 
 fn validate_preserved_return_value(
@@ -2597,7 +2547,6 @@ pub(super) fn validate_return_preservation(
         }
         if returning
             && node.kind == SyntaxKind::CallExpression
-            && let [callee, arguments] = node.children.as_slice()
             && let Some(contract) = super::calls::selected_callable_contract(
                 package,
                 unit,
@@ -2605,27 +2554,13 @@ pub(super) fn validate_return_preservation(
                 crate::syntax::call_is_unsafe(node),
             )
         {
-            let projected = super::bindings::projected_function_for_call(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(node),
-            );
-            for (index, parameter) in contract.parameters.iter().enumerate() {
-                let borrowed = projected
-                    .and_then(|function| function.parameters.get(index))
-                    .is_some_and(|parameter| parameter.borrowed)
-                    || parameter.element_value_type().is_some_and(|ty| {
-                        matches!(
-                            ty,
-                            ValueType::Reference(_)
-                                | ValueType::MutableReference(_)
-                                | ValueType::SharedReference(_)
-                        )
-                    });
-                if !borrowed
-                    && let Some(value) = argument_for_parameter(unit, arguments, &contract, index)
-                {
+            let projected = native_invocation(package, unit, node);
+            for (index, parameter, value) in unit.call_arguments(node, &contract).flatten() {
+                let borrowed = native_loan(unit, node.span, projected, index).is_some()
+                    || parameter
+                        .element_value_type_ref()
+                        .is_some_and(ValueType::is_reference);
+                if !borrowed {
                     validate_preserved_return_value(package, unit, value)?;
                 }
             }
@@ -2868,7 +2803,10 @@ fn symbolic_lender_parameter(
             }
             let callee = package_function_contract(package, unit, node)?;
             let lender = *known.get(&contract_key(callee))?;
-            let argument = argument_for_parameter(unit, node.children.get(1)?, callee, lender)?;
+            let (_, _, argument) = unit
+                .call_arguments(node, callee)
+                .flatten()
+                .find(|(index, ..)| *index == lender)?;
             return symbolic_lender_parameter(
                 package,
                 unit,
@@ -3117,7 +3055,10 @@ pub(super) fn expression_provenance(
     if node.kind == SyntaxKind::CallExpression {
         let contract = package_function_contract(package, unit, node)?;
         let lender = *return_lenders.get(&contract_key(contract))?;
-        let argument = argument_for_parameter(unit, node.children.get(1)?, contract, lender)?;
+        let (_, _, argument) = unit
+            .call_arguments(node, contract)
+            .flatten()
+            .find(|(index, ..)| *index == lender)?;
         let mut provenance = borrow_origin(package, unit, argument, proven, return_lenders)?;
         provenance.path.push(ReferenceProjection::CallResult);
         return Some(provenance);
@@ -3202,11 +3143,81 @@ fn borrow_origin(
     }
 }
 
+pub(super) fn observation_needs_guard(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+) -> bool {
+    let mut root = ungrouped_expression(value);
+    while matches!(
+        root.kind,
+        SyntaxKind::MemberExpression | SyntaxKind::IndexExpression
+    ) && let Some(receiver) = root.children.first()
+    {
+        if matches!(
+            infer_value_type(unit, receiver, &unit.typed_bindings),
+            Ok(Some(ValueType::SharedReference(_)))
+        ) {
+            return true;
+        }
+        root = ungrouped_expression(receiver);
+    }
+    if root.kind == SyntaxKind::StaticMemberExpression {
+        return true;
+    }
+    if root.kind == SyntaxKind::Name {
+        let name = node_text(&unit.source, root);
+        if unit.functions_containing(root.span).any(|function| {
+            function.is_anonymous
+                && function.is_async
+                && function.written_invocation_mode == InvocationMode::Mutable
+                && function.captures.iter().any(|capture| capture == name)
+        }) {
+            return true;
+        }
+        if name == "this"
+            && unit
+                .functions_containing(root.span)
+                .filter(|function| function.owner.is_some())
+                .min_by_key(|function| function.span.end - function.span.start)
+                .is_some_and(|function| {
+                    function.is_async
+                        && !function.is_static
+                        && function.written_invocation_mode != InvocationMode::Consuming
+                })
+        {
+            return true;
+        }
+    }
+    matches!(
+        infer_value_type(unit, value, &unit.typed_bindings),
+        Ok(Some(ValueType::SharedReference(_)))
+    ) || borrow_origin(
+        package,
+        unit,
+        value,
+        &unit.reference_provenance,
+        &unit.reference_return_lenders,
+    )
+    .is_some_and(|origin| package.reference_owner_uses_shared_storage(unit, origin.owner))
+}
+
+pub(super) fn is_computed_value(value: &SyntaxNode) -> bool {
+    !matches!(
+        ungrouped_expression(value).kind,
+        SyntaxKind::Name
+            | SyntaxKind::MemberExpression
+            | SyntaxKind::StaticMemberExpression
+            | SyntaxKind::IndexExpression
+    )
+}
+
 pub(super) fn validate_implicit_reference_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     value: &SyntaxNode,
-) -> Result<(), SemanticFailure> {
+    observes: impl FnOnce() -> bool,
+) -> Result<Option<Span>, SemanticFailure> {
     validate_async_field_borrow(package, unit, value)?;
     if let Some(ValueType::Object(identity)) = infer_value_type(unit, value, &unit.typed_bindings)?
         && package
@@ -3223,16 +3234,25 @@ pub(super) fn validate_implicit_reference_argument(
         &unit.reference_provenance,
         &unit.reference_return_lenders,
     )
-    .is_none()
+    .is_some()
     {
-        return Err(failure(
-            &unit.source,
-            "T0064",
-            "borrowing requires a supported owner-proven name, field, or collection element",
-            value.span,
-        ));
+        return Ok(None);
     }
-    Ok(())
+    // A computed value can be its own lender for a read. Never turn a
+    // rejected place (in particular an unsupported index) into a snapshot.
+    if is_computed_value(value) && observes() {
+        return Ok(Some(ungrouped_expression(value).span));
+    }
+    Err(stable_owner_required(unit, value.span))
+}
+
+pub(super) fn stable_owner_required(unit: &SemanticUnit, span: Span) -> SemanticFailure {
+    failure(
+        &unit.source,
+        "T0064",
+        "this borrow requires a stable owner; bind the value before borrowing it",
+        span,
+    )
 }
 
 pub(super) fn validate_reference_expression_sites(
@@ -3827,27 +3847,38 @@ fn record_reference_provenance(
     validate_borrowed_callable_storage(package, unit, node)?;
     validate_reference_return(package, unit, node, proven, return_lenders, versions)?;
     if node.kind == SyntaxKind::ForStatement
-        && let [target, collection, _block] = node.children.as_slice()
-        && collection.kind == SyntaxKind::UnaryExpression
-        && matches!(
-            unary_operator_text(unit, collection).as_deref(),
-            Some("ref" | "mutable ref")
-        )
-        && let Some(mut provenance) =
-            expression_provenance(package, unit, collection, proven, return_lenders)
+        && let [target, collection, _] = node.children.as_slice()
+        && target.kind == SyntaxKind::ForTarget
     {
-        provenance.path.push(ReferenceProjection::Element);
-        for binding in unit.typed_bindings.iter().filter(|binding| {
-            binding.span.start >= target.span.start
-                && binding.span.end <= target.span.end
-                && matches!(
-                    binding.value_type,
-                    ValueType::Reference(_)
-                        | ValueType::MutableReference(_)
-                        | ValueType::SharedReference(_)
-                )
-        }) {
-            proven.insert((binding.span.start, binding.span.end), provenance.clone());
+        let implicit = infer_value_type(unit, collection, &unit.typed_bindings)?
+            .is_some_and(|ty| super::collections::implicitly_borrows_iteration(package, &ty));
+        let provenance = if implicit {
+            borrow_origin(package, unit, collection, proven, return_lenders).map(
+                |mut provenance| {
+                    provenance.authority = ReferenceAuthority::ReadOnly;
+                    provenance
+                },
+            )
+        } else if collection.kind == SyntaxKind::UnaryExpression
+            && matches!(
+                unary_operator_text(unit, collection).as_deref(),
+                Some("ref" | "mutable ref")
+            )
+        {
+            expression_provenance(package, unit, collection, proven, return_lenders)
+        } else {
+            None
+        };
+        if let Some(mut provenance) = provenance {
+            provenance.path.push(ReferenceProjection::Element);
+            for name in &target.children {
+                if unit
+                    .binding_by_span(name.span)
+                    .is_some_and(|binding| matches!(binding.value_type, ValueType::Reference(_)))
+                {
+                    proven.insert((name.span.start, name.span.end), provenance.clone());
+                }
+            }
         }
     }
     for child in &node.children {
@@ -3864,81 +3895,37 @@ fn record_implicit_reference_owners(
     owners: &mut BTreeSet<(usize, usize)>,
 ) {
     if node.kind == SyntaxKind::CallExpression
-        && !node.children.first().is_some_and(|callee| {
-            super::namespaces::function_contract_for_call_with_safety(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(node),
-            )
-            .is_some_and(|contract| contract.projected_provided)
-        })
-        && let [_, arguments] = node.children.as_slice()
-        && let Some(contract) = super::calls::selected_callable_contract(
-            package,
-            unit,
-            node,
-            crate::syntax::call_is_unsafe(node),
-        )
-        && !contract.projected_provided
+        && let [callee, arguments] = node.children.as_slice()
     {
-        let mut named_seen = false;
-        let mut positional = 0usize;
-        for argument in &arguments.children {
-            let named = argument
-                .children
-                .first()
-                .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-            // The ordinary call validator reports invalid argument layouts.
-            let parameter = resolve_call_parameter(
-                unit,
-                argument,
-                named,
-                &contract,
-                &mut positional,
-                &mut named_seen,
-            )
-            .ok();
-            if parameter.is_some_and(|(_, parameter)| {
-                matches!(
-                    parameter.value_type,
-                    Some(ValueType::Reference(_) | ValueType::MutableReference(_))
-                )
-            }) {
-                let value = argument.children.last().unwrap_or(argument);
-                if let Some(origin) = borrow_origin(package, unit, value, proven, return_lenders) {
-                    owners.insert((origin.owner.start, origin.owner.end));
+        let mut record = |value: &SyntaxNode| {
+            if let Some(origin) = borrow_origin(package, unit, value, proven, return_lenders) {
+                owners.insert((origin.owner.start, origin.owner.end));
+            }
+        };
+        let unsafe_call = crate::syntax::call_is_unsafe(node);
+        let declaration =
+            function_contract_for_call_with_safety(package, unit, callee, unsafe_call);
+        if !declaration.is_some_and(|contract| contract.projected_provided)
+            && let Some(contract) = selected_callable_contract(package, unit, node, unsafe_call)
+            && !contract.projected_provided
+        {
+            for (_, parameter, value) in unit.call_arguments(node, &contract).flatten() {
+                if parameter
+                    .element_value_type_ref()
+                    .is_some_and(ValueType::is_ordinary_reference)
+                {
+                    record(value);
                 }
             }
-        }
-    } else if node.kind == SyntaxKind::CallExpression
-        && let [callee, arguments] = node.children.as_slice()
-        && function_contract_for_call_with_safety(
-            package,
-            unit,
-            callee,
-            crate::syntax::call_is_unsafe(node),
-        )
-        .is_none()
-        && let Ok(Some(
-            ValueType::Function(parameters, _, _) | ValueType::AsyncFunction(parameters, _, _, _),
-        )) = infer_value_type(unit, callee, &unit.typed_bindings)
-    {
-        for (index, argument) in arguments.children.iter().enumerate() {
-            let parameter = parameters.get(index).or_else(|| {
-                parameters
-                    .last()
-                    .filter(|parameter| parameter.is_variadic())
-            });
-            let value = argument.children.last().unwrap_or(argument);
-            if parameter.is_some_and(|parameter| {
-                matches!(
-                    parameter.value_type_ref(),
-                    ValueType::Reference(_) | ValueType::MutableReference(_)
-                )
-            }) && let Some(origin) = borrow_origin(package, unit, value, proven, return_lenders)
-            {
-                owners.insert((origin.owner.start, origin.owner.end));
+        } else if declaration.is_none()
+            && let Ok(Some(
+                ValueType::Function(parameters, ..) | ValueType::AsyncFunction(parameters, ..),
+            )) = indirect_signature(unit, callee, &unit.typed_bindings)
+        {
+            for (parameter, value) in indirect_arguments(arguments, &parameters) {
+                if parameter.value_type_ref().is_ordinary_reference() {
+                    record(value);
+                }
             }
         }
     }
@@ -4782,7 +4769,7 @@ fn live_readonly_observer_conflict(
     let last_use = std::cell::OnceCell::new();
     let (exclusive, _) = candidates.iter().find(|(candidate, loan)| {
         candidate.span.start >= observer.span.end
-            && owner_paths_overlap(&loan.path, &provenance.path)
+            && reference_paths_overlap(&loan.path, &provenance.path)
             && !reference_descends_from(candidate.span, observer.span, &unit.reference_provenance)
             && last_use
                 .get_or_init(|| {
@@ -4949,7 +4936,7 @@ pub(super) fn validate_referenced_replacements(
     for unit in &package.units {
         let lifetime_ends = std::cell::OnceCell::new();
         callable_captures::validate(package, unit, &unit.tree.root, &return_lenders)?;
-        exclusive_loans::validate_shared_iteration_access(package, unit, &unit.tree.root)?;
+        exclusive_loans::validate_borrowed_access(package, unit)?;
         let reference_uses = ReferenceUses::new(package, unit);
         let exclusive_observers = exclusive_observers_by_owner(unit);
         for (&observer_key, provenance) in &unit.reference_provenance {
@@ -4996,6 +4983,7 @@ pub(super) fn validate_referenced_replacements(
                         observer: observer.span,
                         provenances: &unit.reference_provenance,
                         writes_only: provenance.authority == ReferenceAuthority::ReadOnly,
+                        transfers: None,
                         start: observer.span.end,
                         end: loan_end,
                     },
@@ -5405,13 +5393,8 @@ fn captured_native_value_move(
             return None;
         }
         if node.kind == SyntaxKind::CallExpression
-            && let [callee, arguments] = node.children.as_slice()
-            && let Some(projected) = super::bindings::projected_function_for_call(
-                package,
-                unit,
-                callee,
-                crate::syntax::call_is_unsafe(node),
-            )
+            && let [callee, _] = node.children.as_slice()
+            && let Some(projected) = native_invocation(package, unit, node)
             && let Some(contract) = function_contract_for_call_with_safety(
                 package,
                 unit,
@@ -5419,31 +5402,14 @@ fn captured_native_value_move(
                 crate::syntax::call_is_unsafe(node),
             )
         {
-            let selected = unit.projected_call_specializations.get(&(
-                node.span.file,
-                node.span.start,
-                node.span.end,
-            ));
-            for (index, parameter) in contract.parameters.iter().enumerate() {
-                let native_parameter = selected
-                    .and_then(|selected| selected.projected_parameters.get(index))
-                    .or_else(|| projected.parameters.get(index));
-                if native_parameter.is_some_and(
-                    crate::rust_interop::projection::ProjectedParameter::borrows_argument,
-                ) || parameter.element_value_type().is_some_and(|ty| {
-                    matches!(
-                        ty,
-                        ValueType::Reference(_)
-                            | ValueType::MutableReference(_)
-                            | ValueType::SharedReference(_)
-                    )
-                }) {
+            for (index, parameter, mut value) in unit.call_arguments(node, contract).flatten() {
+                if native_loan(unit, node.span, Some(projected), index).is_some()
+                    || parameter
+                        .element_value_type_ref()
+                        .is_some_and(ValueType::is_reference)
+                {
                     continue;
                 }
-                let Some(mut value) = argument_for_parameter(unit, arguments, contract, index)
-                else {
-                    continue;
-                };
                 while matches!(
                     value.kind,
                     SyntaxKind::GroupExpression | SyntaxKind::UnaryExpression

@@ -31,14 +31,12 @@ fn main() {
             terrane_collection_support::IterationStep::End => break,
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&* c).size()) })) { Ok(result) => result
-            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 2 /* terrane-site: src/main.trn:10:17-10:24 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &* c { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 2 /* terrane-site: src/main.trn:10:17-10:24 */) } as u128) })
         );
     }
 }

@@ -5,28 +5,14 @@ include!("lower.support.rs");
 async fn consume(reader: AsyncByteReader) {
     let first: ReadResult;
     let tail: ReadResult;
-    first = __terrane_await({
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128);
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_2 = None;
-            reader
-                .read_exact_async(
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                )
-        })
-        .await;
-    tail = __terrane_await({
-            let __terrane_shared_argument_0 = terrane_int_support::Int::from(4_i128);
-            let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            let __terrane_shared_argument_2 = None;
-            reader
-                .read_exact_async(
-                    __terrane_shared_argument_1,
-                    __terrane_shared_argument_2,
-                )
-        })
-        .await;
+    first = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128);
+        __terrane_await(reader.read_exact_async(__terrane_shared_argument_0, None)).await
+    };
+    tail = {
+        let __terrane_shared_argument_0 = terrane_int_support::Int::from(4_i128);
+        __terrane_await(reader.read_exact_async(__terrane_shared_argument_0, None)).await
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&(first.completed.clone() ==
         terrane_int_support::Int::from(2_i128) &&! first.failed))
@@ -49,24 +35,14 @@ async fn consume(reader: AsyncByteReader) {
 async fn serve(listener: TcpListener) {
     let accepted: StreamResult;
     let stream: TcpStream;
-    accepted = __terrane_await({
-            let __terrane_shared_argument_0 = None;
-            listener.accept(__terrane_shared_argument_0)
-        })
-        .await;
+    accepted = __terrane_await(listener.accept(None)).await;
     stream = accepted.value;
     {
-        let _: WriteResult = __terrane_await({
-                let __terrane_shared_argument_0 = Vec::<u8>::from([97, 98, 99]);
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_2 = None;
-                stream
-                    .write_all_async(
-                        __terrane_shared_argument_1,
-                        __terrane_shared_argument_2,
-                    )
-            })
-            .await;
+        let _: WriteResult = {
+            let __terrane_shared_argument_0 = Vec::<u8>::from([97, 98, 99]);
+            __terrane_await(stream.write_all_async(__terrane_shared_argument_0, None))
+                .await
+        };
     }
     {
         let __terrane_shared_argument_0 = String::from("write");

@@ -26,7 +26,7 @@ impl<TerraneType54> Holder<TerraneType54> {
     }
 }
 fn trial(store: bool) {
-    let source: String;
+    let mut source: Option<String> = None;
     let loan: &String;
     let bag: std::sync::Arc<
         TerraneSharedCell<terrane_collection_support::List<&String>>,
@@ -37,8 +37,8 @@ fn trial(store: bool) {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let mut index: terrane_int_support::Int;
     let mut moved: Option<String> = None;
-    source = String::from("moved");
-    loan = &source;
+    let _ = source.insert(String::from("moved"));
+    loan = source.as_ref().expect("flow-proven available binding");
     bag = std::sync::Arc::new(
         TerraneSharedCell::new(
             terrane_collection_support::List::<&String>::new(vec![loan]),
@@ -61,7 +61,8 @@ fn trial(store: bool) {
                             }
                             if index > terrane_int_support::Int::from(2_i128) {
                                 if !store {
-                                    let _ = moved.insert(source);
+                                    let _ = moved
+                                        .insert(source.take().expect("flow-proven availability"));
                                     println!(
                                         "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
                                         .expect("flow-proven available binding"))
@@ -115,7 +116,7 @@ fn trial(store: bool) {
     );
 }
 fn nested(mode: terrane_int_support::Int) -> terrane_int_support::Int {
-    let source: String;
+    let mut source: Option<String> = None;
     let loan: &String;
     let bag: std::sync::Arc<
         TerraneSharedCell<terrane_collection_support::List<&String>>,
@@ -126,8 +127,8 @@ fn nested(mode: terrane_int_support::Int) -> terrane_int_support::Int {
     let mut owned: Holder<terrane_collection_support::List<&String>>;
     let mut index: terrane_int_support::Int;
     let mut moved: Option<String> = None;
-    source = String::from("nested move");
-    loan = &source;
+    let _ = source.insert(String::from("nested move"));
+    loan = source.as_ref().expect("flow-proven available binding");
     bag = std::sync::Arc::new(
         TerraneSharedCell::new(
             terrane_collection_support::List::<&String>::new(vec![loan]),
@@ -159,7 +160,8 @@ fn nested(mode: terrane_int_support::Int) -> terrane_int_support::Int {
                                                                 );
                                                             }
                                                             if index == terrane_int_support::Int::from(1_i128) {
-                                                                let _ = moved.insert(source);
+                                                                let _ = moved
+                                                                    .insert(source.take().expect("flow-proven availability"));
                                                                 println!(
                                                                     "{}", terrane_scalar_support::scalar_text(&moved.as_ref()
                                                                     .expect("flow-proven available binding"))

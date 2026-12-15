@@ -6,8 +6,7 @@ use super::{
     ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedTraitOperation, ProjectedType,
     ReexportRustdoc, RustDependency, RustdocCrate, Type, extern_rust_path,
     merge_projected_trait_operations, owner_trait_namespace, project_methods,
-    project_struct_fields, project_type, render_rust_type, rustdoc_public_paths,
-    trait_fallback_namespace,
+    project_struct_fields, project_type, render_rust_type, trait_fallback_namespace,
 };
 
 impl super::Projection {
@@ -246,19 +245,17 @@ impl super::Projection {
                 native_bound,
                 native_result,
                 native_substitutions,
-                parameter_rust_types,
                 ..
             } => {
                 let mut replacements = Vec::new();
-                for parameter in parameters {
-                    let old = parameter.rust_type();
-                    self.resolve_alias_child(parameter, bindings, active, expanded)?;
-                    replacements.push((old, parameter.rust_type()));
-                }
-                for shape in admitted_shapes {
-                    for parameter in shape {
-                        self.resolve_alias_child(parameter, bindings, active, expanded)?;
-                    }
+                for parameter in parameters
+                    .iter_mut()
+                    .chain(admitted_shapes.iter_mut().flatten())
+                {
+                    let old = parameter.ty.rust_type();
+                    self.resolve_alias_child(&mut parameter.ty, bindings, active, expanded)?;
+                    parameter.normalize();
+                    replacements.push((old, parameter.ty.rust_type()));
                 }
                 let old = result.rust_type();
                 self.resolve_alias_child(result, bindings, active, expanded)?;
@@ -269,7 +266,12 @@ impl super::Projection {
                 for rust in std::iter::once(rust_name)
                     .chain(native_bound.iter_mut())
                     .chain(native_result.iter_mut())
-                    .chain(parameter_rust_types.iter_mut())
+                    .chain(
+                        parameters
+                            .iter_mut()
+                            .chain(admitted_shapes.iter_mut().flatten())
+                            .map(|input| &mut input.rust_type),
+                    )
                 {
                     *rust = self.resolve_alias_rust(rust, bindings, &replacements);
                 }
@@ -362,7 +364,7 @@ pub(super) fn project_closed_alias_members(
     let direct_documents = rustdocs
         .iter()
         .enumerate()
-        .map(|(index, (_, document, _))| (document, exact_paths.direct.get(index)));
+        .map(|(index, (_, document, public))| (document, exact_paths.direct.get(index), public));
     let supplemental_documents = reexports.iter().enumerate().map(|(index, owner)| {
         // Alias targets are global native identities: any proven binding of the
         // exact package is usable. Share one member document across providers.
@@ -370,17 +372,17 @@ pub(super) fn project_closed_alias_members(
             .fragments
             .get(index)
             .and_then(|paths| paths.first());
-        (&owner.document, exact)
+        (&owner.document, exact, &owner.owner_public_paths)
     });
     let documents = direct_documents
         .chain(supplemental_documents)
-        .map(|(document, exact)| {
+        .map(|(document, exact, public)| {
             let mut paths =
                 super::rustdoc_support::facade_projection_paths(&document.paths, public_types);
             if let Some(exact) = exact {
                 super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
             }
-            (document, paths, rustdoc_public_paths(document))
+            (document, paths, public)
         })
         .collect::<Vec<_>>();
     let mut owners = BTreeMap::new();
@@ -730,7 +732,8 @@ fn retarget_type(ty: &mut ProjectedType, target: &str, alias: &ProjectedType) {
                 .iter_mut()
                 .chain(admitted_shapes.iter_mut().flatten())
             {
-                retarget_type(parameter, target, alias);
+                retarget_type(&mut parameter.ty, target, alias);
+                parameter.normalize();
             }
             retarget_type(result, target, alias);
         }
@@ -1330,12 +1333,13 @@ mod tests {
 
     #[test]
     fn reexports_keep_owner_defaults() {
-        let (dependency, document, _) = defaulted_alias_fixture();
+        let (dependency, document, owner_public_paths) = defaulted_alias_fixture();
         let mut facade = document.clone();
         facade.index.remove(&Id(1));
         let reexport = ReexportRustdoc {
             package_id: "owner".to_owned(),
             document,
+            owner_public_paths,
             providers: vec![ReexportProvider {
                 dependency_index: 0,
                 public_paths: BTreeMap::from([(Id(1), "facade::extract::Alias".to_owned())]),

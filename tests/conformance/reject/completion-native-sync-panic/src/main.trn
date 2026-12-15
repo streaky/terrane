@@ -1,0 +1,12 @@
+namespace app
+from /deps/terrane-into-future-witness import construction_count
+from /core/errors import dependency-panic
+
+function main;
+    item = 'old'
+    try
+        previous = move item
+        print; (construction_count;)
+        item = move previous
+    catch dependency-panic
+        print; item

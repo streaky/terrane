@@ -80,7 +80,9 @@ impl<'native> DescriptorProjection<'native> for CompilerDescriptor<'_> {
             }
             DescriptorNode::StringBorrow => (Backing::String, Conversion::StringBorrow),
             DescriptorNode::OsStrBorrow => (Backing::String, Conversion::OsStrBorrow),
-            DescriptorNode::SliceBorrow((item, _)) => (sequence(item), Conversion::SliceBorrow),
+            DescriptorNode::SliceBorrow((item, _)) => {
+                (Backing::vector(item), Conversion::SliceBorrow)
+            }
             DescriptorNode::Tuple(items) => {
                 let (items, recipes) = items.into_iter().unzip();
                 (Backing::Tuple(items), Conversion::Tuple(recipes))
@@ -89,9 +91,10 @@ impl<'native> DescriptorProjection<'native> for CompilerDescriptor<'_> {
                 Backing::Optional(Box::new(item)),
                 Conversion::Optional(Box::new(recipe)),
             ),
-            DescriptorNode::Sequence((item, recipe)) => {
-                (sequence(item), Conversion::Sequence(Box::new(recipe)))
-            }
+            DescriptorNode::Sequence((item, recipe)) => (
+                Backing::vector(item),
+                Conversion::Sequence(Box::new(recipe)),
+            ),
             DescriptorNode::Mapping {
                 key: (key, key_recipe),
                 value: (value, value_recipe),
@@ -138,13 +141,6 @@ fn legacy_descriptor_carrier(leaf: &str) -> DescriptorOwner {
         "HashMap" => DescriptorOwner::Collection(Collection::Map(Order::Unordered)),
         "BTreeMap" => DescriptorOwner::Collection(Collection::Map(Order::Ordered)),
         _ => DescriptorOwner::Native,
-    }
-}
-
-fn sequence(item: ProjectedType) -> ProjectedType {
-    ProjectedType::Sequence {
-        rust_path: format!("Vec<{}>", item.rust_type()),
-        item: Box::new(item),
     }
 }
 

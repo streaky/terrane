@@ -2,6 +2,16 @@
 
 This guide is for contributors to the compiler and its tooling. For writing Terrane programs, start with the [repository README](../README.md) and the [Terrane manual](https://github.com/streaky/terrane-manual).
 
+## Before rejecting a Terrane program
+
+> **Would this still be a Terrane error if the same program were lowered using a different valid Rust representation?**
+
+Ask this before adding a diagnostic or turning an existing rejection into a language rule. A valid alternative must preserve the program’s observable behaviour, including ownership, mutation and failure order.
+
+For example, using a reference after its owner has been destroyed violates a Terrane guarantee. Explain that guarantee in the diagnostic and enforce it consistently. By contrast, if a `try` block fails to compile only because a generated Rust closure captures a value, investigate how we lower `try` before asking the author to rewrite it.
+
+Keep the protective check until the replacement preserves the guarantee on every exit. Test the distinction: the valid program should run, and the case that actually violates the guarantee should still be rejected.
+
 ## Build the compiler
 
 The checkout selects its Rust toolchain in [`rust-toolchain.toml`](../rust-toolchain.toml). See the [current toolchain migration notes](rust-1.100-upgrade.md) for the Rust and Unicode compatibility details, and the [previous migration](rust-1.99-upgrade.md) for its projection and error-handling changes.
@@ -16,6 +26,8 @@ Cargo displays a progress bar by default in this checkout. Set `CARGO_TERM_PROGR
 `terrane --version` (`terrane -V`) reports build identity and both Rust toolchains. Development builds include their Git branch and abbreviated commit when available. Cargo's `--release` selects an optimized Rust build; it does not designate a distribution build. Distributors can use `cargo build --locked --release --bin terrane --features release-build` to label the binary `release` and omit Git details. Both builds take the version from the workspace manifest. Rebuild checkout-local binaries when they warn that compiler inputs have changed; installed/copied binaries do not inspect a working tree.
 
 ## Verify a change
+
+If existing projects need an edit or a behaviour check, add a [language migration](language-migrations.md#recording-a-change) alongside the implementation. Include a way to find affected code, the before and after forms, exceptions and a focused check. Cover silent changes as well as diagnostics. This complements the manual changelog so projects can upgrade later without reconstructing the change from compiler history.
 
 Run focused checks first. To select conformance cases by name fragment, use `TERRANE_CONFORMANCE_FILTER` (a single fragment or a comma-separated list):
 

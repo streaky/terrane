@@ -623,6 +623,40 @@ mod __terrane_trace {
         )
     }
 }
+pub type TerranePlatformResult = terrane_platform_support::ResultValue;
+pub fn terrane_unhex(text: &str) -> Vec<u8> {
+    fn digit(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+    text.as_bytes()
+        .chunks_exact(2)
+        .filter_map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
+        .collect()
+}
+pub fn terrane_platform_value(value: std::ffi::OsString) -> String {
+    terrane_platform_support::platform_value(value)
+}
+pub fn terrane_platform_value_is_text(value: &str) -> bool {
+    value.starts_with("text:")
+}
+pub fn terrane_platform_value_text(value: &str) -> String {
+    value.strip_prefix("text:").unwrap_or("").to_owned()
+}
+pub fn terrane_platform_value_bytes(value: &str) -> Vec<u8> {
+    value.strip_prefix("raw:").map(terrane_unhex).unwrap_or_default()
+}
+pub fn terrane_process_arguments() -> Vec<String> {
+    std::env::args_os().skip(1).map(terrane_platform_value).collect()
+}
+pub fn terrane_process_exit(code: terrane_int_support::Int) {
+    let code = terrane_int_support::checked_coerce::<i32>(&code).unwrap_or(255);
+    std::process::exit(code)
+}
 trait TerraneMutableCallableBody<Arguments, Output>: Send {
     fn call(&mut self, arguments: Arguments) -> Output;
     fn clone_box(
@@ -668,40 +702,6 @@ impl<Arguments, Output> Clone for TerraneMutableCallable<Arguments, Output> {
             body: std::sync::Mutex::new(body),
         }
     }
-}
-pub type TerranePlatformResult = terrane_platform_support::ResultValue;
-pub fn terrane_unhex(text: &str) -> Vec<u8> {
-    fn digit(byte: u8) -> Option<u8> {
-        match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            b'A'..=b'F' => Some(byte - b'A' + 10),
-            _ => None,
-        }
-    }
-    text.as_bytes()
-        .chunks_exact(2)
-        .filter_map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
-        .collect()
-}
-pub fn terrane_platform_value(value: std::ffi::OsString) -> String {
-    terrane_platform_support::platform_value(value)
-}
-pub fn terrane_platform_value_is_text(value: &str) -> bool {
-    value.starts_with("text:")
-}
-pub fn terrane_platform_value_text(value: &str) -> String {
-    value.strip_prefix("text:").unwrap_or("").to_owned()
-}
-pub fn terrane_platform_value_bytes(value: &str) -> Vec<u8> {
-    value.strip_prefix("raw:").map(terrane_unhex).unwrap_or_default()
-}
-pub fn terrane_process_arguments() -> Vec<String> {
-    std::env::args_os().skip(1).map(terrane_platform_value).collect()
-}
-pub fn terrane_process_exit(code: terrane_int_support::Int) {
-    let code = terrane_int_support::checked_coerce::<i32>(&code).unwrap_or(255);
-    std::process::exit(code)
 }
 // Source: core/process.trn
 // Namespace: core/process

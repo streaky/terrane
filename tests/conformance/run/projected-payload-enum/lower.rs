@@ -112,7 +112,7 @@ fn main() {
         "Pair".to_owned(), terrane_payload_enum_witness::Event::Named { .. } => "Named"
         .to_owned(), terrane_payload_enum_witness::Event::Optional { .. } => "Optional"
         .to_owned() }) })) { Ok(result) => result ?, Err(payload) => return Err(crate
-        ::__terrane_dependency_panic(payload, "terrane-payload-enum-witness",
+        ::__terrane_dependency_panic(payload, "dependency",
         "terrane_payload_enum_witness::Event::variant-name")) }; Ok:: < _, crate
         ::TerraneForeignError > (value) } } (), 1 /* terrane-site: src/main.trn:7:11-7:29 */))
     );
@@ -144,7 +144,7 @@ fn main() {
                         return Err(
                             crate::__terrane_dependency_panic(
                                 payload,
-                                "terrane-payload-enum-witness",
+                                "dependency",
                                 "terrane_payload_enum_witness::Event::into-Text",
                             ),
                         );
@@ -209,7 +209,7 @@ fn main() {
         "Pair".to_owned(), terrane_payload_enum_witness::Event::Named { .. } => "Named"
         .to_owned(), terrane_payload_enum_witness::Event::Optional { .. } => "Optional"
         .to_owned() }) })) { Ok(result) => result ?, Err(payload) => return Err(crate
-        ::__terrane_dependency_panic(payload, "terrane-payload-enum-witness",
+        ::__terrane_dependency_panic(payload, "dependency",
         "terrane_payload_enum_witness::Event::variant-name")) }; Ok:: < _, crate
         ::TerraneForeignError > (value) } } (), 4 /* terrane-site: src/main.trn:12:11-12:31 */))
     );
@@ -236,7 +236,7 @@ fn main() {
                         return Err(
                             crate::__terrane_dependency_panic(
                                 payload,
-                                "terrane-payload-enum-witness",
+                                "dependency",
                                 "terrane_payload_enum_witness::Event::into-Binary",
                             ),
                         );
@@ -293,16 +293,11 @@ fn main() {
         "Pair".to_owned(), terrane_payload_enum_witness::Event::Named { .. } => "Named"
         .to_owned(), terrane_payload_enum_witness::Event::Optional { .. } => "Optional"
         .to_owned() }) })) { Ok(result) => result ?, Err(payload) => return Err(crate
-        ::__terrane_dependency_panic(payload, "terrane-payload-enum-witness",
+        ::__terrane_dependency_panic(payload, "dependency",
         "terrane_payload_enum_witness::Event::variant-name")) }; Ok:: < _, crate
         ::TerraneForeignError > (value) } } (), 7 /* terrane-site: src/main.trn:17:11-17:29 */))
     );
-    tuple_payload = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            Ok(EventEmptyTuple::terrane_construct())
-        }(),
-        8 /* terrane-site: src/main.trn:18:36-18:62 */,
-    );
+    tuple_payload = EventEmptyTuple::terrane_construct();
     tuple = {
         let __terrane_conversion_input_0 = tuple_payload;
         __terrane_raised(
@@ -333,7 +328,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            9 /* terrane-site: src/main.trn:19:17-19:49 */,
+            8 /* terrane-site: src/main.trn:19:17-19:49 */,
         )
     };
     if __terrane_raised(
@@ -361,7 +356,7 @@ fn main() {
                             return Err(
                                 crate::__terrane_dependency_panic(
                                     payload,
-                                    "terrane-payload-enum-witness",
+                                    "dependency",
                                     "terrane_payload_enum_witness::Event::into-EmptyTuple",
                                 ),
                             );
@@ -370,18 +365,13 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            10 /* terrane-site: src/main.trn:20:7-20:29 */,
+            9 /* terrane-site: src/main.trn:20:7-20:29 */,
         )
         .is_some()
     {
         println!("{}", String::from("empty tuple"));
     }
-    named_empty_payload = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            Ok(EventEmptyNamed::terrane_construct())
-        }(),
-        11 /* terrane-site: src/main.trn:22:42-22:68 */,
-    );
+    named_empty_payload = EventEmptyNamed::terrane_construct();
     named_empty = {
         let () = named_empty_payload.terrane_into_fields();
         terrane_payload_enum_witness::Event::EmptyNamed {
@@ -407,7 +397,7 @@ fn main() {
                         ))?,
                 )
             }(),
-            12 /* terrane-site: src/main.trn:29:60-29:62 */,
+            10 /* terrane-site: src/main.trn:29:60-29:62 */,
         );
         let __terrane_conversion_input_1 = terrane_int_support::Int::from(22_i128);
         let __terrane_checked_native_input_1 = __terrane_raised(
@@ -419,18 +409,11 @@ fn main() {
                         ))?,
                 )
             }(),
-            13 /* terrane-site: src/main.trn:29:74-29:76 */,
+            11 /* terrane-site: src/main.trn:29:74-29:76 */,
         );
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(
-                    EventPair::terrane_construct(
-                        __terrane_checked_native_input_0,
-                        __terrane_checked_native_input_1,
-                    ),
-                )
-            }(),
-            14 /* terrane-site: src/main.trn:29:29-29:76 */,
+        EventPair::terrane_construct(
+            __terrane_checked_native_input_0,
+            __terrane_checked_native_input_1,
         )
     };
     println!(
@@ -470,7 +453,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            15 /* terrane-site: src/main.trn:31:16-31:41 */,
+            12 /* terrane-site: src/main.trn:31:16-31:41 */,
         )
     };
     pair_value = __terrane_raised(
@@ -504,7 +487,7 @@ fn main() {
                         return Err(
                             crate::__terrane_dependency_panic(
                                 payload,
-                                "terrane-payload-enum-witness",
+                                "dependency",
                                 "terrane_payload_enum_witness::Event::into-Pair",
                             ),
                         );
@@ -513,26 +496,25 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        16 /* terrane-site: src/main.trn:32:32-32:47 */,
+        13 /* terrane-site: src/main.trn:32:32-32:47 */,
     );
     if (&pair_value).is_some() {
         println!("{}", String::from("pair"));
     }
     named_payload = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(42_i128);
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    EventNamed::terrane_construct(
-                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
-                            .map_err(|error| crate::TerraneForeignError(
-                                crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                            ))?,
-                    ),
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                        .map_err(|error| crate::TerraneForeignError(
+                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                        ))?,
                 )
             }(),
-            17 /* terrane-site: src/main.trn:35:31-35:63 */,
-        )
+            14 /* terrane-site: src/main.trn:35:61-35:63 */,
+        );
+        EventNamed::terrane_construct(__terrane_checked_native_input_0)
     };
     println!("{}", terrane_scalar_support::scalar_text(&named_payload.value));
     named = {
@@ -568,7 +550,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            18 /* terrane-site: src/main.trn:37:17-37:44 */,
+            15 /* terrane-site: src/main.trn:37:17-37:44 */,
         )
     };
     named_value = __terrane_raised(
@@ -600,7 +582,7 @@ fn main() {
                         return Err(
                             crate::__terrane_dependency_panic(
                                 payload,
-                                "terrane-payload-enum-witness",
+                                "dependency",
                                 "terrane_payload_enum_witness::Event::into-Named",
                             ),
                         );
@@ -609,20 +591,19 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        19 /* terrane-site: src/main.trn:38:34-38:51 */,
+        16 /* terrane-site: src/main.trn:38:34-38:51 */,
     );
     if (&named_value).is_some() {
         println!("{}", String::from("named"));
     }
     optional_payload = {
-        let __terrane_conversion_input_0 = Some(terrane_int_support::Int::from(42_i128));
+        let __terrane_conversion_input_0: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(42_i128),
+        );
         let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_0;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_0
                         .map(|value| -> Result<u32, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<u32>(&value)
@@ -634,22 +615,12 @@ fn main() {
                         .transpose()?,
                 )
             }(),
-            20 /* terrane-site: src/main.trn:41:70-41:72 */,
+            17 /* terrane-site: src/main.trn:41:70-41:72 */,
         );
         let __terrane_conversion_input_1 = Some(String::from("ok"));
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(
-                    EventOptional::terrane_construct(
-                        __terrane_checked_native_input_0,
-                        {
-                            let __terrane_field_argument: Option<String> = __terrane_conversion_input_1;
-                            __terrane_field_argument
-                        },
-                    ),
-                )
-            }(),
-            21 /* terrane-site: src/main.trn:41:37-41:92 */,
+        EventOptional::terrane_construct(
+            __terrane_checked_native_input_0,
+            __terrane_conversion_input_1,
         )
     };
     optional = {
@@ -686,7 +657,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            22 /* terrane-site: src/main.trn:42:20-42:53 */,
+            18 /* terrane-site: src/main.trn:42:20-42:53 */,
         )
     };
     optional_value = __terrane_raised(
@@ -720,7 +691,7 @@ fn main() {
                         return Err(
                             crate::__terrane_dependency_panic(
                                 payload,
-                                "terrane-payload-enum-witness",
+                                "dependency",
                                 "terrane_payload_enum_witness::Event::into-Optional",
                             ),
                         );
@@ -729,7 +700,7 @@ fn main() {
                 Ok::<_, crate::TerraneForeignError>(value)
             }
         }(),
-        23 /* terrane-site: src/main.trn:43:40-43:63 */,
+        19 /* terrane-site: src/main.trn:43:40-43:63 */,
     );
     if (&optional_value).is_some() {
         println!("{}", String::from("optional"));
@@ -749,7 +720,7 @@ fn main() {
             let __terrane_conversion_input_0 = String::from("owned");
             __terrane_raised(
                 non_clone_payload(__terrane_conversion_input_0),
-                24 /* terrane-site: src/main.trn:48:49-48:75 */,
+                20 /* terrane-site: src/main.trn:48:49-48:75 */,
             )
         };
         __terrane_raised(
@@ -781,7 +752,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            25 /* terrane-site: src/main.trn:48:27-48:76 */,
+            21 /* terrane-site: src/main.trn:48:27-48:76 */,
         )
     });
     if (&owned).is_some() {
@@ -808,7 +779,7 @@ fn main() {
                             return Err(
                                 crate::__terrane_dependency_panic(
                                     payload,
-                                    "terrane-payload-enum-witness",
+                                    "dependency",
                                     "terrane_payload_enum_witness::OwnedEvent::into-Payload",
                                 ),
                             );
@@ -817,7 +788,7 @@ fn main() {
                     Ok::<_, crate::TerraneForeignError>(value)
                 }
             }(),
-            26 /* terrane-site: src/main.trn:50:36-50:62 */,
+            22 /* terrane-site: src/main.trn:50:36-50:62 */,
         );
         if (&payload).is_some() {
             println!(
@@ -825,13 +796,13 @@ fn main() {
                 __terrane_conversion_input_0 = payload
                 .expect("semantic optional narrowing");
                 __terrane_raised(consume_payload(__terrane_conversion_input_0),
-                27 /* terrane-site: src/main.trn:52:15-52:44 */) })
+                23 /* terrane-site: src/main.trn:52:15-52:44 */) })
             );
         }
     }
     future = __terrane_raised(
         future_event(),
-        28 /* terrane-site: src/main.trn:53:22-53:35 */,
+        24 /* terrane-site: src/main.trn:53:22-53:35 */,
     );
     let __terrane_match_value_2150 = future.clone();
     match __terrane_match_value_2150 {
@@ -845,7 +816,7 @@ fn main() {
     }
     hidden = __terrane_raised(
         hidden_event(),
-        29 /* terrane-site: src/main.trn:59:24-59:37 */,
+        25 /* terrane-site: src/main.trn:59:24-59:37 */,
     );
     let __terrane_match_value_2288 = hidden.clone();
     match __terrane_match_value_2288 {

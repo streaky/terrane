@@ -1,4 +1,6 @@
-use super::{ParsedDocument, ProtocolError, Snapshot, ToolingEngine};
+use super::{
+    CallableSignature, ParsedDocument, ProtocolError, Snapshot, ToolingEngine, projected_interfaces,
+};
 use crate::syntax::{SyntaxKind, SyntaxNode};
 use crate::{Span, semantics::FunctionContract};
 use terrane_lexer::tokens::{LexedSource, Token, TokenKind};
@@ -65,7 +67,7 @@ fn argument_list(call: &SyntaxNode) -> Option<&SyntaxNode> {
         .find(|child| child.kind == SyntaxKind::ArgumentList)
 }
 
-fn callee_name(document: &ParsedDocument, call: &SyntaxNode) -> Option<(String, Span)> {
+fn callee_head(call: &SyntaxNode) -> Option<&SyntaxNode> {
     let mut named = call.children.first()?;
     if named.kind == SyntaxKind::ConstructionExpression {
         named = named.children.first()?;
@@ -76,6 +78,11 @@ fn callee_name(document: &ParsedDocument, call: &SyntaxNode) -> Option<(String, 
     ) {
         named = named.children.first()?;
     }
+    Some(named)
+}
+
+fn callee_name(document: &ParsedDocument, call: &SyntaxNode) -> Option<(String, Span)> {
+    let named = callee_head(call)?;
     let leaf = named
         .children
         .last()
@@ -89,13 +96,12 @@ fn callee_name(document: &ParsedDocument, call: &SyntaxNode) -> Option<(String, 
     Some((name, leaf.span))
 }
 
-fn argument_name(document: &ParsedDocument, argument: &SyntaxNode) -> Option<String> {
+fn argument_name<'a>(document: &'a ParsedDocument, argument: &SyntaxNode) -> Option<&'a str> {
     argument
         .children
         .first()
         .filter(|name| argument.children.len() > 1 && name.kind == SyntaxKind::Name)
         .and_then(|name| document.source.text().get(name.span.start..name.span.end))
-        .map(str::to_owned)
 }
 
 fn active_argument(list: &SyntaxNode, offset: usize, lexed: &LexedSource) -> usize {
@@ -113,7 +119,16 @@ fn active_argument(list: &SyntaxNode, offset: usize, lexed: &LexedSource) -> usi
         .min(list.children.len())
 }
 
-fn shadowed(node: &SyntaxNode, offset: usize, name: &str, source: &str) -> bool {
+pub(super) fn shadowed(node: &SyntaxNode, offset: usize, name: &str, source: &str) -> bool {
+    local_binding(node, offset, name, source).is_some()
+}
+
+pub(super) fn local_binding<'a>(
+    node: &'a SyntaxNode,
+    offset: usize,
+    name: &str,
+    source: &str,
+) -> Option<&'a SyntaxNode> {
     let binding_name = if node.kind == SyntaxKind::Assignment {
         node.children
             .first()
@@ -135,10 +150,10 @@ fn shadowed(node: &SyntaxNode, offset: usize, name: &str, source: &str) -> bool 
         && binding_name
             .is_some_and(|child| source.get(child.span.start..child.span.end) == Some(name))
     {
-        return true;
+        return Some(node);
     }
-    node.children.iter().any(|child| {
-        (child.span.start <= offset && offset <= child.span.end
+    node.children.iter().rev().find_map(|child| {
+        if child.span.start <= offset && offset <= child.span.end
             || matches!(
                 child.kind,
                 SyntaxKind::Binding
@@ -147,8 +162,12 @@ fn shadowed(node: &SyntaxNode, offset: usize, name: &str, source: &str) -> bool 
                     | SyntaxKind::Parameter
                     | SyntaxKind::ParameterList
                     | SyntaxKind::CatchBinding
-            ))
-            && shadowed(child, offset, name, source)
+            )
+        {
+            local_binding(child, offset, name, source)
+        } else {
+            None
+        }
     })
 }
 fn collect<'a>(
@@ -199,18 +218,8 @@ fn collect<'a>(
 fn source_declaration<'a>(
     document: &'a ParsedDocument,
     context: &CallArgumentContext,
+    callee: &SyntaxNode,
 ) -> Option<(&'a SyntaxNode, Option<&'a str>)> {
-    let call = find_call(&document.tree.root, context.arguments_span)?;
-    let mut callee = call.children.first()?;
-    if callee.kind == SyntaxKind::ConstructionExpression {
-        callee = callee.children.first()?;
-    }
-    while matches!(
-        callee.kind,
-        SyntaxKind::GroupExpression | SyntaxKind::TypeExpression | SyntaxKind::AppliedType
-    ) {
-        callee = callee.children.first()?;
-    }
     // A leaf method name is not authority to select an unrelated top-level function.
     if callee.kind != SyntaxKind::Name {
         return None;
@@ -235,14 +244,23 @@ fn source_declaration<'a>(
     ) {
         return None;
     }
-    selected_match
+    let candidate = selected_match?;
+    match projected_interfaces::import_binding(
+        document,
+        &context.callee_name,
+        context.callee_span.start,
+    ) {
+        Ok(None) => Some(candidate),
+        _ => None,
+    }
 }
 
-pub(super) fn source_signature(
+fn source_signature(
     document: &ParsedDocument,
     context: &CallArgumentContext,
+    callee: &SyntaxNode,
 ) -> Option<super::CallableSignature> {
-    let (function, owner) = source_declaration(document, context)?;
+    let (function, owner) = source_declaration(document, context, callee)?;
     let parameter_list = function
         .children
         .iter()
@@ -298,20 +316,22 @@ pub(super) fn source_signature(
         })
         .and_then(|ty| document.source.text().get(ty.span.start..ty.span.end))
         .unwrap_or("none");
-    let active_parameter =
-        (!parameters.is_empty()).then(|| {
-            context
-                .argument_name
-                .as_ref()
-                .and_then(|name| {
-                    parameter_list.children.iter().position(|parameter| {
-                        parameter.children.first().and_then(|node| {
-                            document.source.text().get(node.span.start..node.span.end)
-                        }) == Some(name)
-                    })
-                })
-                .unwrap_or_else(|| context.positional_index.min(parameters.len() - 1))
-        });
+    let active_parameter = parameter_index(
+        parameter_list.children.iter().filter_map(|parameter| {
+            let name = parameter
+                .children
+                .iter()
+                .find(|node| node.kind == SyntaxKind::Name)?;
+            Some((
+                super::node_text(&document.source, name),
+                parameter
+                    .children
+                    .iter()
+                    .any(|child| child.kind == SyntaxKind::VariadicMarker),
+            ))
+        }),
+        context.into(),
+    );
     Some(super::CallableSignature {
         label: format!(
             "{}({}) -> {result}",
@@ -330,6 +350,8 @@ pub(super) fn source_signature(
         ),
         parameters,
         active_parameter,
+        documentation: None,
+        checked: false,
     })
 }
 impl ToolingEngine {
@@ -372,56 +394,56 @@ impl ToolingEngine {
     ) -> Result<Option<CallArgumentContext>, ProtocolError> {
         let snapshot = self.snapshot(snapshot_id)?;
         let document = snapshot.document(uri)?;
-        if offset > document.source.text().len() || !document.source.text().is_char_boundary(offset)
-        {
-            return Err(ProtocolError::new(
-                "invalid-position",
-                "position must be a UTF-8 byte boundary within the source",
-            ));
-        }
-        let Some(call) = enclosing_call(&document.tree.root, offset, &document.tree.lexed) else {
-            return Ok(None);
-        };
-        let Some(list) = argument_list(call) else {
-            return Ok(None);
-        };
-        let Some((name, callee_span)) = callee_name(document, call) else {
-            return Ok(None);
-        };
-        let active = active_argument(list, offset, &document.tree.lexed);
-        let argument = list.children.get(active);
-        let positional_index = list.children[..active]
-            .iter()
-            .filter(|item| argument_name(document, item).is_none())
-            .count();
-        Ok(Some(CallArgumentContext {
-            callee_name: name,
-            callee_span,
-            arguments_span: list.span,
-            active_argument: active,
-            argument_name: argument.and_then(|item| argument_name(document, item)),
-            positional_index,
-            construction: call
-                .children
-                .first()
-                .is_some_and(|callee| callee.kind == SyntaxKind::ConstructionExpression),
-        }))
+        projected_interfaces::validate_position(document, offset)?;
+        Ok(
+            enclosing_call(&document.tree.root, offset, &document.tree.lexed)
+                .and_then(|call| context_for_call(document, call, offset)),
+        )
     }
+}
 
-    /// Returns a canonical selected callable contract for the context's owning call.
-    pub(super) fn selected_contract_for_context(
-        snapshot: &Snapshot,
-        document: &ParsedDocument,
-        context: &CallArgumentContext,
-    ) -> Option<FunctionContract> {
-        let semantic = snapshot.semantic.as_ref()?;
-        let unit = semantic
-            .units
-            .iter()
-            .find(|unit| unit.source.id() == document.source.id())?;
-        let call = find_call(&unit.tree.root, context.arguments_span)?;
-        crate::semantics::selected_callable_contract(semantic, unit, call, call.is_unsafe_call)
-    }
+fn context_for_call(
+    document: &ParsedDocument,
+    call: &SyntaxNode,
+    offset: usize,
+) -> Option<CallArgumentContext> {
+    let list = argument_list(call)?;
+    let (name, callee_span) = callee_name(document, call)?;
+    let active = active_argument(list, offset, &document.tree.lexed);
+    let positional_index = list.children[..active]
+        .iter()
+        .filter(|item| argument_name(document, item).is_none())
+        .count();
+    Some(CallArgumentContext {
+        callee_name: name,
+        callee_span,
+        arguments_span: list.span,
+        active_argument: active,
+        argument_name: list
+            .children
+            .get(active)
+            .and_then(|item| argument_name(document, item))
+            .map(str::to_owned),
+        positional_index,
+        construction: call
+            .children
+            .first()
+            .is_some_and(|callee| callee.kind == SyntaxKind::ConstructionExpression),
+    })
+}
+
+fn selected_contract_for_context<'a>(
+    snapshot: &'a Snapshot,
+    document: &ParsedDocument,
+    context: &CallArgumentContext,
+) -> Option<std::borrow::Cow<'a, FunctionContract>> {
+    let semantic = snapshot.semantic.as_ref()?;
+    let unit = semantic
+        .units
+        .iter()
+        .find(|unit| unit.source.id() == document.source.id())?;
+    let call = find_call(&unit.tree.root, context.arguments_span)?;
+    crate::semantics::selected_callable_contract(semantic, unit, call, call.is_unsafe_call)
 }
 
 fn find_call(node: &SyntaxNode, arguments_span: Span) -> Option<&SyntaxNode> {
@@ -437,18 +459,116 @@ fn find_call(node: &SyntaxNode, arguments_span: Span) -> Option<&SyntaxNode> {
         .find_map(|child| find_call(child, arguments_span))
 }
 
-pub(super) fn parameter_index(contract: &FunctionContract, context: &CallArgumentContext) -> usize {
-    if let Some(name) = &context.argument_name
-        && let Some(index) = contract
-            .parameters
-            .iter()
-            .position(|parameter| &parameter.name == name)
-    {
-        return index;
+#[derive(Clone, Copy)]
+enum ActiveSlot<'a> {
+    Named(&'a str),
+    Positional(usize),
+    Unknown,
+}
+
+impl<'a> From<&'a CallArgumentContext> for ActiveSlot<'a> {
+    fn from(context: &'a CallArgumentContext) -> Self {
+        if let Some(name) = &context.argument_name {
+            Self::Named(name)
+        } else if context.positional_index == context.active_argument {
+            Self::Positional(context.positional_index)
+        } else {
+            // After a named argument only further named arguments are valid.
+            Self::Unknown
+        }
     }
-    context
-        .positional_index
-        .min(contract.parameters.len().saturating_sub(1))
+}
+
+fn parameter_index<'a>(
+    parameters: impl Iterator<Item = (&'a str, bool)>,
+    slot: ActiveSlot<'_>,
+) -> Option<usize> {
+    parameters
+        .enumerate()
+        .find_map(|(index, (name, variadic))| {
+            match slot {
+                ActiveSlot::Named(label) => label == name && !variadic,
+                ActiveSlot::Positional(position) => {
+                    index == position || (variadic && index < position)
+                }
+                ActiveSlot::Unknown => false,
+            }
+            .then_some(index)
+        })
+}
+
+fn parameter_label(name: &str, value_type: &str, optional: bool, variadic: bool) -> String {
+    format!(
+        "{name}{}: {value_type}{}",
+        if optional { "?" } else { "" },
+        if variadic { "..." } else { "" }
+    )
+}
+
+pub(super) fn signature_help(
+    snapshot: &Snapshot,
+    document: &ParsedDocument,
+    offset: usize,
+) -> Option<CallableSignature> {
+    enclosing_call(&document.tree.root, offset, &document.tree.lexed).and_then(|call| {
+        let context = context_for_call(document, call, offset)?;
+        let callee = callee_head(call)?;
+        let native = projected_interfaces::callable(snapshot, document, callee);
+        let documentation = native.map(|item| {
+            let mut details = item.origin.clone();
+            for detail in item.requirements().chain(item.docs.as_deref()) {
+                details.push_str("\n\n");
+                details.push_str(detail);
+            }
+            details
+        });
+        let (name, parameters, result, active_parameter, checked) =
+            if let Some(contract) = selected_contract_for_context(snapshot, document, &context) {
+                let active = parameter_index(
+                    contract.parameters.iter().map(|p| (p.name.as_str(), p.variadic)),
+                    (&context).into(),
+                );
+                let parameters = contract.parameters.iter().map(|p| {
+                    let value_type = p.value_type.as_ref().map_or_else(|| "unresolved".to_owned(), ToString::to_string);
+                    parameter_label(&p.name, &value_type, p.optional, p.variadic)
+                }).collect::<Vec<_>>();
+                let name = contract.owner.as_ref().map_or_else(
+                    || context.callee_name.clone(),
+                    |owner| format!("{owner}::{}", contract.name),
+                );
+                (name, parameters, contract.return_type.as_ref().map(ToString::to_string), active, true)
+            } else if let Some(item) = native {
+                if !context.construction && item.macro_signature.is_some() {
+                    let mut documentation = documentation.expect("published macro origin");
+                    documentation.push_str("\n\nThe Rust expansion selects operand count and evaluation. The result is determined by the caller's destination or scoped expression.");
+                    return Some(CallableSignature {
+                        label: format!("{}; native expression macro", context.callee_name),
+                        documentation: Some(documentation),
+                        parameters: Vec::new(),
+                        active_parameter: None,
+                        checked: false,
+                    });
+                }
+                let parameters = item.parameters(context.construction)?;
+                let active = parameter_index(
+                    parameters.iter().map(|p| (p.name.as_str(), p.variadic)),
+                    (&context).into(),
+                );
+                let result = item.result().map(str::to_owned);
+                let parameters = parameters.iter().map(|p| {
+                    parameter_label(&p.name, &p.value_type, p.optional, p.variadic)
+                }).collect::<Vec<_>>();
+                (context.callee_name, parameters, result, active, false)
+            } else {
+                return source_signature(document, &context, callee);
+            };
+        let mut label = format!("{name}({})", parameters.join(", "));
+        if let Some(result) = result.as_deref().or(checked.then_some("none")) {
+            use std::fmt::Write as _;
+            let _ = write!(label, " -> {result}");
+        }
+        Some(CallableSignature { label, parameters, active_parameter, documentation, checked })
+    })
 }
 
 pub(super) fn collect_inlay_hints(
@@ -482,24 +602,20 @@ pub(super) fn collect_inlay_hints(
                 node.is_unsafe_call,
             )
         {
-            let mut positional = 0;
-            for argument in &list.children {
-                let named = argument_name(document, argument);
-                let parameter = named
-                    .as_ref()
-                    .and_then(|n| contract.parameters.iter().position(|p| &p.name == n))
-                    .unwrap_or_else(|| positional.min(contract.parameters.len().saturating_sub(1)));
-                if named.is_none() {
-                    positional += 1;
-                }
-                if let Some(parameter) = contract.parameters.get(parameter) {
-                    let offset = argument.span.start;
-                    if start <= offset && offset <= end {
-                        hints.push(ParameterInlayHint {
-                            offset,
-                            label: format!("{name}.{}:", parameter.name),
-                        });
-                    }
+            for (argument, binding) in list
+                .children
+                .iter()
+                .zip(unit.call_arguments(node, &contract))
+            {
+                let offset = argument.span.start;
+                if start <= offset
+                    && offset <= end
+                    && let Ok((_, parameter, _)) = binding
+                {
+                    hints.push(ParameterInlayHint {
+                        offset,
+                        label: format!("{name}.{}:", parameter.name),
+                    });
                 }
             }
         }
@@ -661,6 +777,8 @@ mod tests {
             "    return first\n\n",
             "function gather string; first string, rest string...\n",
             "    return first\n\n",
+            "function read int; value ref int\n",
+            "    return value\n\n",
             "class widget\n",
             "    first string\n",
             "    second string\n",
@@ -682,6 +800,7 @@ mod tests {
             "    defaulted = opt; 'k'\n",
             "    spread = gather; 'l', 'm', 'n'\n",
             "    created = instance widget; 'o', 'p'\n",
+            "    observed = read; 1 + 2\n",
         );
         let snapshot = engine
             .open_snapshot(
@@ -739,6 +858,12 @@ mod tests {
                 .starts_with("widget::construct(")
         );
         assert_eq!(constructor_signature.active_parameter, Some(1));
+        let read = engine
+            .signature_help(&snapshot.snapshot_id, uri, text.find("1 + 2").unwrap() + 1)
+            .unwrap()
+            .unwrap();
+        assert!(read.checked);
+        assert_eq!(read.parameters, ["value: ref int"]);
 
         let variadic = context_after_comma("'m',");
         assert_eq!(variadic.callee_name, "gather");

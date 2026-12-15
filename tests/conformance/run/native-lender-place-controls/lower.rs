@@ -49,14 +49,12 @@ fn main() {
         cfg.other = __terrane_value;
     }
     println!(
-        "{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-        _, crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&q).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 1 /* terrane-site: src/main.trn:14:13-14:20 */)), String::from(" "),
+        "{}{}{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &q { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 1 /* terrane-site: src/main.trn:14:13-14:20 */) } as u128) }), String::from(" "),
         terrane_scalar_support::scalar_text(&cfg.other)
     );
     {

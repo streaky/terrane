@@ -103,37 +103,32 @@ fn test_scenario_terrane_completion_finally_view_post_read() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v.as_ref()
-        .expect("flow-proven available binding")).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 5 /* terrane-site: tests/integration/completion-finally-view-post-read/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v.as_ref()
+        .expect("flow-proven available binding") { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 5 /* terrane-site: tests/integration/completion-finally-view-post-read/case.trn:13:13-13:20 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/completion-native-catch-post-read/case.trn
 // Namespace: completion-native-catch-post-read
 fn test_scenario_terrane_completion_native_catch_post_read() {
-    let mut c: Option<Cl> = None;
-    let _ = c
-        .insert(
-            __terrane_raised(
-                terrane_static_trn_436c_new(),
+    let mut c: Cl;
+    c = __terrane_raised(
+        terrane_static_trn_436c_new(),
 
-                    6 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:6:9-6:17 */,
-            ),
-        );
+            6 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:6:9-6:17 */,
+    );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
                 | -> Result < _, crate ::TerraneForeignError > { { let value = match
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok(c.as_ref()
-                .expect("flow-proven available binding").clone().into_value()) })) {
+                crate ::TerraneForeignError > { Ok(c.clone().into_value()) })) {
                 Ok(result) => result ?, Err(payload) => return Err(crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::Cl::into_value")) }; Ok:: < _, crate
@@ -141,12 +136,9 @@ fn test_scenario_terrane_completion_native_catch_post_read() {
                 (terrane_int_support::Int::from(i128::from(value))) } } (),
                 7 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:8:17-8:30 */))
             );
-            let _ = c
-                .insert(
-                    __terrane_raised_completion!(
-                        terrane_static_trn_436c_new(), 8 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:9:13-9:21 */
-                    ),
-                );
+            c = __terrane_raised_completion!(
+                terrane_static_trn_436c_new(), 8 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:9:13-9:21 */
+            );
             TerraneCompletion::Normal
         })();
         match __terrane_try_0 {
@@ -176,37 +168,31 @@ fn test_scenario_terrane_completion_native_catch_post_read() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&c.as_ref()
-        .expect("flow-proven available binding")).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Cl::value")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 9 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:12:13-12:21 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &c { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Cl::value")), 9 /* terrane-site: tests/integration/completion-native-catch-post-read/case.trn:12:13-12:21 */) } as
+        i128) })
     );
 }
 // Source: tests/integration/completion-native-post-read/case.trn
 // Namespace: completion-native-post-read
 fn test_scenario_terrane_completion_native_post_read() {
-    let mut c: Option<Cl> = None;
-    let _ = c
-        .insert(
-            __terrane_raised(
-                terrane_static_trn_436c_new(),
+    let mut c: Cl;
+    c = __terrane_raised(
+        terrane_static_trn_436c_new(),
 
-                    10 /* terrane-site: tests/integration/completion-native-post-read/case.trn:6:9-6:17 */,
-            ),
-        );
+            10 /* terrane-site: tests/integration/completion-native-post-read/case.trn:6:9-6:17 */,
+    );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
                 | -> Result < _, crate ::TerraneForeignError > { { let value = match
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok(c.as_ref()
-                .expect("flow-proven available binding").clone().into_value()) })) {
+                crate ::TerraneForeignError > { Ok(c.clone().into_value()) })) {
                 Ok(result) => result ?, Err(payload) => return Err(crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::Cl::into_value")) }; Ok:: < _, crate
@@ -214,12 +200,9 @@ fn test_scenario_terrane_completion_native_post_read() {
                 (terrane_int_support::Int::from(i128::from(value))) } } (),
                 11 /* terrane-site: tests/integration/completion-native-post-read/case.trn:8:17-8:30 */))
             );
-            let _ = c
-                .insert(
-                    __terrane_raised_completion!(
-                        terrane_static_trn_436c_new(), 12 /* terrane-site: tests/integration/completion-native-post-read/case.trn:9:13-9:21 */
-                    ),
-                );
+            c = __terrane_raised_completion!(
+                terrane_static_trn_436c_new(), 12 /* terrane-site: tests/integration/completion-native-post-read/case.trn:9:13-9:21 */
+            );
             TerraneCompletion::Normal
         })();
         match __terrane_try_0 {
@@ -253,15 +236,1253 @@ fn test_scenario_terrane_completion_native_post_read() {
         }
     }
     println!(
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &c { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Cl::value")), 13 /* terrane-site: tests/integration/completion-native-post-read/case.trn:12:13-12:21 */) } as i128)
+        })
+    );
+}
+// Source: tests/integration/generic-method-native-explicit/case.trn
+// Namespace: generic-method-native-explicit
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+    TerraneType54,
+> {
+    __terrane_phantom: std::marker::PhantomData<fn(TerraneType54)>,
+    pub value: Option<TerraneType54>,
+}
+impl<
+    TerraneType54,
+> TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+    TerraneType54,
+> {
+    pub fn terrane_construct(value: TerraneType54) -> Self {
+        let mut __terrane_constructed_value = Self {
+            __terrane_phantom: std::marker::PhantomData,
+            value: None,
+        };
+        __terrane_constructed_value.construct(value);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, value: TerraneType54) {
+        {
+            let __terrane_value: TerraneType54 = value;
+            self.value = Some(__terrane_value);
+        }
+    }
+    pub fn take(mut self) -> TerraneType54 {
+        return self.value.take().expect("required field initialized");
+    }
+}
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeExplicitFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400466163746F7279 {}
+impl TerraneNsGenericMethodNativeExplicitFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400466163746F7279 {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub fn both<TerraneType42>(
+        &self,
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+    pub fn direct<TerraneType42>(&self, value: TerraneType42) -> TerraneType42 {
+        return value;
+    }
+    pub fn terrane_static_static_both<TerraneType42>(
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+}
+fn free_both_terrane_generic_method_native_explicit<TerraneType42>(
+    value: TerraneType42,
+) -> TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+    TerraneType42,
+> {
+    return TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78::<
+        TerraneType42,
+    >::terrane_construct(value);
+}
+fn unbox_terrane_generic_method_native_explicit<TerraneType54>(
+    __trn_626f78: TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+        TerraneType54,
+    >,
+) -> TerraneType54 {
+    return __trn_626f78.take();
+}
+fn test_scenario_terrane_generic_method_native_explicit() {
+    let free: terrane_query_witness::Holder;
+    let factory: TerraneNsGenericMethodNativeExplicitFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400466163746F7279;
+    let __trn_626f78: TerraneNsGenericMethodNativeExplicitBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400426F78<
+        terrane_query_witness::Holder,
+    >;
+    let value: terrane_query_witness::Holder;
+    free = unbox_terrane_generic_method_native_explicit(
+        free_both_terrane_generic_method_native_explicit::<
+            Holder,
+        >(
+            __terrane_raised(
+                terrane_static_trn_486f6c646572_new(),
+
+                    14 /* terrane-site: tests/integration/generic-method-native-explicit/case.trn:21:44-21:56 */,
+            ),
+        ),
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &free { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 15 /* terrane-site: tests/integration/generic-method-native-explicit/case.trn:22:13-22:28 */) } as
+        u128) })
+    );
+    factory = TerraneNsGenericMethodNativeExplicitFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D6578706C6963697400466163746F7279::terrane_construct();
+    __trn_626f78 = {
+        let __terrane_shared_argument_0 = __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+
+                16 /* terrane-site: tests/integration/generic-method-native-explicit/case.trn:24:38-24:50 */,
+        );
+        factory.both::<Holder>(__terrane_shared_argument_0)
+    };
+    value = unbox_terrane_generic_method_native_explicit(__trn_626f78);
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &value { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 17 /* terrane-site: tests/integration/generic-method-native-explicit/case.trn:26:13-26:29 */) } as
+        u128) })
+    );
+}
+// Source: tests/integration/generic-method-native-inferred/case.trn
+// Namespace: generic-method-native-inferred
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+    TerraneType54,
+> {
+    __terrane_phantom: std::marker::PhantomData<fn(TerraneType54)>,
+    pub value: Option<TerraneType54>,
+}
+impl<
+    TerraneType54,
+> TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+    TerraneType54,
+> {
+    pub fn terrane_construct(value: TerraneType54) -> Self {
+        let mut __terrane_constructed_value = Self {
+            __terrane_phantom: std::marker::PhantomData,
+            value: None,
+        };
+        __terrane_constructed_value.construct(value);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, value: TerraneType54) {
+        {
+            let __terrane_value: TerraneType54 = value;
+            self.value = Some(__terrane_value);
+        }
+    }
+    pub fn take(mut self) -> TerraneType54 {
+        return self.value.take().expect("required field initialized");
+    }
+}
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeInferredFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400466163746F7279 {}
+impl TerraneNsGenericMethodNativeInferredFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400466163746F7279 {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub fn both<TerraneType42>(
+        &self,
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+    pub fn direct<TerraneType42>(&self, value: TerraneType42) -> TerraneType42 {
+        return value;
+    }
+    pub fn terrane_static_static_both<TerraneType42>(
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+}
+fn free_both_terrane_generic_method_native_inferred<TerraneType42>(
+    value: TerraneType42,
+) -> TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+    TerraneType42,
+> {
+    return TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78::<
+        TerraneType42,
+    >::terrane_construct(value);
+}
+fn unbox_terrane_generic_method_native_inferred<TerraneType54>(
+    __trn_626f78: TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+        TerraneType54,
+    >,
+) -> TerraneType54 {
+    return __trn_626f78.take();
+}
+fn test_scenario_terrane_generic_method_native_inferred() {
+    let free_box: TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+        terrane_query_witness::Holder,
+    >;
+    let free: terrane_query_witness::Holder;
+    let factory: TerraneNsGenericMethodNativeInferredFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400466163746F7279;
+    let __trn_626f78: TerraneNsGenericMethodNativeInferredBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400426F78<
+        terrane_query_witness::Holder,
+    >;
+    let value: terrane_query_witness::Holder;
+    free_box = free_both_terrane_generic_method_native_inferred(
+        __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+
+                18 /* terrane-site: tests/integration/generic-method-native-inferred/case.trn:21:28-21:40 */,
+        ),
+    );
+    free = unbox_terrane_generic_method_native_inferred(free_box);
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &free { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 19 /* terrane-site: tests/integration/generic-method-native-inferred/case.trn:23:13-23:28 */) } as
+        u128) })
+    );
+    factory = TerraneNsGenericMethodNativeInferredFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E66657272656400466163746F7279::terrane_construct();
+    __trn_626f78 = {
+        let __terrane_shared_argument_0 = __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+
+                20 /* terrane-site: tests/integration/generic-method-native-inferred/case.trn:25:26-25:38 */,
+        );
+        factory.both(__terrane_shared_argument_0)
+    };
+    value = unbox_terrane_generic_method_native_inferred(__trn_626f78);
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &value { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 21 /* terrane-site: tests/integration/generic-method-native-inferred/case.trn:27:13-27:29 */) } as
+        u128) })
+    );
+}
+// Source: tests/integration/generic-method-native-inline/case.trn
+// Namespace: generic-method-native-inline
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78<
+    TerraneType54,
+> {
+    __terrane_phantom: std::marker::PhantomData<fn(TerraneType54)>,
+    pub value: Option<TerraneType54>,
+}
+impl<
+    TerraneType54,
+> TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78<
+    TerraneType54,
+> {
+    pub fn terrane_construct(value: TerraneType54) -> Self {
+        let mut __terrane_constructed_value = Self {
+            __terrane_phantom: std::marker::PhantomData,
+            value: None,
+        };
+        __terrane_constructed_value.construct(value);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, value: TerraneType54) {
+        {
+            let __terrane_value: TerraneType54 = value;
+            self.value = Some(__terrane_value);
+        }
+    }
+    pub fn take(mut self) -> TerraneType54 {
+        return self.value.take().expect("required field initialized");
+    }
+}
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeInlineFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500466163746F7279 {}
+impl TerraneNsGenericMethodNativeInlineFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500466163746F7279 {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub fn both<TerraneType42>(
+        &self,
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+    pub fn direct<TerraneType42>(&self, value: TerraneType42) -> TerraneType42 {
+        return value;
+    }
+    pub fn terrane_static_static_both<TerraneType42>(
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+}
+fn free_both_terrane_generic_method_native_inline<TerraneType42>(
+    value: TerraneType42,
+) -> TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78<
+    TerraneType42,
+> {
+    return TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78::<
+        TerraneType42,
+    >::terrane_construct(value);
+}
+fn unbox_terrane_generic_method_native_inline<TerraneType54>(
+    __trn_626f78: TerraneNsGenericMethodNativeInlineBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500426F78<
+        TerraneType54,
+    >,
+) -> TerraneType54 {
+    return __trn_626f78.take();
+}
+fn test_scenario_terrane_generic_method_native_inline() {
+    let free: terrane_query_witness::Holder;
+    let factory: TerraneNsGenericMethodNativeInlineFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500466163746F7279;
+    let value: terrane_query_witness::Holder;
+    free = unbox_terrane_generic_method_native_inline(
+        free_both_terrane_generic_method_native_inline(
+            __terrane_raised(
+                terrane_static_trn_486f6c646572_new(),
+
+                    22 /* terrane-site: tests/integration/generic-method-native-inline/case.trn:21:32-21:44 */,
+            ),
+        ),
+    );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &free { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 23 /* terrane-site: tests/integration/generic-method-native-inline/case.trn:22:13-22:28 */) } as
+        u128) })
+    );
+    factory = TerraneNsGenericMethodNativeInlineFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D696E6C696E6500466163746F7279::terrane_construct();
+    value = unbox_terrane_generic_method_native_inline({
+        let __terrane_shared_argument_0 = __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+
+                24 /* terrane-site: tests/integration/generic-method-native-inline/case.trn:24:36-24:48 */,
+        );
+        factory.both(__terrane_shared_argument_0)
+    });
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &value { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 25 /* terrane-site: tests/integration/generic-method-native-inline/case.trn:25:13-25:29 */) } as
+        u128) })
+    );
+}
+// Source: tests/integration/generic-method-native-typed/case.trn
+// Namespace: generic-method-native-typed
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+    TerraneType54,
+> {
+    __terrane_phantom: std::marker::PhantomData<fn(TerraneType54)>,
+    pub value: Option<TerraneType54>,
+}
+impl<
+    TerraneType54,
+> TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+    TerraneType54,
+> {
+    pub fn terrane_construct(value: TerraneType54) -> Self {
+        let mut __terrane_constructed_value = Self {
+            __terrane_phantom: std::marker::PhantomData,
+            value: None,
+        };
+        __terrane_constructed_value.construct(value);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, value: TerraneType54) {
+        {
+            let __terrane_value: TerraneType54 = value;
+            self.value = Some(__terrane_value);
+        }
+    }
+    pub fn take(mut self) -> TerraneType54 {
+        return self.value.take().expect("required field initialized");
+    }
+}
+#[derive(Clone)]
+pub struct TerraneNsGenericMethodNativeTypedFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400466163746F7279 {}
+impl TerraneNsGenericMethodNativeTypedFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400466163746F7279 {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+    pub fn both<TerraneType42>(
+        &self,
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+    pub fn direct<TerraneType42>(&self, value: TerraneType42) -> TerraneType42 {
+        return value;
+    }
+    pub fn terrane_static_static_both<TerraneType42>(
+        value: TerraneType42,
+    ) -> TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+        TerraneType42,
+    > {
+        return TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78::<
+            TerraneType42,
+        >::terrane_construct(value);
+    }
+}
+fn free_both_terrane_generic_method_native_typed<TerraneType42>(
+    value: TerraneType42,
+) -> TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+    TerraneType42,
+> {
+    return TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78::<
+        TerraneType42,
+    >::terrane_construct(value);
+}
+fn unbox_terrane_generic_method_native_typed<TerraneType54>(
+    __trn_626f78: TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+        TerraneType54,
+    >,
+) -> TerraneType54 {
+    return __trn_626f78.take();
+}
+fn test_scenario_terrane_generic_method_native_typed() {
+    let free_box: TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+        Holder,
+    >;
+    let free: terrane_query_witness::Holder;
+    let factory: TerraneNsGenericMethodNativeTypedFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400466163746F7279;
+    let __trn_626f78: TerraneNsGenericMethodNativeTypedBoxIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400426F78<
+        Holder,
+    >;
+    let value: terrane_query_witness::Holder;
+    free_box = free_both_terrane_generic_method_native_typed(
+        __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+
+                26 /* terrane-site: tests/integration/generic-method-native-typed/case.trn:21:42-21:54 */,
+        ),
+    );
+    free = unbox_terrane_generic_method_native_typed(free_box);
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &free { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 27 /* terrane-site: tests/integration/generic-method-native-typed/case.trn:23:13-23:28 */) } as u128)
+        })
+    );
+    factory = TerraneNsGenericMethodNativeTypedFactoryIdentity2F67656E657269632D6D6574686F642D6E61746976652D747970656400466163746F7279::terrane_construct();
+    __trn_626f78 = {
+        let __terrane_shared_argument_0 = __terrane_raised(
+            terrane_static_trn_486f6c646572_new(),
+
+                28 /* terrane-site: tests/integration/generic-method-native-typed/case.trn:25:40-25:52 */,
+        );
+        factory.both(__terrane_shared_argument_0)
+    };
+    value = unbox_terrane_generic_method_native_typed(__trn_626f78);
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &value { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 29 /* terrane-site: tests/integration/generic-method-native-typed/case.trn:27:13-27:29 */) } as u128)
+        })
+    );
+}
+// Source: tests/integration/native-alias-branch-rebind/case.trn
+// Namespace: native-alias-branch-rebind
+fn exercise_terrane_native_alias_branch_rebind(flag: bool) {
+    let h: Holder;
+    let mut k: Holder;
+    let a: terrane_query_witness::CopyView<'_>;
+    let b: terrane_query_witness::CopyView<'_>;
+    let next: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            30 /* terrane-site: tests/integration/native-alias-branch-rebind/case.trn:4:9-4:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            31 /* terrane-site: tests/integration/native-alias-branch-rebind/case.trn:5:9-5:21 */,
+    );
+    a = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            32 /* terrane-site: tests/integration/native-alias-branch-rebind/case.trn:6:9-6:21 */,
+    );
+    b = a;
+    if flag {
+        next = __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > { Ok((&k).copy_view()) }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-query-witness",
+                                    "terrane_query_witness::Holder::copy_view",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(value)
+                }
+            }(),
+
+                33 /* terrane-site: tests/integration/native-alias-branch-rebind/case.trn:9:16-9:28 */,
+        );
+        let a = next;
+        let _ = &a;
+    }
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        34 /* terrane-site: tests/integration/native-alias-branch-rebind/case.trn:11:5-11:12 */,
+                )
+            }
+        }
+    };
+    println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&c.as_ref()
-        .expect("flow-proven available binding")).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Cl::value")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 13 /* terrane-site: tests/integration/completion-native-post-read/case.trn:12:13-12:21 */))
+        ::TerraneForeignError > { Ok(b.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 35 /* terrane-site: tests/integration/native-alias-branch-rebind/case.trn:12:13-12:20 */))
+    );
+}
+fn test_scenario_terrane_native_alias_branch_rebind() {
+    exercise_terrane_native_alias_branch_rebind(true);
+    exercise_terrane_native_alias_branch_rebind(false);
+}
+// Source: tests/integration/native-alias-helper-rebind/case.trn
+// Namespace: native-alias-helper-rebind
+fn test_scenario_terrane_native_alias_helper_rebind() {
+    let h: Holder;
+    let mut k: Holder;
+    let a: terrane_query_witness::CopyView<'_>;
+    let b: terrane_query_witness::CopyView<'_>;
+    let next: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            36 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:4:9-4:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            37 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:5:9-5:21 */,
+    );
+    a = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            38 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:6:9-6:21 */,
+    );
+    b = {
+        let __terrane_conversion_input_0 = a;
+        __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > {
+                            Ok(
+                                terrane_query_witness::copy_identity(
+                                    __terrane_conversion_input_0,
+                                ),
+                            )
+                        }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-query-witness",
+                                    "terrane_query_witness::copy_identity",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(value)
+                }
+            }(),
+
+                39 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:7:9-7:25 */,
+        )
+    };
+    next = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&k).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            40 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:8:12-8:24 */,
+    );
+    let a = next;
+    let _ = &a;
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        41 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:10:5-10:12 */,
+                )
+            }
+        }
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(b.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 42 /* terrane-site: tests/integration/native-alias-helper-rebind/case.trn:11:13-11:20 */))
+    );
+}
+// Source: tests/integration/native-alias-local-rebind/case.trn
+// Namespace: native-alias-local-rebind
+fn test_scenario_terrane_native_alias_local_rebind() {
+    let h: Holder;
+    let mut k: Holder;
+    let a: terrane_query_witness::CopyView<'_>;
+    let b: terrane_query_witness::CopyView<'_>;
+    let next: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            43 /* terrane-site: tests/integration/native-alias-local-rebind/case.trn:4:9-4:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            44 /* terrane-site: tests/integration/native-alias-local-rebind/case.trn:5:9-5:21 */,
+    );
+    a = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            45 /* terrane-site: tests/integration/native-alias-local-rebind/case.trn:6:9-6:21 */,
+    );
+    b = a;
+    next = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&k).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            46 /* terrane-site: tests/integration/native-alias-local-rebind/case.trn:8:12-8:24 */,
+    );
+    let a = next;
+    let _ = &a;
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        47 /* terrane-site: tests/integration/native-alias-local-rebind/case.trn:10:5-10:12 */,
+                )
+            }
+        }
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(b.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 48 /* terrane-site: tests/integration/native-alias-local-rebind/case.trn:11:13-11:20 */))
+    );
+}
+// Source: tests/integration/native-alias-opposite-branch-helper/case.trn
+// Namespace: native-alias-opposite-branch-helper
+fn exercise_terrane_native_alias_opposite_branch_helper(flag: bool) {
+    let h: Holder;
+    let mut k: Holder;
+    let a: terrane_query_witness::CopyView<'_>;
+    let mut b: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            49 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:5:9-5:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            50 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:6:9-6:21 */,
+    );
+    a = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            51 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:7:9-7:21 */,
+    );
+    b = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            52 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:8:9-8:21 */,
+    );
+    if flag {
+        let a = __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > { Ok((&k).copy_view()) }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-query-witness",
+                                    "terrane_query_witness::Holder::copy_view",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(value)
+                }
+            }(),
+
+                53 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:10:13-10:25 */,
+        );
+        let _ = &a;
+    } else {
+        b = {
+            let __terrane_conversion_input_0 = a;
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > {
+                                Ok(
+                                    terrane_query_witness::copy_identity(
+                                        __terrane_conversion_input_0,
+                                    ),
+                                )
+                            }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::copy_identity",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<_, crate::TerraneForeignError>(value)
+                    }
+                }(),
+
+                    54 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:12:13-12:26 */,
+            )
+        };
+    }
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        55 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:13:5-13:12 */,
+                )
+            }
+        }
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(b.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 56 /* terrane-site: tests/integration/native-alias-opposite-branch-helper/case.trn:14:13-14:20 */))
+    );
+}
+fn test_scenario_terrane_native_alias_opposite_branch_helper() {
+    exercise_terrane_native_alias_opposite_branch_helper(true);
+    exercise_terrane_native_alias_opposite_branch_helper(false);
+}
+// Source: tests/integration/native-alias-opposite-branch-ordinary/case.trn
+// Namespace: native-alias-opposite-branch-ordinary
+fn exercise_terrane_native_alias_opposite_branch_ordinary(flag: bool) {
+    let h: Holder;
+    let mut k: Holder;
+    let a: terrane_query_witness::CopyView<'_>;
+    let mut b: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            57 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:4:9-4:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            58 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:5:9-5:21 */,
+    );
+    a = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            59 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:6:9-6:21 */,
+    );
+    b = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            60 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:7:9-7:21 */,
+    );
+    if flag {
+        let a = __terrane_raised(
+            || -> Result<_, crate::TerraneForeignError> {
+                {
+                    let value = match std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| -> Result<
+                            _,
+                            crate::TerraneForeignError,
+                        > { Ok((&k).copy_view()) }),
+                    ) {
+                        Ok(result) => result?,
+                        Err(payload) => {
+                            return Err(
+                                crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-query-witness",
+                                    "terrane_query_witness::Holder::copy_view",
+                                ),
+                            );
+                        }
+                    };
+                    Ok::<_, crate::TerraneForeignError>(value)
+                }
+            }(),
+
+                61 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:9:13-9:25 */,
+        );
+        let _ = &a;
+    } else {
+        b = a;
+    }
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        62 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:12:5-12:12 */,
+                )
+            }
+        }
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(b.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 63 /* terrane-site: tests/integration/native-alias-opposite-branch-ordinary/case.trn:13:13-13:20 */))
+    );
+}
+fn test_scenario_terrane_native_alias_opposite_branch_ordinary() {
+    exercise_terrane_native_alias_opposite_branch_ordinary(true);
+    exercise_terrane_native_alias_opposite_branch_ordinary(false);
+}
+// Source: tests/integration/native-alias-transitive-rebind/case.trn
+// Namespace: native-alias-transitive-rebind
+fn test_scenario_terrane_native_alias_transitive_rebind() {
+    let h: Holder;
+    let mut k: Holder;
+    let a: terrane_query_witness::CopyView<'_>;
+    let b: terrane_query_witness::CopyView<'_>;
+    let c: terrane_query_witness::CopyView<'_>;
+    let x: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            64 /* terrane-site: tests/integration/native-alias-transitive-rebind/case.trn:4:9-4:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            65 /* terrane-site: tests/integration/native-alias-transitive-rebind/case.trn:5:9-5:21 */,
+    );
+    a = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            66 /* terrane-site: tests/integration/native-alias-transitive-rebind/case.trn:6:9-6:21 */,
+    );
+    b = a;
+    c = b;
+    x = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&k).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            67 /* terrane-site: tests/integration/native-alias-transitive-rebind/case.trn:9:9-9:21 */,
+    );
+    let a = x;
+    let _ = &a;
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        68 /* terrane-site: tests/integration/native-alias-transitive-rebind/case.trn:11:5-11:12 */,
+                )
+            }
+        }
+    };
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(c.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 69 /* terrane-site: tests/integration/native-alias-transitive-rebind/case.trn:12:13-12:20 */))
     );
 }
 // Source: tests/integration/native-borrowed-byte-ranges/case.trn
@@ -299,7 +1520,7 @@ fn native_ranges(source: &Octets) -> String {
                     }
                 }(),
 
-                    14 /* terrane-site: tests/integration/native-borrowed-byte-ranges/case.trn:12:13-12:26 */,
+                    70 /* terrane-site: tests/integration/native-borrowed-byte-ranges/case.trn:12:13-12:26 */,
             ),
             String::from(""),
             0,
@@ -376,7 +1597,7 @@ fn test_scenario_terrane_native_borrowed_byte_ranges() {
     source = __terrane_raised(
         terrane_static_trn_4f6374657473_new(),
 
-            15 /* terrane-site: tests/integration/native-borrowed-byte-ranges/case.trn:26:14-26:26 */,
+            71 /* terrane-site: tests/integration/native-borrowed-byte-ranges/case.trn:26:14-26:26 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&native_ranges(&source)));
     data = Vec::<
@@ -403,7 +1624,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
             __terrane_raised_err(
                 terrane_static_trn_4f6374657473_new(),
 
-                    16 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:6:26-6:38 */,
+                    72 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:6:26-6:38 */,
             )?,
         ),
     );
@@ -436,7 +1657,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                 }
             }(),
 
-                17 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:7:17-7:30 */,
+                73 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:7:17-7:30 */,
         )?;
         __terrane_call_result
     };
@@ -449,20 +1670,20 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
         let __terrane_native_guard_5 = __terrane_owner_4
             .lock()
             .expect("shared reference lock poisoned");
-        let __terrane_source_input_0 = terrane_int_support::Int::from(1_i128);
-        let __terrane_shared_argument_0 = __terrane_raised_err(
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(1_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_source_input_0)
+                    terrane_int_support::coerce::<usize>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
                 )
             }(),
 
-                18 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:9:42-9:43 */,
+                74 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:9:42-9:43 */,
         )?;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+        let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
         let __terrane_call_result = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 match match std::panic::catch_unwind(
@@ -470,7 +1691,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                         _,
                         crate::TerraneForeignError,
                     > {
-                        Ok(__terrane_native_guard_5.select(__terrane_shared_argument_1))
+                        Ok(__terrane_native_guard_5.select(__terrane_shared_argument_0))
                     }),
                 ) {
                     Ok(result) => result?,
@@ -503,7 +1724,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                 }
             }(),
 
-                19 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:9:27-9:43 */,
+                75 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:9:27-9:43 */,
         )?;
         __terrane_call_result
     };
@@ -518,20 +1739,20 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
         let __terrane_native_guard_8 = __terrane_owner_7
             .lock()
             .expect("shared reference lock poisoned");
-        let __terrane_source_input_0 = terrane_int_support::Int::from(3_i128);
-        let __terrane_shared_argument_0 = __terrane_raised_err(
+        let __terrane_conversion_input_0 = terrane_int_support::Int::from(3_i128);
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_source_input_0)
+                    terrane_int_support::coerce::<usize>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
                 )
             }(),
 
-                20 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:12:40-12:41 */,
+                76 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:12:40-12:41 */,
         )?;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+        let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
         let __terrane_call_result = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 match match std::panic::catch_unwind(
@@ -539,7 +1760,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                         _,
                         crate::TerraneForeignError,
                     > {
-                        Ok(__terrane_native_guard_8.select(__terrane_shared_argument_1))
+                        Ok(__terrane_native_guard_8.select(__terrane_shared_argument_0))
                     }),
                 ) {
                     Ok(result) => result?,
@@ -572,7 +1793,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                 }
             }(),
 
-                21 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:12:25-12:41 */,
+                77 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:12:25-12:41 */,
         )?;
         __terrane_call_result
     };
@@ -584,20 +1805,22 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                 let __terrane_native_guard_11 = __terrane_owner_10
                     .lock()
                     .expect("shared reference lock poisoned");
-                let __terrane_source_input_0 = terrane_int_support::Int::from(4_i128);
-                let __terrane_shared_argument_0 = __terrane_raised_completion!(
+                let __terrane_conversion_input_0 = terrane_int_support::Int::from(
+                    4_i128,
+                );
+                let __terrane_checked_native_input_0 = __terrane_raised_completion!(
                     | | -> Result < _, crate ::TerraneForeignError > {
                     Ok(terrane_int_support::coerce:: < usize >
-                    (&__terrane_source_input_0).map_err(| error | crate
+                    (&__terrane_conversion_input_0).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } (), 22 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:15:24-15:25 */
+                    ::TERRANE_NO_SITE))) ?) } (), 78 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:15:24-15:25 */
                 );
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
+                let __terrane_shared_argument_0 = __terrane_checked_native_input_0;
                 let __terrane_call_result = __terrane_raised_completion!(
                     | | -> Result < _, crate ::TerraneForeignError > { match match
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
                     _, crate ::TerraneForeignError > { Ok(__terrane_native_guard_11
-                    .select(__terrane_shared_argument_1)) })) { Ok(result) => result ?,
+                    .select(__terrane_shared_argument_0)) })) { Ok(result) => result ?,
                     Err(payload) => return Err(crate
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::Octets::select")) } { Ok(value) => Ok(value
@@ -606,7 +1829,7 @@ fn test_scenario_terrane_native_borrowed_bytes() -> Result<(), TerraneError> {
                     ::TERRANE_DEPENDENCY_ERROR,
                     format!("Rust dependency `{}` member `{}` failed: {error}",
                     "terrane-query-witness", "terrane_query_witness::Octets::select"),
-                    crate ::TERRANE_NO_SITE))) } } (), 23 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:15:9-15:25 */
+                    crate ::TERRANE_NO_SITE))) } } (), 79 /* terrane-site: tests/integration/native-borrowed-bytes/case.trn:15:9-15:25 */
                 );
                 __terrane_call_result
             };
@@ -671,7 +1894,7 @@ fn nonempty(value: &MetadataText) -> Option<String> {
             }
         }(),
 
-            24 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:5:12-5:36 */,
+            80 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:5:12-5:36 */,
     );
     if text.as_str() == "" {
         return None;
@@ -680,8 +1903,8 @@ fn nonempty(value: &MetadataText) -> Option<String> {
 }
 fn first_text(records: std::sync::Arc<TerraneSharedCell<Records>>) -> Option<String> {
     return {
-        let __terrane_owner_1 = &records;
-        let __terrane_native_guard_2 = __terrane_owner_1
+        let __terrane_owner_6 = &records;
+        let __terrane_native_guard_7 = __terrane_owner_6
             .lock()
             .expect("shared reference lock poisoned");
         let __terrane_native_view_316 = __terrane_raised(
@@ -689,7 +1912,7 @@ fn first_text(records: std::sync::Arc<TerraneSharedCell<Records>>) -> Option<Str
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_guard_2.values()) }),
+                    > { Ok(__terrane_native_guard_7.values()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -699,7 +1922,7 @@ fn first_text(records: std::sync::Arc<TerraneSharedCell<Records>>) -> Option<Str
                     ),
                 )),
 
-                25 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:11:14-11:29 */,
+                81 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:11:14-11:29 */,
         );
         let mut __terrane_native_view_315 = __terrane_raised(
             std::panic::catch_unwind(
@@ -716,7 +1939,7 @@ fn first_text(records: std::sync::Arc<TerraneSharedCell<Records>>) -> Option<Str
                     ),
                 )),
 
-                26 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:11:13-11:36 */,
+                82 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:11:13-11:36 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -730,15 +1953,7 @@ fn first_text(records: std::sync::Arc<TerraneSharedCell<Records>>) -> Option<Str
                                 std::iter::Iterator::find_map(
                                     &mut __terrane_native_view_315,
                                     {
-                                        move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = nonempty(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
-                                        }
+                                        move |borrowed_argument_0| { nonempty(borrowed_argument_0) }
                                     },
                                 ),
                             )
@@ -759,7 +1974,7 @@ fn first_text(records: std::sync::Arc<TerraneSharedCell<Records>>) -> Option<Str
                 }
             }(),
 
-                27 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:11:12-11:56 */,
+                83 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:11:12-11:56 */,
         )
     };
 }
@@ -780,16 +1995,15 @@ fn first_text_borrowed(records: &Records) -> Option<String> {
                     ),
                 )),
 
-                28 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:14-14:29 */,
+                84 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:14-14:29 */,
         );
-        let __terrane_receiver_value_3 = &__terrane_native_view_435;
-        let __terrane_native_input_0 = &__terrane_receiver_value_3;
+        let __terrane_receiver_owner_10 = __terrane_native_view_435;
         let mut __terrane_native_view_434 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_10).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -799,7 +2013,7 @@ fn first_text_borrowed(records: &Records) -> Option<String> {
                     ),
                 )),
 
-                29 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:13-14:36 */,
+                85 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:13-14:36 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -813,15 +2027,7 @@ fn first_text_borrowed(records: &Records) -> Option<String> {
                                 std::iter::Iterator::find_map(
                                     &mut __terrane_native_view_434,
                                     {
-                                        move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = nonempty(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
-                                        }
+                                        move |borrowed_argument_0| { nonempty(borrowed_argument_0) }
                                     },
                                 ),
                             )
@@ -842,7 +2048,7 @@ fn first_text_borrowed(records: &Records) -> Option<String> {
                 }
             }(),
 
-                30 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:12-14:56 */,
+                86 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:14:12-14:56 */,
         )
     };
 }
@@ -853,7 +2059,7 @@ fn first_text_owned() -> Option<String> {
         __terrane_raised(
             terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                31 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:17:15-17:33 */,
+                87 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:17:15-17:33 */,
         )
     };
     return {
@@ -872,16 +2078,15 @@ fn first_text_owned() -> Option<String> {
                     ),
                 )),
 
-                32 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:14-18:29 */,
+                88 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:14-18:29 */,
         );
-        let __terrane_receiver_value_4 = &__terrane_native_view_564;
-        let __terrane_native_input_0 = &__terrane_receiver_value_4;
+        let __terrane_receiver_owner_12 = __terrane_native_view_564;
         let mut __terrane_native_view_563 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_12).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -891,7 +2096,7 @@ fn first_text_owned() -> Option<String> {
                     ),
                 )),
 
-                33 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:13-18:36 */,
+                89 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:13-18:36 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -905,15 +2110,7 @@ fn first_text_owned() -> Option<String> {
                                 std::iter::Iterator::find_map(
                                     &mut __terrane_native_view_563,
                                     {
-                                        move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = nonempty(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
-                                        }
+                                        move |borrowed_argument_0| { nonempty(borrowed_argument_0) }
                                     },
                                 ),
                             )
@@ -934,7 +2131,7 @@ fn first_text_owned() -> Option<String> {
                 }
             }(),
 
-                34 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:12-18:56 */,
+                90 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:18:12-18:56 */,
         )
     };
 }
@@ -955,16 +2152,15 @@ fn collected_text(records: &Records) -> terrane_collection_support::List<String>
                     ),
                 )),
 
-                35 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:14-21:29 */,
+                91 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:14-21:29 */,
         );
-        let __terrane_receiver_value_5 = &__terrane_native_view_681;
-        let __terrane_native_input_0 = &__terrane_receiver_value_5;
+        let __terrane_receiver_owner_14 = __terrane_native_view_681;
         let mut __terrane_native_view_680 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_14).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -974,7 +2170,7 @@ fn collected_text(records: &Records) -> terrane_collection_support::List<String>
                     ),
                 )),
 
-                36 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:13-21:36 */,
+                92 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:13-21:36 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -989,13 +2185,7 @@ fn collected_text(records: &Records) -> terrane_collection_support::List<String>
                                     &mut __terrane_native_view_680,
                                     {
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = nonempty_entry(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
+                                            nonempty_entry(borrowed_argument_0)
                                         }
                                     },
                                 ),
@@ -1020,7 +2210,7 @@ fn collected_text(records: &Records) -> terrane_collection_support::List<String>
                 }
             }(),
 
-                37 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:12-21:72 */,
+                93 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:21:12-21:72 */,
         )
     };
 }
@@ -1031,7 +2221,7 @@ fn mapped_text() -> terrane_collection_support::List<String> {
         __terrane_raised(
             terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                38 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:24:15-24:33 */,
+                94 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:24:15-24:33 */,
         )
     };
     return {
@@ -1050,16 +2240,15 @@ fn mapped_text() -> terrane_collection_support::List<String> {
                     ),
                 )),
 
-                39 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:14-25:29 */,
+                95 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:14-25:29 */,
         );
-        let __terrane_receiver_value_6 = &__terrane_native_view_824;
-        let __terrane_native_input_0 = &__terrane_receiver_value_6;
+        let __terrane_receiver_owner_16 = __terrane_native_view_824;
         let mut __terrane_native_view_823 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_16).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -1069,7 +2258,7 @@ fn mapped_text() -> terrane_collection_support::List<String> {
                     ),
                 )),
 
-                40 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:13-25:36 */,
+                96 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:13-25:36 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1084,13 +2273,7 @@ fn mapped_text() -> terrane_collection_support::List<String> {
                                     &mut __terrane_native_view_823,
                                     {
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = entry_text(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
+                                            entry_text(borrowed_argument_0)
                                         }
                                     },
                                 ),
@@ -1115,7 +2298,7 @@ fn mapped_text() -> terrane_collection_support::List<String> {
                 }
             }(),
 
-                41 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:12-25:61 */,
+                97 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:25:12-25:61 */,
         )
     };
 }
@@ -1144,7 +2327,7 @@ fn entry_text(entry: &MetadataText) -> String {
             }
         }(),
 
-            42 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:28:12-28:27 */,
+            98 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:28:12-28:27 */,
     );
 }
 fn nonempty_entry(entry: &MetadataText) -> Option<String> {
@@ -1173,7 +2356,7 @@ fn nonempty_entry(entry: &MetadataText) -> Option<String> {
             }
         }(),
 
-            43 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:31:12-31:27 */,
+            99 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:31:12-31:27 */,
     );
     if text.as_str() == "" {
         return None;
@@ -1213,12 +2396,12 @@ fn add_pair(total: u64, first: &MetadataText, second: &MetadataText) -> u64 {
                         }
                     }(),
 
-                        44 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:37:28-37:43 */,
+                        100 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:37:28-37:43 */,
                 )
                 .len() as i128),
         ),
 
-            45 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:37:27-37:57 */,
+            101 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:37:27-37:57 */,
     );
     second_length = __terrane_raised(
         terrane_int_support::coerce::<
@@ -1248,12 +2431,12 @@ fn add_pair(total: u64, first: &MetadataText, second: &MetadataText) -> u64 {
                         }
                     }(),
 
-                        46 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:38:29-38:45 */,
+                        102 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:38:29-38:45 */,
                 )
                 .len() as i128),
         ),
 
-            47 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:38:28-38:59 */,
+            103 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:38:28-38:59 */,
     );
     base = terrane_int_support::fixed_multiplication_saturate(total, 10);
     partial = terrane_int_support::fixed_addition_saturate(base, first_length);
@@ -1263,8 +2446,8 @@ fn pair_score(records: std::sync::Arc<TerraneSharedCell<Records>>) -> u64 {
     let seed: u64;
     seed = 0;
     return {
-        let __terrane_owner_8 = &records;
-        let __terrane_native_guard_9 = __terrane_owner_8
+        let __terrane_owner_20 = &records;
+        let __terrane_native_guard_21 = __terrane_owner_20
             .lock()
             .expect("shared reference lock poisoned");
         let mut __terrane_native_view_1523 = __terrane_raised(
@@ -1272,7 +2455,7 @@ fn pair_score(records: std::sync::Arc<TerraneSharedCell<Records>>) -> u64 {
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_guard_9.pairs()) }),
+                    > { Ok(__terrane_native_guard_21.pairs()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -1282,7 +2465,7 @@ fn pair_score(records: std::sync::Arc<TerraneSharedCell<Records>>) -> u64 {
                     ),
                 )),
 
-                48 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:45:13-45:27 */,
+                104 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:45:13-45:27 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1302,17 +2485,11 @@ fn pair_score(records: std::sync::Arc<TerraneSharedCell<Records>>) -> u64 {
                                             borrowed_argument_1,
                                             borrowed_argument_2|
                                         {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = add_pair(
-                                                    borrowed_argument_0,
-                                                    borrowed_argument_1,
-                                                    borrowed_argument_2,
-                                                );
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
+                                            add_pair(
+                                                borrowed_argument_0,
+                                                borrowed_argument_1,
+                                                borrowed_argument_2,
+                                            )
                                         }
                                     },
                                 ),
@@ -1334,7 +2511,7 @@ fn pair_score(records: std::sync::Arc<TerraneSharedCell<Records>>) -> u64 {
                 }
             }(),
 
-                49 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:45:12-45:49 */,
+                105 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:45:12-45:49 */,
         )
     };
 }
@@ -1368,12 +2545,12 @@ fn fold_value(total: u64, value: &MetadataText) -> u64 {
                         }
                     }(),
 
-                        50 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:48:22-48:37 */,
+                        106 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:48:22-48:37 */,
                 )
                 .len() as i128),
         ),
 
-            51 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:48:21-48:51 */,
+            107 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:48:21-48:51 */,
     );
     return terrane_int_support::fixed_addition_saturate(total, length);
 }
@@ -1396,16 +2573,15 @@ fn value_score(records: &Records) -> u64 {
                     ),
                 )),
 
-                52 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:14-53:29 */,
+                108 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:14-53:29 */,
         );
-        let __terrane_receiver_value_10 = &__terrane_native_view_1798;
-        let __terrane_native_input_0 = &__terrane_receiver_value_10;
+        let __terrane_receiver_owner_23 = __terrane_native_view_1798;
         let mut __terrane_native_view_1797 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_input_0.iter()) }),
+                    > { Ok((&__terrane_receiver_owner_23).iter()) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -1415,7 +2591,7 @@ fn value_score(records: &Records) -> u64 {
                     ),
                 )),
 
-                53 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:13-53:36 */,
+                109 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:13-53:36 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1431,16 +2607,7 @@ fn value_score(records: &Records) -> u64 {
                                     seed,
                                     {
                                         move |borrowed_argument_0, borrowed_argument_1| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = fold_value(
-                                                    borrowed_argument_0,
-                                                    borrowed_argument_1,
-                                                );
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
+                                            fold_value(borrowed_argument_0, borrowed_argument_1)
                                         }
                                     },
                                 ),
@@ -1462,7 +2629,7 @@ fn value_score(records: &Records) -> u64 {
                 }
             }(),
 
-                54 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:12-53:60 */,
+                110 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:53:12-53:60 */,
         )
     };
 }
@@ -1486,7 +2653,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
             __terrane_raised(
                 terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                    55 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:56:27-56:45 */,
+                    111 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:56:27-56:45 */,
             )
         }),
     );
@@ -1503,7 +2670,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
             __terrane_raised(
                 terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                    56 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:60:27-60:46 */,
+                    112 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:60:27-60:46 */,
             )
         }),
     );
@@ -1515,7 +2682,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
         __terrane_raised(
             terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                57 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:62:13-62:31 */,
+                113 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:62:13-62:31 */,
         )
     };
     borrowed = first_text_borrowed(&plain);
@@ -1556,7 +2723,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
             }
         }(),
 
-            58 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:69:12-69:25 */,
+            114 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:69:12-69:25 */,
     );
     bound = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -1570,15 +2737,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
                             std::iter::Iterator::find_map(
                                 &mut (&view).iter(),
                                 {
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = nonempty(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { nonempty(borrowed_argument_0) }
                                 },
                             ),
                         )
@@ -1599,7 +2758,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
             }
         }(),
 
-            59 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:70:25-70:56 */,
+            116 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:70:25-70:56 */,
     );
     if (&bound).is_some() {
         println!(
@@ -1624,13 +2783,13 @@ fn test_scenario_terrane_native_borrowed_iterator() {
         __terrane_raised(
             terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                60 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:76:13-76:32 */,
+                117 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:76:13-76:32 */,
         )
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_value_11 =
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_value_24 =
         &collected_text(&empty);
-        terrane_int_support::Int::from(__terrane_receiver_value_11.length()) })
+        terrane_int_support::Int::from(__terrane_receiver_value_24.length()) })
     );
     let __terrane_iterable_1 = mapped_text();
     let mut __terrane_iterator_1 = terrane_collection_support::slice_iterator(
@@ -1651,7 +2810,7 @@ fn test_scenario_terrane_native_borrowed_iterator() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        61 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:80:13-80:34 */))
+        118 /* terrane-site: tests/integration/native-borrowed-iterator/case.trn:80:13-80:34 */))
     );
     println!("{}", terrane_scalar_support::scalar_text(&pair_score(records.clone())));
 }
@@ -1682,7 +2841,7 @@ fn title(entry: &SliceEntry) -> String {
             }
         }(),
 
-            62 /* terrane-site: tests/integration/native-borrowed-slice/case.trn:5:12-5:24 */,
+            119 /* terrane-site: tests/integration/native-borrowed-slice/case.trn:5:12-5:24 */,
     );
 }
 fn titles(catalog: &SliceCatalog) -> terrane_collection_support::List<String> {
@@ -1698,15 +2857,7 @@ fn titles(catalog: &SliceCatalog) -> terrane_collection_support::List<String> {
                             terrane_collection_support::collect_borrowed_slice(
                                 (&*catalog).entries(),
                                 {
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = title(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { title(borrowed_argument_0) }
                                 },
                             ),
                         )
@@ -1730,7 +2881,7 @@ fn titles(catalog: &SliceCatalog) -> terrane_collection_support::List<String> {
             }
         }(),
 
-            63 /* terrane-site: tests/integration/native-borrowed-slice/case.trn:8:12-8:49 */,
+            120 /* terrane-site: tests/integration/native-borrowed-slice/case.trn:8:12-8:49 */,
     );
 }
 fn test_scenario_terrane_native_borrowed_slice() {
@@ -1739,7 +2890,7 @@ fn test_scenario_terrane_native_borrowed_slice() {
     catalog = __terrane_raised(
         terrane_static_trn_536c696365436174616c6f67_sample(),
 
-            64 /* terrane-site: tests/integration/native-borrowed-slice/case.trn:11:15-11:36 */,
+            121 /* terrane-site: tests/integration/native-borrowed-slice/case.trn:11:15-11:36 */,
     );
     let __terrane_iterable_0 = titles(&catalog);
     let mut __terrane_iterator_0 = terrane_collection_support::slice_iterator(
@@ -1789,7 +2940,7 @@ fn lookup(
                         ),
                     )),
 
-                    65 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:8:18-8:42 */,
+                    122 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:8:18-8:42 */,
             );
             __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
@@ -1830,7 +2981,7 @@ fn lookup(
                     }
                 }(),
 
-                    66 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:8:16-8:77 */,
+                    123 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:8:16-8:77 */,
             )
         };
     }
@@ -1854,7 +3005,7 @@ fn point_x(points: &PointRecords) -> terrane_int_support::Int {
                     ),
                 )),
 
-                67 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:12:18-12:32 */,
+                124 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:12:18-12:32 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -1892,7 +3043,7 @@ fn point_x(points: &PointRecords) -> terrane_int_support::Int {
                 }
             }(),
 
-                68 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:12:16-12:67 */,
+                125 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:12:16-12:67 */,
         )
     };
     if (&selected).is_some() {
@@ -1919,7 +3070,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         __terrane_raised(
             terrane_static_trn_5265636f726473_new(__terrane_conversion_input_0),
 
-                69 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:18:15-18:33 */,
+                126 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:18:15-18:33 */,
         )
     };
     found = lookup(
@@ -1937,7 +3088,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::MetadataText::contents")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value.to_owned()) } } (), 70 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:21:17-21:32 */))
+            ::TerraneForeignError > (value.to_owned()) } } (), 127 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:21:17-21:32 */))
         );
     }
     println!(
@@ -1963,12 +3114,12 @@ fn test_scenario_terrane_native_borrowed_sum() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        71 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:26:13-26:34 */))
+        128 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:26:13-26:34 */))
     );
     points = __terrane_raised(
         terrane_static_trn_506f696e745265636f726473_new(),
 
-            72 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:27:14-27:32 */,
+            129 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:27:14-27:32 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&point_x(&points)));
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
@@ -1984,7 +3135,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
                         ::TERRANE_NO_SITE))) ?)) })).unwrap_or_else(| payload | Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::Records::parameters"))),
-                        73 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:30:50-30:71 */
+                        130 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:30:50-30:71 */
                     );
                     __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > { { let value =
@@ -1998,7 +3149,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
                         "terrane_collection_support",
                         "terrane_collection_support::get_cloned_borrowed_slice")) }; Ok::
                         < _, crate ::TerraneForeignError > (value) } } (),
-                        74 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:30:48-30:100 */
+                        131 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:30:48-30:100 */
                     )
                 });
             println!(
@@ -2064,7 +3215,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
         ::TERRANE_NO_SITE))) ?)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
-        "terrane_query_witness::PointRecords::collision"))), 75 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:34:15-34:34 */);
+        "terrane_query_witness::PointRecords::collision"))), 132 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:34:15-34:34 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > {
@@ -2074,7 +3225,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane_collection_support",
         "terrane_collection_support::get_cloned_borrowed_slice")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 76 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:34:13-34:69 */) } .is_some())
+        ::TerraneForeignError > (value) } } (), 133 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:34:13-34:69 */) } .is_some())
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_view_1443 =
@@ -2085,7 +3236,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
         ::TERRANE_NO_SITE))) ?)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
-        "terrane_query_witness::PointRecords::collision"))), 77 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:35:15-35:34 */);
+        "terrane_query_witness::PointRecords::collision"))), 134 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:35:15-35:34 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > {
@@ -2095,7 +3246,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane_collection_support",
         "terrane_collection_support::get_cloned_borrowed_slice")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 78 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:35:13-35:78 */) } .is_some())
+        ::TerraneForeignError > (value) } } (), 135 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:35:13-35:78 */) } .is_some())
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_view_1530 =
@@ -2106,7 +3257,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
         ::TERRANE_NO_SITE))) ?)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
-        "terrane_query_witness::PointRecords::collision"))), 79 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:36:15-36:34 */);
+        "terrane_query_witness::PointRecords::collision"))), 136 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:36:15-36:34 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > {
@@ -2116,7 +3267,7 @@ fn test_scenario_terrane_native_borrowed_sum() {
         result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane_collection_support",
         "terrane_collection_support::get_cloned_borrowed_slice")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 80 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:36:13-36:78 */) } .is_some())
+        ::TerraneForeignError > (value) } } (), 137 /* terrane-site: tests/integration/native-borrowed-sum/case.trn:36:13-36:78 */) } .is_some())
     );
 }
 // Source: tests/integration/native-checked-ordinal/case.trn
@@ -2126,70 +3277,32 @@ fn cell_size(
     index: terrane_int_support::Int,
 ) -> Result<terrane_int_support::Int, TerraneError> {
     return Ok({
-        let __terrane_conversion_input_0 = index.clone();
-        let __terrane_checked_native_input_0 = __terrane_raised_err(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(
-                    terrane_int_support::coerce::<usize>(&__terrane_conversion_input_0)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }(),
-
-                81 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:6:23-6:28 */,
-        )?;
-        let __terrane_native_view_215 = __terrane_raised_err(
-            || -> Result<_, crate::TerraneForeignError> {
-                match match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*row).cell::<usize>(__terrane_checked_native_input_0)) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::OrdinalRow::cell",
-                            ),
-                        );
-                    }
-                } {
-                    Ok(value) => Ok(value),
-                    Err(error) => {
-                        Err(
-                            crate::TerraneForeignError(
-                                crate::TerraneError::custom_raised(
-                                    crate::TERRANE_DEPENDENCY_ERROR,
-                                    format!(
-                                        "Rust dependency `{}` member `{}` failed: {error}",
-                                        "terrane-query-witness",
-                                        "terrane_query_witness::OrdinalRow::cell"
-                                    ),
-                                    crate::TERRANE_NO_SITE,
-                                ),
-                            ),
+        terrane_int_support::Int::from_u128(
+            {
+                let __terrane_conversion_input_0 = index.clone();
+                let __terrane_checked_native_input_0 = __terrane_raised_err(
+                    || -> Result<_, crate::TerraneForeignError> {
+                        Ok(
+                            terrane_int_support::coerce::<
+                                usize,
+                            >(&__terrane_conversion_input_0)
+                                .map_err(|error| crate::TerraneForeignError(
+                                    crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+                                ))?,
                         )
-                    }
-                }
-            }(),
+                    }(),
 
-                82 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:6:13-6:28 */,
-        )?;
-        {
-            let __terrane_receiver_value_0 = &__terrane_native_view_215;
-            let __terrane_native_input_0 = &__terrane_receiver_value_0;
-            __terrane_raised_err(
-                || -> Result<_, crate::TerraneForeignError> {
-                    {
-                        let value = match std::panic::catch_unwind(
+                        138 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:6:23-6:28 */,
+                )?;
+                let __terrane_native_view_215 = __terrane_raised_err(
+                    || -> Result<_, crate::TerraneForeignError> {
+                        match match std::panic::catch_unwind(
                             std::panic::AssertUnwindSafe(|| -> Result<
                                 _,
                                 crate::TerraneForeignError,
-                            > { Ok(__terrane_native_input_0.size()) }),
+                            > {
+                                Ok((&*row).cell::<usize>(__terrane_checked_native_input_0))
+                            }),
                         ) {
                             Ok(result) => result?,
                             Err(payload) => {
@@ -2197,21 +3310,48 @@ fn cell_size(
                                     crate::__terrane_dependency_panic(
                                         payload,
                                         "terrane-query-witness",
-                                        "terrane_query_witness::View::size",
+                                        "terrane_query_witness::OrdinalRow::cell",
                                     ),
                                 );
                             }
-                        };
-                        Ok::<
-                            _,
-                            crate::TerraneForeignError,
-                        >(terrane_int_support::Int::from_u128(value as u128))
-                    }
-                }(),
+                        } {
+                            Ok(value) => Ok(value),
+                            Err(error) => {
+                                Err(
+                                    crate::TerraneForeignError(
+                                        crate::TerraneError::custom_raised(
+                                            crate::TERRANE_DEPENDENCY_ERROR,
+                                            format!(
+                                                "Rust dependency `{}` member `{}` failed: {error}",
+                                                "terrane-query-witness",
+                                                "terrane_query_witness::OrdinalRow::cell"
+                                            ),
+                                            crate::TERRANE_NO_SITE,
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                    }(),
 
-                    83 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:6:12-6:35 */,
-            )?
-        }
+                        139 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:6:13-6:28 */,
+                )?;
+                __terrane_raised_err(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_native_view_215.size()
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::View::size",
+                        )),
+
+                        140 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:6:12-6:35 */,
+                )?
+            } as u128,
+        )
     });
 }
 fn test_scenario_terrane_native_checked_ordinal() -> Result<(), TerraneError> {
@@ -2219,18 +3359,18 @@ fn test_scenario_terrane_native_checked_ordinal() -> Result<(), TerraneError> {
     row = __terrane_raised_err(
         terrane_static_trn_4f7264696e616c526f77_sample(),
 
-            84 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:9:11-9:30 */,
+            141 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:9:11-9:30 */,
     )?;
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_traced_err(cell_size(&row,
-        terrane_int_support::Int::from(1_i128)), 85 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:10:13-10:30 */) ?)
+        terrane_int_support::Int::from(1_i128)), 142 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:10:13-10:30 */) ?)
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(cell_size(&row,
-                terrane_int_support::Int::from(- 1_i128)), 86 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:12:17-12:35 */))
+                terrane_int_support::Int::from(- 1_i128)), 143 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:12:17-12:35 */))
             );
             TerraneCompletion::Normal
         })();
@@ -2268,7 +3408,7 @@ fn test_scenario_terrane_native_checked_ordinal() -> Result<(), TerraneError> {
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_traced_completion!(cell_size(&row,
-                terrane_int_support::Int::from(2_i128)), 87 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:16:17-16:34 */))
+                terrane_int_support::Int::from(2_i128)), 144 /* terrane-site: tests/integration/native-checked-ordinal/case.trn:16:17-16:34 */))
             );
             TerraneCompletion::Normal
         })();
@@ -2321,7 +3461,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            88 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:6:14-6:26 */,
+            145 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:6:14-6:26 */,
     );
     views = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -2334,7 +3474,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 89 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:7:20-7:37 */); value
+            ::TerraneForeignError > (value) } } (), 146 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:7:20-7:37 */); value
             }
         ],
     );
@@ -2343,8 +3483,8 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(alias
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        90 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:9:19-9:20 */)),
-        91 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:9:13-9:21 */);
+        147 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:9:19-9:20 */)),
+        148 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:9:13-9:21 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -2352,7 +3492,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 92 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:9:13-9:27 */) })
+        (), 149 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:9:13-9:27 */) })
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::CopyView<'_>>,
@@ -2366,7 +3506,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 93 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:10:28-10:45 */);
+            ::TerraneForeignError > (value) } } (), 150 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:10:28-10:45 */);
             value }])
         ],
     );
@@ -2375,12 +3515,12 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised({ let __terrane_index =
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        94 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:26-12:27 */);
+        151 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:26-12:27 */);
         __terrane_raised(nested_alias.get_or_error(__terrane_index),
-        95 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:13-12:28 */) }
+        152 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:13-12:28 */) }
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        96 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:29-12:30 */)),
-        97 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:13-12:31 */);
+        153 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:29-12:30 */)),
+        154 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:13-12:31 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -2388,47 +3528,34 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 98 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:13-12:37 */) })
+        (), 155 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:12:13-12:37 */) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = holder.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut holder {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            99 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:13:5-13:17 */,
-    );
+                        156 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:13:5-13:17 */,
+                )
+            }
+        }
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&holder).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 100 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:14:13-14:30 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &holder { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 157 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:14:13-14:30 */) } as
+        u128) })
     );
     copy = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -2454,7 +3581,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
             }
         }(),
 
-            101 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:15:12-15:29 */,
+            158 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:15:12-15:29 */,
     );
     __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -2484,7 +3611,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
             }
         }(),
 
-            102 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:16:5-16:15 */,
+            159 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:16:5-16:15 */,
     );
     copied = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -2497,14 +3624,14 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 103 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:18:13-18:23 */))
+        u128)) } } (), 160 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:18:13-18:23 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(copied
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        104 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:19:20-19:21 */)),
-        105 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:19:13-19:22 */);
+        161 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:19:20-19:21 */)),
+        162 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:19:13-19:22 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -2512,7 +3639,7 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 106 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:19:13-19:28 */) })
+        (), 163 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:19:13-19:28 */) })
     );
     appended = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -2538,48 +3665,35 @@ fn test_scenario_terrane_native_copy_view_list_lender() {
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 107 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:23:17-23:27 */))
+            as u128)) } } (), 164 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:23:17-23:27 */))
         );
     }
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = holder.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut holder {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            108 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:24:5-24:17 */,
-    );
+                        165 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:24:5-24:17 */,
+                )
+            }
+        }
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&holder).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 109 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:25:13-25:30 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &holder { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 166 /* terrane-site: tests/integration/native-copy-view-list-lender/case.trn:25:13-25:30 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-copy-view-reassignment-snapshot/case.trn
@@ -2610,7 +3724,7 @@ fn fresh<'a>(lender: &'a Holder) -> terrane_query_witness::CopyView<'a> {
             }
         }(),
 
-            110 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:7:12-7:29 */,
+            167 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:7:12-7:29 */,
     );
 }
 fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
@@ -2621,12 +3735,12 @@ fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            111 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:10:9-10:21 */,
+            168 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:10:9-10:21 */,
     );
     k = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            112 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:11:9-11:21 */,
+            169 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:11:9-11:21 */,
     );
     c = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -2652,7 +3766,7 @@ fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
             }
         }(),
 
-            113 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:12:9-12:21 */,
+            170 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:12:9-12:21 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -2681,45 +3795,33 @@ fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
             }
         }(),
 
-            114 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:14:9-14:21 */,
+            171 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:14:9-14:21 */,
     );
     let _ = &c;
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = k.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            115 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:15:5-15:12 */,
-    );
+                        172 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:15:5-15:12 */,
+                )
+            }
+        }
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(values
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        116 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:16:20-16:21 */)),
-        117 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:16:13-16:22 */);
+        173 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:16:20-16:21 */)),
+        174 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:16:13-16:22 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -2727,7 +3829,7 @@ fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 118 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:16:13-16:28 */)
+        (), 175 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:16:13-16:28 */)
         })
     );
     let c = fresh(&k);
@@ -2739,44 +3841,32 @@ fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
         => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 119 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:18:13-18:20 */))
+        u128)) } } (), 176 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:18:13-18:20 */))
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = k.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            120 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:19:5-19:12 */,
-    );
+                        177 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:19:5-19:12 */,
+                )
+            }
+        }
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(values
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        121 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:20:20-20:21 */)),
-        122 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:20:13-20:22 */);
+        178 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:20:20-20:21 */)),
+        179 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:20:13-20:22 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -2784,7 +3874,7 @@ fn test_scenario_terrane_native_copy_view_reassignment_snapshot() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 123 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:20:13-20:28 */)
+        (), 180 /* terrane-site: tests/integration/native-copy-view-reassignment-snapshot/case.trn:20:13-20:28 */)
         })
     );
 }
@@ -2806,7 +3896,7 @@ impl TerraneNsNativeFieldCopyCloneConversionRIdentity2F6E61746976652D6669656C642
             let __terrane_value: Token = __terrane_raised(
                 terrane_static_trn_546f6b656e_new(),
 
-                    124 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:7:18-7:29 */,
+                    181 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:7:18-7:29 */,
             );
             self.t = Some(__terrane_value);
         }
@@ -2835,7 +3925,7 @@ impl TerraneNsNativeFieldCopyCloneConversionRIdentity2F6E61746976652D6669656C642
                     }
                 }(),
 
-                    125 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:8:18-8:31 */,
+                    182 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:8:18-8:31 */,
             );
             self.e = Some(__terrane_value);
         }
@@ -2888,11 +3978,11 @@ fn observe_terrane_native_field_copy_clone_conversion(
                         }
                     }(),
 
-                        126 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:10:12-10:22 */,
+                        183 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:10:12-10:22 */,
                 )?,
             ),
 
-                126 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:10:12-10:22 */,
+                183 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:10:12-10:22 */,
         )?,
     );
 }
@@ -2929,11 +4019,11 @@ fn clone_observe(r: &mut CloneEnum) -> Result<u64, TerraneError> {
                         }
                     }(),
 
-                        127 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:12:12-12:19 */,
+                        184 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:12:12-12:19 */,
                 )?,
             ),
 
-                127 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:12:12-12:19 */,
+                184 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:12:12-12:19 */,
         )?,
     );
 }
@@ -2957,7 +4047,7 @@ fn test_scenario_terrane_native_field_copy_clone_conversion() -> Result<
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Token::value")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 128 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:17:17-17:27 */)
+            } } (), 185 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:17:17-17:27 */)
             ?)
         );
         println!(
@@ -2970,7 +4060,7 @@ fn test_scenario_terrane_native_field_copy_clone_conversion() -> Result<
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Token::value")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 129 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:18:17-18:29 */)
+            } } (), 186 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:18:17-18:29 */)
             ?)
         );
         println!(
@@ -2983,7 +4073,7 @@ fn test_scenario_terrane_native_field_copy_clone_conversion() -> Result<
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CloneEnum::code")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 130 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:19:17-19:26 */)
+            } } (), 187 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:19:17-19:26 */)
             ?)
         );
         i = &i + &terrane_int_support::Int::from(1_i128);
@@ -2991,7 +4081,7 @@ fn test_scenario_terrane_native_field_copy_clone_conversion() -> Result<
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced_err(observe_terrane_native_field_copy_clone_conversion(&r),
-        131 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:21:13-21:23 */) ?)
+        188 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:21:13-21:23 */) ?)
     );
     e = __terrane_raised_err(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3017,17 +4107,17 @@ fn test_scenario_terrane_native_field_copy_clone_conversion() -> Result<
             }
         }(),
 
-            132 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:22:9-22:22 */,
+            189 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:22:9-22:22 */,
     )?;
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced_err(clone_observe(&mut e),
-        133 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:23:13-23:29 */) ?)
+        190 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:23:13-23:29 */) ?)
     );
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_traced_err(clone_observe(&mut e),
-        134 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:24:13-24:29 */) ?)
+        191 /* terrane-site: tests/integration/native-field-copy-clone-conversion/case.trn:24:13-24:29 */) ?)
     );
     Ok(())
 }
@@ -3061,7 +4151,7 @@ fn original_path(original: &OriginalTarget, n0: &ResponseCode) -> String {
                 }
             }(),
 
-                135 /* terrane-site: tests/integration/native-field-text/case.trn:7:9-7:29 */,
+                192 /* terrane-site: tests/integration/native-field-text/case.trn:7:9-7:29 */,
         )
         .is_some()
     {
@@ -3089,7 +4179,7 @@ fn original_path(original: &OriginalTarget, n0: &ResponseCode) -> String {
                 }
             }(),
 
-                136 /* terrane-site: tests/integration/native-field-text/case.trn:8:16-8:35 */,
+                193 /* terrane-site: tests/integration/native-field-text/case.trn:8:16-8:35 */,
         );
     }
     return String::from("");
@@ -3100,7 +4190,7 @@ fn test_scenario_terrane_native_field_text() {
     original = __terrane_raised(
         terrane_static_trn_4f726967696e616c546172676574_new("/mounted/path"),
 
-            137 /* terrane-site: tests/integration/native-field-text/case.trn:12:16-12:52 */,
+            194 /* terrane-site: tests/integration/native-field-text/case.trn:12:16-12:52 */,
     );
     status = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(200_i128);
@@ -3109,7 +4199,7 @@ fn test_scenario_terrane_native_field_text() {
                 __terrane_conversion_input_0,
             ),
 
-                138 /* terrane-site: tests/integration/native-field-text/case.trn:13:14-13:36 */,
+                195 /* terrane-site: tests/integration/native-field-text/case.trn:13:14-13:36 */,
         )
     };
     println!(
@@ -3118,7 +4208,7 @@ fn test_scenario_terrane_native_field_text() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4f726967696e616c546172676574_clones(),
-        139 /* terrane-site: tests/integration/native-field-text/case.trn:15:13-15:36 */))
+        196 /* terrane-site: tests/integration/native-field-text/case.trn:15:13-15:36 */))
     );
 }
 // Source: tests/integration/native-finally-only-rewrite/case.trn
@@ -3129,7 +4219,7 @@ fn test_scenario_terrane_native_finally_only_rewrite() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            140 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:4:9-4:21 */,
+            197 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:4:9-4:21 */,
     );
     let _ = v
         .insert(
@@ -3157,7 +4247,7 @@ fn test_scenario_terrane_native_finally_only_rewrite() {
                     }
                 }(),
 
-                    141 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:5:9-5:16 */,
+                    198 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:5:9-5:16 */,
             ),
         );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
@@ -3172,7 +4262,7 @@ fn test_scenario_terrane_native_finally_only_rewrite() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 142 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:7:17-7:29 */))
+                u128)) } } (), 199 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:7:17-7:29 */))
             );
             TerraneCompletion::Normal
         })();
@@ -3200,19 +4290,18 @@ fn test_scenario_terrane_native_finally_only_rewrite() {
                     Ok(result) => result ?, Err(payload) => return Err(crate
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                    ::TerraneForeignError > (value) } } (), 143 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:9:13-9:20 */
+                    ::TerraneForeignError > (value) } } (), 200 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:9:13-9:20 */
                 ),
             );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |
-            -> Result < _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v.as_ref()
-            .expect("flow-proven available binding")).size()) })) { Ok(result) => result
-            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 144 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:10:17-10:24 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v.as_ref()
+            .expect("flow-proven available binding") { __terrane_receiver =>
+            __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 201 /* terrane-site: tests/integration/native-finally-only-rewrite/case.trn:10:17-10:24 */) } as
+            u128) })
         );
         TerraneCompletion::Normal
     })();
@@ -3262,7 +4351,7 @@ fn borrowed_text(text: &String) -> FromText {
             }
         }(),
 
-            145 /* terrane-site: tests/integration/native-from-conversion/case.trn:5:12-5:32 */,
+            202 /* terrane-site: tests/integration/native-from-conversion/case.trn:5:12-5:32 */,
     );
 }
 fn borrowed_native(value: &FromInput) -> FromText {
@@ -3296,7 +4385,7 @@ fn borrowed_native(value: &FromInput) -> FromText {
             }
         }(),
 
-            146 /* terrane-site: tests/integration/native-from-conversion/case.trn:8:12-8:33 */,
+            203 /* terrane-site: tests/integration/native-from-conversion/case.trn:8:12-8:33 */,
     );
 }
 fn test_scenario_terrane_native_from_conversion() {
@@ -3320,13 +4409,13 @@ fn test_scenario_terrane_native_from_conversion() {
         ::TerraneForeignError > { Ok((&borrowed).text()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::FromText::text")) }; Ok:: < _,
-        crate ::TerraneForeignError > (value.to_owned()) } } (), 147 /* terrane-site: tests/integration/native-from-conversion/case.trn:13:13-13:27 */))
+        crate ::TerraneForeignError > (value.to_owned()) } } (), 204 /* terrane-site: tests/integration/native-from-conversion/case.trn:13:13-13:27 */))
     );
     source = String::from("allocation reuse");
     allocation = __terrane_raised(
         string_allocation_id(&source),
 
-            148 /* terrane-site: tests/integration/native-from-conversion/case.trn:15:19-15:47 */,
+            205 /* terrane-site: tests/integration/native-from-conversion/case.trn:15:19-15:47 */,
     );
     owned = {
         let __terrane_conversion_input_0 = source;
@@ -3360,19 +4449,17 @@ fn test_scenario_terrane_native_from_conversion() {
                 }
             }(),
 
-                149 /* terrane-site: tests/integration/native-from-conversion/case.trn:16:13-16:40 */,
+                206 /* terrane-site: tests/integration/native-from-conversion/case.trn:16:13-16:40 */,
         )
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&(__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&owned).allocation_id()) })) { Ok(result) => result
-        ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::FromText::allocation_id")) };
-        Ok:: < _, crate ::TerraneForeignError >
-        (terrane_int_support::Int::from_u128(value as u128)) } } (),
-        150 /* terrane-site: tests/integration/native-from-conversion/case.trn:17:13-17:33 */) == allocation))
+        "{}", terrane_scalar_support::scalar_text(&({
+        terrane_int_support::Int::from_u128(match &owned { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.allocation_id())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::FromText::allocation_id")), 207 /* terrane-site: tests/integration/native-from-conversion/case.trn:17:13-17:33 */) } as u128) } ==
+        allocation))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
@@ -3381,7 +4468,7 @@ fn test_scenario_terrane_native_from_conversion() {
         ::TerraneForeignError > { Ok((&owned).text()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::FromText::text")) }; Ok:: < _,
-        crate ::TerraneForeignError > (value.to_owned()) } } (), 151 /* terrane-site: tests/integration/native-from-conversion/case.trn:18:13-18:24 */))
+        crate ::TerraneForeignError > (value.to_owned()) } } (), 208 /* terrane-site: tests/integration/native-from-conversion/case.trn:18:13-18:24 */))
     );
     reusable = String::from("source stays live");
     copied = {
@@ -3416,7 +4503,7 @@ fn test_scenario_terrane_native_from_conversion() {
                 }
             }(),
 
-                152 /* terrane-site: tests/integration/native-from-conversion/case.trn:20:14-20:38 */,
+                209 /* terrane-site: tests/integration/native-from-conversion/case.trn:20:14-20:38 */,
         )
     };
     println!(
@@ -3426,13 +4513,13 @@ fn test_scenario_terrane_native_from_conversion() {
         ::TerraneForeignError > { Ok((&copied).text()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::FromText::text")) }; Ok:: < _,
-        crate ::TerraneForeignError > (value.to_owned()) } } (), 153 /* terrane-site: tests/integration/native-from-conversion/case.trn:21:13-21:25 */).as_str() ==
+        crate ::TerraneForeignError > (value.to_owned()) } } (), 210 /* terrane-site: tests/integration/native-from-conversion/case.trn:21:13-21:25 */).as_str() ==
         reusable.as_str()))
     );
     native = __terrane_raised(
         terrane_static_trn_46726f6d496e707574_new(),
 
-            154 /* terrane-site: tests/integration/native-from-conversion/case.trn:22:14-22:29 */,
+            211 /* terrane-site: tests/integration/native-from-conversion/case.trn:22:14-22:29 */,
     );
     borrowed_value = borrowed_native(&native);
     println!(
@@ -3442,7 +4529,7 @@ fn test_scenario_terrane_native_from_conversion() {
         ::TerraneForeignError > { Ok((&borrowed_value).text()) })) { Ok(result) => result
         ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::FromText::text")) }; Ok:: < _,
-        crate ::TerraneForeignError > (value.to_owned()) } } (), 155 /* terrane-site: tests/integration/native-from-conversion/case.trn:24:13-24:33 */))
+        crate ::TerraneForeignError > (value.to_owned()) } } (), 212 /* terrane-site: tests/integration/native-from-conversion/case.trn:24:13-24:33 */))
     );
     moved_value = {
         let __terrane_conversion_input_0 = native;
@@ -3476,7 +4563,7 @@ fn test_scenario_terrane_native_from_conversion() {
                 }
             }(),
 
-                156 /* terrane-site: tests/integration/native-from-conversion/case.trn:25:19-25:46 */,
+                213 /* terrane-site: tests/integration/native-from-conversion/case.trn:25:19-25:46 */,
         )
     };
     println!(
@@ -3486,7 +4573,7 @@ fn test_scenario_terrane_native_from_conversion() {
         ::TerraneForeignError > { Ok((&moved_value).text()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::FromText::text")) }; Ok:: < _,
-        crate ::TerraneForeignError > (value.to_owned()) } } (), 157 /* terrane-site: tests/integration/native-from-conversion/case.trn:26:13-26:30 */))
+        crate ::TerraneForeignError > (value.to_owned()) } } (), 214 /* terrane-site: tests/integration/native-from-conversion/case.trn:26:13-26:30 */))
     );
     inherent = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(42_i128);
@@ -3495,7 +4582,7 @@ fn test_scenario_terrane_native_from_conversion() {
                 __terrane_conversion_input_0,
             ),
 
-                158 /* terrane-site: tests/integration/native-from-conversion/case.trn:27:16-27:38 */,
+                215 /* terrane-site: tests/integration/native-from-conversion/case.trn:27:16-27:38 */,
         )
     };
     println!("{}", terrane_scalar_support::scalar_text(&inherent.0));
@@ -3530,7 +4617,7 @@ fn mutable_size(value: &mut CopyView) -> terrane_int_support::Int {
             }
         }(),
 
-            159 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:5:12-5:23 */,
+            216 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:5:12-5:23 */,
     );
 }
 fn readonly_size(value: &CopyView) -> terrane_int_support::Int {
@@ -3561,7 +4648,7 @@ fn readonly_size(value: &CopyView) -> terrane_int_support::Int {
             }
         }(),
 
-            160 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:8:12-8:23 */,
+            217 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:8:12-8:23 */,
     );
 }
 fn test_scenario_terrane_native_inferred_copy_view() {
@@ -3572,7 +4659,7 @@ fn test_scenario_terrane_native_inferred_copy_view() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            161 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:11:14-11:26 */,
+            218 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:11:14-11:26 */,
     );
     inferred_view = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3598,7 +4685,7 @@ fn test_scenario_terrane_native_inferred_copy_view() {
             }
         }(),
 
-            162 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:12:21-12:38 */,
+            219 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:12:21-12:38 */,
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&mutable_size(&mut inferred_view))
@@ -3615,15 +4702,15 @@ fn test_scenario_terrane_native_inferred_copy_view() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 163 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:15:23-15:40 */); value }
+            ::TerraneForeignError > (value) } } (), 220 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:15:23-15:40 */); value }
         ],
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(inferred
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        164 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:16:22-16:23 */)),
-        165 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:16:13-16:24 */);
+        221 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:16:22-16:23 */)),
+        222 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:16:13-16:24 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -3631,14 +4718,14 @@ fn test_scenario_terrane_native_inferred_copy_view() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 166 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:16:13-16:30 */) })
+        (), 223 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:16:13-16:30 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(inferred
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        167 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:17:22-17:23 */)),
-        168 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:17:13-17:24 */);
+        224 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:17:22-17:23 */)),
+        225 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:17:13-17:24 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -3646,7 +4733,7 @@ fn test_scenario_terrane_native_inferred_copy_view() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 169 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:17:13-17:30 */) })
+        (), 226 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:17:13-17:30 */) })
     );
     typed = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -3659,15 +4746,15 @@ fn test_scenario_terrane_native_inferred_copy_view() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 170 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:18:37-18:54 */); value }
+            ::TerraneForeignError > (value) } } (), 227 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:18:37-18:54 */); value }
         ],
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(typed
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        171 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:19:19-19:20 */)),
-        172 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:19:13-19:21 */);
+        228 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:19:19-19:20 */)),
+        229 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:19:13-19:21 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -3675,7 +4762,7 @@ fn test_scenario_terrane_native_inferred_copy_view() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 173 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:19:13-19:27 */) })
+        (), 230 /* terrane-site: tests/integration/native-inferred-copy-view/case.trn:19:13-19:27 */) })
     );
 }
 // Source: tests/integration/native-loan-append-transfer/case.trn
@@ -3689,7 +4776,7 @@ fn test_scenario_terrane_native_loan_append_transfer() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            174 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:6:9-6:21 */,
+            231 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:6:9-6:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3715,7 +4802,7 @@ fn test_scenario_terrane_native_loan_append_transfer() {
             }
         }(),
 
-            175 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:7:9-7:16 */,
+            232 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:7:9-7:16 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -3727,7 +4814,7 @@ fn test_scenario_terrane_native_loan_append_transfer() {
             crate ::TerraneForeignError > { Ok((&h).view()) })) { Ok(result) => result ?,
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::Holder::view")) }; Ok:: < _,
-            crate ::TerraneForeignError > (value) } } (), 176 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:8:21-8:28 */); value }
+            crate ::TerraneForeignError > (value) } } (), 233 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:8:21-8:28 */); value }
         ],
     );
     {
@@ -3735,21 +4822,23 @@ fn test_scenario_terrane_native_loan_append_transfer() {
         values.push_unique(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_0 =
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_index_0 =
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-        178 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:22 */); let
-        __terrane_index_place_1 = __terrane_raised(values.get(__terrane_index_0)
-        .ok_or_else(| |
-        terrane_collection_support::IndexError::from_usize(__terrane_index_0)),
-        178 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:22 */); let
-        __terrane_native_input_0 = &__terrane_index_place_1; __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) { Ok(result) =>
-        result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 179 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:28 */) })
+        234 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:22 */);
+        __terrane_raised(((__terrane_receiver_index_0 as i128) < values.length())
+        .then_some(()).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_0)),
+        234 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:22 */);
+        terrane_int_support::Int::from_u128(match &__terrane_raised(values
+        .get(__terrane_receiver_index_0).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_0)),
+        234 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:22 */) {
+        __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 235 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:10:13-10:28 */) } as u128)
+        })
     );
     other = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3775,7 +4864,7 @@ fn test_scenario_terrane_native_loan_append_transfer() {
             }
         }(),
 
-            180 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:11:13-11:20 */,
+            236 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:11:13-11:20 */,
     );
     declared = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -3785,21 +4874,23 @@ fn test_scenario_terrane_native_loan_append_transfer() {
         declared.push_unique(__terrane_collection_argument_0);
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_2 =
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_index_1 =
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        182 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:24 */); let
-        __terrane_index_place_3 = __terrane_raised(declared.get(__terrane_index_2)
-        .ok_or_else(| |
-        terrane_collection_support::IndexError::from_usize(__terrane_index_2)),
-        182 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:24 */); let
-        __terrane_native_input_0 = &__terrane_index_place_3; __terrane_raised(| | ->
-        Result < _, crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) { Ok(result) =>
-        result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 183 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:30 */) })
+        237 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:24 */);
+        __terrane_raised(((__terrane_receiver_index_1 as i128) < declared.length())
+        .then_some(()).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_1)),
+        237 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:24 */);
+        terrane_int_support::Int::from_u128(match &__terrane_raised(declared
+        .get(__terrane_receiver_index_1).ok_or_else(| |
+        terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_1)),
+        237 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:24 */) {
+        __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 238 /* terrane-site: tests/integration/native-loan-append-transfer/case.trn:14:13-14:30 */) } as u128)
+        })
     );
 }
 // Source: tests/integration/native-loan-chain-rebind-receiver/case.trn
@@ -3833,12 +4924,12 @@ fn test_scenario_terrane_native_loan_chain_rebind_receiver() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            184 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:11:9-11:21 */,
+            239 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:11:9-11:21 */,
     );
     k = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            185 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:12:9-12:21 */,
+            240 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:12:9-12:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3864,7 +4955,7 @@ fn test_scenario_terrane_native_loan_chain_rebind_receiver() {
             }
         }(),
 
-            186 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:13:9-13:16 */,
+            241 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:13:9-13:16 */,
     );
     a = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3890,7 +4981,7 @@ fn test_scenario_terrane_native_loan_chain_rebind_receiver() {
             }
         }(),
 
-            187 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:14:9-14:24 */,
+            242 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:14:9-14:24 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -3916,25 +5007,22 @@ fn test_scenario_terrane_native_loan_chain_rebind_receiver() {
             }
         }(),
 
-            188 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:15:9-15:16 */,
+            243 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:15:9-15:16 */,
     );
     println!(
-        "{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&a).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 189 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:16:13-16:20 */)),
-        terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _, crate
-        ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 190 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:16:24-16:31 */))
+        "{}{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &a { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 244 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:16:13-16:20 */) } as
+        u128) }), terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 245 /* terrane-site: tests/integration/native-loan-chain-rebind-receiver/case.trn:16:24-16:31 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-exclusive-branch/case.trn
@@ -3968,12 +5056,12 @@ fn test_scenario_terrane_native_loan_exclusive_branch() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                191 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:11:22-11:34 */,
+                246 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                192 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:11:38-11:50 */,
+                247 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -4005,7 +5093,7 @@ fn test_scenario_terrane_native_loan_exclusive_branch() {
             }
         }(),
 
-            193 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:12:9-12:22 */,
+            248 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:12:9-12:22 */,
     );
     c = true;
     if c {
@@ -4013,20 +5101,19 @@ fn test_scenario_terrane_native_loan_exclusive_branch() {
             let __terrane_value: Holder = __terrane_raised(
                 terrane_static_trn_486f6c646572_new(),
 
-                    194 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:15:19-15:31 */,
+                    249 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:15:19-15:31 */,
             );
             w.inner = Some(__terrane_value);
         }
     } else {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-            Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 195 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:17:17-17:24 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 250 /* terrane-site: tests/integration/native-loan-exclusive-branch/case.trn:17:17-17:24 */) } as
+            u128) })
         );
     }
     println!("{}", terrane_scalar_support::scalar_text(&7));
@@ -4061,7 +5148,7 @@ fn test_scenario_terrane_native_loan_finally_copy_rebind() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            196 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:11:9-11:21 */,
+            251 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -4087,7 +5174,7 @@ fn test_scenario_terrane_native_loan_finally_copy_rebind() {
             }
         }(),
 
-            197 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:12:9-12:21 */,
+            252 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:12:9-12:21 */,
     );
     i = terrane_int_support::Int::from(0_i128);
     while i < terrane_int_support::Int::from(2_i128) {
@@ -4122,7 +5209,7 @@ fn test_scenario_terrane_native_loan_finally_copy_rebind() {
                 "terrane-query-witness", "terrane_query_witness::CopyView::size")) };
                 Ok:: < _, crate ::TerraneForeignError >
                 (terrane_int_support::Int::from_u128(value as u128)) } } (),
-                198 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:18:21-18:28 */))
+                253 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:18:21-18:28 */))
             );
             v = __terrane_raised_completion!(
                 | | -> Result < _, crate ::TerraneForeignError > { { let value = match
@@ -4131,7 +5218,7 @@ fn test_scenario_terrane_native_loan_finally_copy_rebind() {
                 result ?, Err(payload) => return Err(crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-                ::TerraneForeignError > (value) } } (), 199 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:19:17-19:29 */
+                ::TerraneForeignError > (value) } } (), 254 /* terrane-site: tests/integration/native-loan-finally-copy-rebind/case.trn:19:17-19:29 */
             );
             TerraneCompletion::Normal
         })();
@@ -4164,12 +5251,12 @@ fn test_scenario_terrane_native_loan_fluent_nested_rebind() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            200 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:6:9-6:21 */,
+            255 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:6:9-6:21 */,
     );
     unrelated = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            201 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:7:17-7:29 */,
+            256 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:7:17-7:29 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -4195,7 +5282,7 @@ fn test_scenario_terrane_native_loan_fluent_nested_rebind() {
             }
         }(),
 
-            202 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:8:9-8:16 */,
+            257 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:8:9-8:16 */,
     );
     fluent = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -4207,7 +5294,7 @@ fn test_scenario_terrane_native_loan_fluent_nested_rebind() {
             crate ::TerraneForeignError > { Ok(v.chain()) })) { Ok(result) => result ?,
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::View::chain")) }; Ok:: < _,
-            crate ::TerraneForeignError > (value) } } (), 203 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:9:21-9:29 */);
+            crate ::TerraneForeignError > (value) } } (), 258 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:9:21-9:29 */);
             value }
         ],
     );
@@ -4235,7 +5322,7 @@ fn test_scenario_terrane_native_loan_fluent_nested_rebind() {
             }
         }(),
 
-            204 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:10:9-10:16 */,
+            259 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:10:9-10:16 */,
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::View<'_>>,
@@ -4269,38 +5356,26 @@ fn test_scenario_terrane_native_loan_fluent_nested_rebind() {
             }
         }(),
 
-            205 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:12:9-12:16 */,
+            260 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:12:9-12:16 */,
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = unrelated.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut unrelated {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            206 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:13:5-13:20 */,
-    );
+                        261 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:13:5-13:20 */,
+                )
+            }
+        }
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(fluent
         .length()))
@@ -4310,14 +5385,13 @@ fn test_scenario_terrane_native_loan_fluent_nested_rebind() {
         .length()))
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 207 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:16:13-16:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 262 /* terrane-site: tests/integration/native-loan-fluent-nested-rebind/case.trn:16:13-16:20 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-helper-view-origin/case.trn
@@ -4342,7 +5416,7 @@ fn test_scenario_terrane_native_loan_helper_view_origin() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            208 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:15:9-15:21 */,
+            263 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:15:9-15:21 */,
     );
     view = pick(
         __terrane_raised(
@@ -4369,7 +5443,7 @@ fn test_scenario_terrane_native_loan_helper_view_origin() {
                 }
             }(),
 
-                209 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:16:19-16:31 */,
+                264 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:16:19-16:31 */,
         ),
     );
     println!(
@@ -4380,7 +5454,7 @@ fn test_scenario_terrane_native_loan_helper_view_origin() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 210 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:17:13-17:23 */))
+        u128)) } } (), 265 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:17:13-17:23 */))
     );
     values = identity(
         wrap(
@@ -4408,7 +5482,7 @@ fn test_scenario_terrane_native_loan_helper_view_origin() {
                     }
                 }(),
 
-                    211 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:18:32-18:44 */,
+                    266 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:18:32-18:44 */,
             ),
         ),
     );
@@ -4416,8 +5490,8 @@ fn test_scenario_terrane_native_loan_helper_view_origin() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = { let
         __terrane_index =
         __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        212 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:19:20-19:21 */);
-        __terrane_raised(values.get_or_error(__terrane_index), 213 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:19:13-19:22 */) };
+        267 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:19:20-19:21 */);
+        __terrane_raised(values.get_or_error(__terrane_index), 268 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:19:13-19:22 */) };
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -4425,38 +5499,26 @@ fn test_scenario_terrane_native_loan_helper_view_origin() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 214 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:19:13-19:28 */) })
+        (), 269 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:19:13-19:28 */) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            215 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:20:5-20:12 */,
-    );
+                        270 /* terrane-site: tests/integration/native-loan-helper-view-origin/case.trn:20:5-20:12 */,
+                )
+            }
+        }
+    };
 }
 // Source: tests/integration/native-loan-last-use-control/case.trn
 // Namespace: native-loan-last-use-control
@@ -4466,7 +5528,7 @@ fn test_scenario_terrane_native_loan_last_use_control() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            216 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:6:9-6:21 */,
+            271 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:6:9-6:21 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -4479,7 +5541,7 @@ fn test_scenario_terrane_native_loan_last_use_control() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 217 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:7:38-7:50 */); value
+            ::TerraneForeignError > (value) } } (), 272 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:7:38-7:50 */); value
             }
         ],
     );
@@ -4487,8 +5549,8 @@ fn test_scenario_terrane_native_loan_last_use_control() {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(values
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        218 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:8:20-8:21 */)),
-        219 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:8:13-8:22 */);
+        273 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:8:20-8:21 */)),
+        274 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:8:13-8:22 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -4496,47 +5558,34 @@ fn test_scenario_terrane_native_loan_last_use_control() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 220 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:8:13-8:28 */) })
+        (), 275 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:8:13-8:28 */) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            221 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:9:5-9:12 */,
-    );
+                        276 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:9:5-9:12 */,
+                )
+            }
+        }
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&h).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 222 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:10:13-10:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 277 /* terrane-site: tests/integration/native-loan-last-use-control/case.trn:10:13-10:25 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-loop-live-lender/case.trn
@@ -4548,7 +5597,7 @@ fn test_scenario_terrane_native_loan_loop_live_lender() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            223 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:6:9-6:21 */,
+            278 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:6:9-6:21 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -4561,7 +5610,7 @@ fn test_scenario_terrane_native_loan_loop_live_lender() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 224 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:7:38-7:50 */); value
+            ::TerraneForeignError > (value) } } (), 279 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:7:38-7:50 */); value
             }
         ],
     );
@@ -4582,39 +5631,27 @@ fn test_scenario_terrane_native_loan_loop_live_lender() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 225 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:9:17-9:28 */))
+            as u128)) } } (), 280 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:9:17-9:28 */))
         );
     }
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            226 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:10:5-10:12 */,
-    );
+                        281 /* terrane-site: tests/integration/native-loan-loop-live-lender/case.trn:10:5-10:12 */,
+                )
+            }
+        }
+    };
 }
 // Source: tests/integration/native-loan-loop-refreshed/case.trn
 // Namespace: native-loan-loop-refreshed
@@ -4647,12 +5684,12 @@ fn test_scenario_terrane_native_loan_loop_refreshed() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                227 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:11:22-11:34 */,
+                282 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                228 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:11:38-11:50 */,
+                283 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:11:38-11:50 */,
         ),
     );
     i = terrane_int_support::Int::from(0_i128);
@@ -4686,23 +5723,22 @@ fn test_scenario_terrane_native_loan_loop_refreshed() {
                 }
             }(),
 
-                229 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:14:13-14:26 */,
+                284 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:14:13-14:26 */,
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-            Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 230 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:15:17-15:24 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 285 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:15:17-15:24 */) } as
+            u128) })
         );
         {
             let __terrane_value: Holder = __terrane_raised(
                 terrane_static_trn_486f6c646572_new(),
 
-                    231 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:16:19-16:31 */,
+                    286 /* terrane-site: tests/integration/native-loan-loop-refreshed/case.trn:16:19-16:31 */,
             );
             w.inner = Some(__terrane_value);
         }
@@ -4720,7 +5756,7 @@ fn test_scenario_terrane_native_loan_map_set_lender() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            232 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:6:9-6:21 */,
+            287 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:6:9-6:21 */,
     );
     values = terrane_collection_support::Map::<
         String,
@@ -4752,14 +5788,14 @@ fn test_scenario_terrane_native_loan_map_set_lender() {
                 }
             }(),
 
-                233 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:8:26-8:38 */,
+                288 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:8:26-8:38 */,
         );
         values.set(__terrane_collection_argument_0, __terrane_collection_argument_1);
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = { let
         __terrane_key = &String::from("view"); __terrane_raised(values
-        .get_or_error(__terrane_key), 234 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:9:13-9:27 */) };
+        .get_or_error(__terrane_key), 289 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:9:13-9:27 */) };
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -4767,38 +5803,26 @@ fn test_scenario_terrane_native_loan_map_set_lender() {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 235 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:9:13-9:33 */) })
+        (), 290 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:9:13-9:33 */) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            236 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:10:5-10:12 */,
-    );
+                        291 /* terrane-site: tests/integration/native-loan-map-set-lender/case.trn:10:5-10:12 */,
+                )
+            }
+        }
+    };
 }
 // Source: tests/integration/native-loan-owned-observation/case.trn
 // Namespace: native-loan-owned-observation
@@ -4830,7 +5854,7 @@ fn test_scenario_terrane_native_loan_owned_observation() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            237 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:11:9-11:21 */,
+            292 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -4856,52 +5880,42 @@ fn test_scenario_terrane_native_loan_owned_observation() {
             }
         }(),
 
-            238 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:12:9-12:16 */,
+            293 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:12:9-12:16 */,
     );
-    observed = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&v).size()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+    observed = {
+        terrane_int_support::Int::from_u128(
+            match &v {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.size()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-query-witness",
                                 "terrane_query_witness::View::size",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from_u128(value as u128))
-            }
-        }(),
+                            )),
 
-            239 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:13:16-13:23 */,
-    );
+                            294 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:13:16-13:23 */,
+                    )
+                }
+            } as u128,
+        )
+    };
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            240 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:14:9-14:21 */,
+            295 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:14:9-14:21 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&observed));
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&h).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 241 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:16:13-16:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 296 /* terrane-site: tests/integration/native-loan-owned-observation/case.trn:16:13-16:25 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-predicate-last-use/case.trn
@@ -4934,12 +5948,12 @@ fn test_scenario_terrane_native_loan_predicate_last_use() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                242 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:11:22-11:34 */,
+                297 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                243 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:11:38-11:50 */,
+                298 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -4971,43 +5985,34 @@ fn test_scenario_terrane_native_loan_predicate_last_use() {
             }
         }(),
 
-            244 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:12:9-12:22 */,
+            299 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:12:9-12:22 */,
     );
-    if __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&v).size()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+    if {
+        terrane_int_support::Int::from_u128(
+            match &v {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.size()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-query-witness",
                                 "terrane_query_witness::View::size",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from_u128(value as u128))
-            }
-        }(),
+                            )),
 
-            245 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:14:15-14:22 */,
-    ) > terrane_int_support::Int::from(100_i128)
+                            300 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:14:15-14:22 */,
+                    )
+                }
+            } as u128,
+        )
+    } > terrane_int_support::Int::from(100_i128)
     {
         {
             let __terrane_value: Holder = __terrane_raised(
                 terrane_static_trn_486f6c646572_new(),
 
-                    246 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:15:23-15:35 */,
+                    301 /* terrane-site: tests/integration/native-loan-predicate-last-use/case.trn:15:23-15:35 */,
             );
             w.inner = Some(__terrane_value);
         }
@@ -5046,12 +6051,12 @@ fn test_scenario_terrane_native_loan_predicate_switch() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                247 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:11:22-11:34 */,
+                302 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                248 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:11:38-11:50 */,
+                303 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -5083,7 +6088,7 @@ fn test_scenario_terrane_native_loan_predicate_switch() {
             }
         }(),
 
-            249 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:12:9-12:22 */,
+            304 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:12:9-12:22 */,
     );
     i = 1;
     if i == 0 {
@@ -5091,20 +6096,19 @@ fn test_scenario_terrane_native_loan_predicate_switch() {
             let __terrane_value: Holder = __terrane_raised(
                 terrane_static_trn_486f6c646572_new(),
 
-                    250 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:16:23-16:35 */,
+                    305 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:16:23-16:35 */,
             );
             w.inner = Some(__terrane_value);
         }
     } else {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-            Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 251 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:18:21-18:28 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 306 /* terrane-site: tests/integration/native-loan-predicate-switch/case.trn:18:21-18:28 */) } as
+            u128) })
         );
     }
     println!("{}", terrane_scalar_support::scalar_text(&7));
@@ -5140,12 +6144,12 @@ fn test_scenario_terrane_native_loan_predicate_three_arms() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                252 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:11:22-11:34 */,
+                307 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                253 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:11:38-11:50 */,
+                308 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -5177,7 +6181,7 @@ fn test_scenario_terrane_native_loan_predicate_three_arms() {
             }
         }(),
 
-            254 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:12:9-12:22 */,
+            309 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:12:9-12:22 */,
     );
     i = 2;
     if i == 0 {
@@ -5185,7 +6189,7 @@ fn test_scenario_terrane_native_loan_predicate_three_arms() {
             let __terrane_value: Holder = __terrane_raised(
                 terrane_static_trn_486f6c646572_new(),
 
-                    255 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:16:23-16:35 */,
+                    310 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:16:23-16:35 */,
             );
             w.inner = Some(__terrane_value);
         }
@@ -5193,14 +6197,13 @@ fn test_scenario_terrane_native_loan_predicate_three_arms() {
         println!("{}", terrane_scalar_support::scalar_text(&7));
     } else {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-            Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 256 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:20:21-20:28 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 311 /* terrane-site: tests/integration/native-loan-predicate-three-arms/case.trn:20:21-20:28 */) }
+            as u128) })
         );
     }
 }
@@ -5235,12 +6238,12 @@ fn test_scenario_terrane_native_loan_rebound_alias_chain() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            257 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:11:9-11:21 */,
+            312 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:11:9-11:21 */,
     );
     k = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            258 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:12:9-12:21 */,
+            313 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:12:9-12:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -5266,7 +6269,7 @@ fn test_scenario_terrane_native_loan_rebound_alias_chain() {
             }
         }(),
 
-            259 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:13:9-13:16 */,
+            314 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:13:9-13:16 */,
     );
     let _ = &v;
     v = __terrane_raised(
@@ -5293,7 +6296,7 @@ fn test_scenario_terrane_native_loan_rebound_alias_chain() {
             }
         }(),
 
-            260 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:14:9-14:16 */,
+            315 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:14:9-14:16 */,
     );
     a = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -5319,47 +6322,34 @@ fn test_scenario_terrane_native_loan_rebound_alias_chain() {
             }
         }(),
 
-            261 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:15:9-15:24 */,
+            316 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:15:9-15:24 */,
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            262 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:16:5-16:12 */,
-    );
+                        317 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:16:5-16:12 */,
+                )
+            }
+        }
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&a).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 263 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:17:13-17:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &a { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 318 /* terrane-site: tests/integration/native-loan-rebound-alias-chain/case.trn:17:13-17:20 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-rebound-other/case.trn
@@ -5392,12 +6382,12 @@ fn test_scenario_terrane_native_loan_rebound_other() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                264 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:11:22-11:34 */,
+                319 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                265 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:11:38-11:50 */,
+                320 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -5429,23 +6419,22 @@ fn test_scenario_terrane_native_loan_rebound_other() {
             }
         }(),
 
-            266 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:12:9-12:22 */,
+            321 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:12:9-12:22 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 267 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 322 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:13:13-13:20 */) } as u128)
+        })
     );
     {
         let __terrane_value: Holder = __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                268 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:14:15-14:27 */,
+                323 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:14:15-14:27 */,
         );
         w.inner = Some(__terrane_value);
     }
@@ -5478,17 +6467,16 @@ fn test_scenario_terrane_native_loan_rebound_other() {
             }
         }(),
 
-            269 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:15:9-15:22 */,
+            324 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:15:9-15:22 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 270 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:16:13-16:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 325 /* terrane-site: tests/integration/native-loan-rebound-other/case.trn:16:13-16:20 */) } as u128)
+        })
     );
 }
 // Source: tests/integration/native-loan-rebound-same/case.trn
@@ -5521,12 +6509,12 @@ fn test_scenario_terrane_native_loan_rebound_same() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                271 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:11:22-11:34 */,
+                326 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                272 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:11:38-11:50 */,
+                327 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -5558,23 +6546,21 @@ fn test_scenario_terrane_native_loan_rebound_same() {
             }
         }(),
 
-            273 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:12:9-12:22 */,
+            328 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:12:9-12:22 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 274 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 329 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:13:13-13:20 */) } as u128) })
     );
     {
         let __terrane_value: Holder = __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                275 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:14:15-14:27 */,
+                330 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:14:15-14:27 */,
         );
         w.inner = Some(__terrane_value);
     }
@@ -5607,17 +6593,15 @@ fn test_scenario_terrane_native_loan_rebound_same() {
             }
         }(),
 
-            276 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:15:9-15:22 */,
+            331 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:15:9-15:22 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 277 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:16:13-16:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 332 /* terrane-site: tests/integration/native-loan-rebound-same/case.trn:16:13-16:20 */) } as u128) })
     );
 }
 // Source: tests/integration/native-loan-return-branch/case.trn
@@ -5651,12 +6635,12 @@ fn test_scenario_terrane_native_loan_return_branch() {
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                278 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:11:22-11:34 */,
+                333 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:11:22-11:34 */,
         ),
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                279 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:11:38-11:50 */,
+                334 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:11:38-11:50 */,
         ),
     );
     v = __terrane_raised(
@@ -5688,7 +6672,7 @@ fn test_scenario_terrane_native_loan_return_branch() {
             }
         }(),
 
-            280 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:12:9-12:22 */,
+            335 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:12:9-12:22 */,
     );
     c = false;
     if c {
@@ -5696,21 +6680,20 @@ fn test_scenario_terrane_native_loan_return_branch() {
             let __terrane_value: Holder = __terrane_raised(
                 terrane_static_trn_486f6c646572_new(),
 
-                    281 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:15:19-15:31 */,
+                    336 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:15:19-15:31 */,
             );
             w.inner = Some(__terrane_value);
         }
         return ();
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 282 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:17:13-17:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 337 /* terrane-site: tests/integration/native-loan-return-branch/case.trn:17:13-17:20 */) } as u128)
+        })
     );
 }
 // Source: tests/integration/native-loan-storage-alias-last-use/case.trn
@@ -5723,12 +6706,12 @@ fn test_scenario_terrane_native_loan_storage_alias_last_use() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            283 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:4:9-4:21 */,
+            338 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:4:9-4:21 */,
     );
     k = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            284 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:5:9-5:21 */,
+            339 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:5:9-5:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -5754,7 +6737,7 @@ fn test_scenario_terrane_native_loan_storage_alias_last_use() {
             }
         }(),
 
-            285 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:6:9-6:16 */,
+            340 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:6:9-6:16 */,
     );
     a = v;
     v = __terrane_raised(
@@ -5781,67 +6764,52 @@ fn test_scenario_terrane_native_loan_storage_alias_last_use() {
             }
         }(),
 
-            286 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:8:9-8:16 */,
+            341 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:8:9-8:16 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 287 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:9:13-9:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 342 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:9:13-9:20 */) } as
+        u128) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&a).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 288 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:10:13-10:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &a { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 343 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:10:13-10:20 */) }
+        as u128) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = k.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            289 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:11:5-11:12 */,
-    );
+                        344 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:11:5-11:12 */,
+                )
+            }
+        }
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&k).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 290 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:12:13-12:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &k { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 345 /* terrane-site: tests/integration/native-loan-storage-alias-last-use/case.trn:12:13-12:25 */) }
+        as u128) })
     );
 }
 // Source: tests/integration/native-loan-try-finally-last-use/case.trn
@@ -5873,7 +6841,7 @@ fn test_scenario_terrane_native_loan_try_finally_last_use() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            291 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:11:9-11:21 */,
+            346 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -5899,20 +6867,18 @@ fn test_scenario_terrane_native_loan_try_finally_last_use() {
             }
         }(),
 
-            292 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:12:9-12:16 */,
+            347 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:12:9-12:16 */,
     );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+                __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                __terrane_receiver.size())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::View::size")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 293 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:14:17-14:24 */))
+                "terrane_query_witness::View::size")), 348 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:14:17-14:24 */)
+                } as u128) })
             );
             TerraneCompletion::Normal
         })();
@@ -5931,15 +6897,18 @@ fn test_scenario_terrane_native_loan_try_finally_last_use() {
         TerraneCompletion::Normal
     })();
     let __terrane_finally_0: TerraneCompletion<()> = (|| {
-        __terrane_raised_completion!(
-            | | -> Result < _, crate ::TerraneForeignError > { { let _ = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok({ let _ = h.bump(); }) })) { Ok(result) =>
-            result ?, Err(payload) => return Err(crate
-            ::__terrane_dependency_panic(payload, "terrane-query-witness",
-            "terrane_query_witness::Holder::bump")) }; Ok:: < _, crate
-            ::TerraneForeignError > (()) } } (), 294 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:16:9-16:16 */
-        );
+        {
+            match &mut h {
+                __terrane_receiver => {
+                    __terrane_raised_completion!(
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                        __terrane_receiver.bump())).map_err(| payload | crate
+                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                        "terrane_query_witness::Holder::bump")), 349 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:16:9-16:16 */
+                    )
+                }
+            }
+        };
         TerraneCompletion::Normal
     })();
     match __terrane_finally_0 {
@@ -5955,14 +6924,13 @@ fn test_scenario_terrane_native_loan_try_finally_last_use() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&h).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 295 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:17:13-17:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 350 /* terrane-site: tests/integration/native-loan-try-finally-last-use/case.trn:17:13-17:25 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-try-local/case.trn
@@ -5994,7 +6962,7 @@ fn test_scenario_terrane_native_loan_try_local() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            296 /* terrane-site: tests/integration/native-loan-try-local/case.trn:11:9-11:21 */,
+            351 /* terrane-site: tests/integration/native-loan-try-local/case.trn:11:9-11:21 */,
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -6007,20 +6975,18 @@ fn test_scenario_terrane_native_loan_try_local() {
                         })) { Ok(result) => result ?, Err(payload) => return Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                        ::TerraneForeignError > (value) } } (), 297 /* terrane-site: tests/integration/native-loan-try-local/case.trn:13:13-13:20 */
+                        ::TerraneForeignError > (value) } } (), 352 /* terrane-site: tests/integration/native-loan-try-local/case.trn:13:13-13:20 */
                     ),
                 );
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&v.as_ref()
-                .expect("flow-proven available binding")).size()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &v.as_ref()
+                .expect("flow-proven available binding") { __terrane_receiver =>
+                __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                __terrane_receiver.size())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::View::size")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 298 /* terrane-site: tests/integration/native-loan-try-local/case.trn:14:17-14:24 */))
+                "terrane_query_witness::View::size")), 353 /* terrane-site: tests/integration/native-loan-try-local/case.trn:14:17-14:24 */) } as
+                u128) })
             );
             TerraneCompletion::Normal
         })();
@@ -6034,18 +7000,15 @@ fn test_scenario_terrane_native_loan_try_local() {
                 if !__terrane_handled_0 {
                     __terrane_handled_0 = true;
                     println!(
-                        "{}",
-                        terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                        | -> Result < _, crate ::TerraneForeignError > { { let value =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
-                        -> Result < _, crate ::TerraneForeignError > { Ok((&h)
-                        .label_len()) })) { Ok(result) => result ?, Err(payload) =>
-                        return Err(crate ::__terrane_dependency_panic(payload,
-                        "terrane-query-witness",
-                        "terrane_query_witness::Holder::label_len")) }; Ok:: < _, crate
-                        ::TerraneForeignError >
-                        (terrane_int_support::Int::from_u128(value as u128)) } } (),
-                        299 /* terrane-site: tests/integration/native-loan-try-local/case.trn:16:17-16:29 */))
+                        "{}", terrane_scalar_support::scalar_text(&{
+                        terrane_int_support::Int::from_u128(match &h { __terrane_receiver
+                        =>
+                        __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                        __terrane_receiver.label_len())).map_err(| payload | crate
+                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                        "terrane_query_witness::Holder::label_len")),
+                        354 /* terrane-site: tests/integration/native-loan-try-local/case.trn:16:17-16:29 */)
+                        } as u128) })
                     );
                 }
                 if !__terrane_handled_0 {
@@ -6064,14 +7027,12 @@ fn test_scenario_terrane_native_loan_try_local() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&h).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 300 /* terrane-site: tests/integration/native-loan-try-local/case.trn:17:13-17:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 355 /* terrane-site: tests/integration/native-loan-try-local/case.trn:17:13-17:25 */) } as u128) })
     );
 }
 // Source: tests/integration/native-loan-whole-last-use/case.trn
@@ -6103,7 +7064,7 @@ fn test_scenario_terrane_native_loan_whole_last_use() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            301 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:11:9-11:21 */,
+            356 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6129,32 +7090,30 @@ fn test_scenario_terrane_native_loan_whole_last_use() {
             }
         }(),
 
-            302 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:12:9-12:16 */,
+            357 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:12:9-12:16 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 303 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 358 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:13:13-13:20 */) } as u128)
+        })
     );
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            304 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:14:9-14:21 */,
+            359 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:14:9-14:21 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&h).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 305 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:15:13-15:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 360 /* terrane-site: tests/integration/native-loan-whole-last-use/case.trn:15:13-15:25 */) } as u128)
+        })
     );
 }
 // Source: tests/integration/native-loan-whole-move-last-use/case.trn
@@ -6187,7 +7146,7 @@ fn test_scenario_terrane_native_loan_whole_move_last_use() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            306 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:11:9-11:21 */,
+            361 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6213,28 +7172,26 @@ fn test_scenario_terrane_native_loan_whole_move_last_use() {
             }
         }(),
 
-            307 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:12:9-12:16 */,
+            362 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:12:9-12:16 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 308 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 363 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:13:13-13:20 */) } as
+        u128) })
     );
     moved = h;
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&moved).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 309 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:15:13-15:29 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &moved { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 364 /* terrane-site: tests/integration/native-loan-whole-move-last-use/case.trn:15:13-15:29 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loan-whole-mutate-last-use/case.trn
@@ -6266,7 +7223,7 @@ fn test_scenario_terrane_native_loan_whole_mutate_last_use() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            310 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:11:9-11:21 */,
+            365 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6292,57 +7249,43 @@ fn test_scenario_terrane_native_loan_whole_mutate_last_use() {
             }
         }(),
 
-            311 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:12:9-12:16 */,
+            366 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:12:9-12:16 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 312 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 367 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:13:13-13:20 */) } as
+        u128) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            313 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:14:5-14:12 */,
-    );
+                        368 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:14:5-14:12 */,
+                )
+            }
+        }
+    };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&h).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 314 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:15:13-15:25 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 369 /* terrane-site: tests/integration/native-loan-whole-mutate-last-use/case.trn:15:13-15:25 */) } as
+        u128) })
     );
 }
 // Source: tests/integration/native-loop-consuming-condition-break/case.trn
@@ -6374,7 +7317,7 @@ fn test_scenario_terrane_native_loop_consuming_condition_break() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            315 /* terrane-site: tests/integration/native-loop-consuming-condition-break/case.trn:11:9-11:21 */,
+            370 /* terrane-site: tests/integration/native-loop-consuming-condition-break/case.trn:11:9-11:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6400,7 +7343,7 @@ fn test_scenario_terrane_native_loop_consuming_condition_break() {
             }
         }(),
 
-            316 /* terrane-site: tests/integration/native-loop-consuming-condition-break/case.trn:12:9-12:16 */,
+            371 /* terrane-site: tests/integration/native-loop-consuming-condition-break/case.trn:12:9-12:16 */,
     );
     while __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6429,10 +7372,324 @@ fn test_scenario_terrane_native_loop_consuming_condition_break() {
             }
         }(),
 
-            317 /* terrane-site: tests/integration/native-loop-consuming-condition-break/case.trn:13:12-13:24 */,
+            372 /* terrane-site: tests/integration/native-loop-consuming-condition-break/case.trn:13:12-13:24 */,
     ) > terrane_int_support::Int::from(0_i128)
     {
         println!("{}", terrane_scalar_support::scalar_text(&1));
+        break;
+    }
+}
+// Source: tests/integration/native-loop-exit-conditional-break/case.trn
+// Namespace: native-loop-exit-conditional-break
+fn test_scenario_terrane_native_loop_exit_conditional_break() {
+    let h: Holder;
+    let v: terrane_query_witness::View<'_>;
+    let mut i: terrane_int_support::Int;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            373 /* terrane-site: tests/integration/native-loop-exit-conditional-break/case.trn:7:9-7:21 */,
+    );
+    v = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            374 /* terrane-site: tests/integration/native-loop-exit-conditional-break/case.trn:8:9-8:16 */,
+    );
+    i = terrane_int_support::Int::from(0_i128);
+    while i < terrane_int_support::Int::from(2_i128) {
+        if i == terrane_int_support::Int::from(1_i128) {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
+                < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) =>
+                result ?, Err(payload) => return Err(crate
+                ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
+                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+                u128)) } } (), 375 /* terrane-site: tests/integration/native-loop-exit-conditional-break/case.trn:12:21-12:33 */))
+            );
+            break;
+        }
+        i = i.clone() + terrane_int_support::Int::from(1_i128);
+    }
+}
+// Source: tests/integration/native-loop-exit-for-break/case.trn
+// Namespace: native-loop-exit-for-break
+fn test_scenario_terrane_native_loop_exit_for_break() {
+    let h: Holder;
+    let v: terrane_query_witness::View<'_>;
+    let i: terrane_int_support::Int;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            376 /* terrane-site: tests/integration/native-loop-exit-for-break/case.trn:7:9-7:21 */,
+    );
+    v = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            377 /* terrane-site: tests/integration/native-loop-exit-for-break/case.trn:8:9-8:16 */,
+    );
+    let __terrane_iterable_0 = terrane_collection_support::List::<
+        terrane_int_support::Int,
+    >::new(
+        vec![
+            terrane_int_support::Int::from(0_i128),
+            terrane_int_support::Int::from(1_i128)
+        ],
+    );
+    let mut __terrane_iterator_0 = terrane_collection_support::slice_iterator(
+        __terrane_iterable_0.as_slice(),
+    );
+    loop {
+        i = match __terrane_iterator_0.next() {
+            terrane_collection_support::IterationStep::Item(item) => item,
+            terrane_collection_support::IterationStep::End => break,
+        };
+        println!(
+            "{}{}{}", terrane_scalar_support::scalar_text(&i), String::from(" "),
+            terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+            crate ::TerraneForeignError > { { let value = match
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+            crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) => result
+            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
+            "terrane-query-witness", "terrane_query_witness::View::into_size")) }; Ok:: <
+            _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
+            as u128)) } } (), 378 /* terrane-site: tests/integration/native-loop-exit-for-break/case.trn:10:25-10:37 */))
+        );
+        break;
+    }
+}
+// Source: tests/integration/native-loop-exit-nested-break/case.trn
+// Namespace: native-loop-exit-nested-break
+fn test_scenario_terrane_native_loop_exit_nested_break() {
+    let h: Holder;
+    let v: terrane_query_witness::View<'_>;
+    let outer: i64;
+    let inner: i64;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            379 /* terrane-site: tests/integration/native-loop-exit-nested-break/case.trn:7:9-7:21 */,
+    );
+    v = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            380 /* terrane-site: tests/integration/native-loop-exit-nested-break/case.trn:8:9-8:16 */,
+    );
+    outer = 0;
+    while outer < 2 {
+        inner = 0;
+        while inner < 2 {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
+                < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) =>
+                result ?, Err(payload) => return Err(crate
+                ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
+                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+                u128)) } } (), 381 /* terrane-site: tests/integration/native-loop-exit-nested-break/case.trn:13:21-13:33 */))
+            );
+            break;
+        }
+        break;
+    }
+}
+// Source: tests/integration/native-loop-exit-object-break/case.trn
+// Namespace: native-loop-exit-object-break
+fn test_scenario_terrane_native_loop_exit_object_break() {
+    let h: Holder;
+    let i: i64;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            382 /* terrane-site: tests/integration/native-loop-exit-object-break/case.trn:7:9-7:21 */,
+    );
+    i = 0;
+    while i < 2 {
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
+            _, crate ::TerraneForeignError > { { let value = match
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+            crate ::TerraneForeignError > { Ok(h.into_label_len()) })) { Ok(result) =>
+            result ?, Err(payload) => return Err(crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::Holder::into_label_len")) }; Ok:: < _, crate
+            ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
+            } } (), 383 /* terrane-site: tests/integration/native-loop-exit-object-break/case.trn:10:17-10:34 */))
+        );
+        break;
+    }
+}
+// Source: tests/integration/native-loop-exit-return/case.trn
+// Namespace: native-loop-exit-return
+fn run() {
+    let h: Holder;
+    let v: terrane_query_witness::View<'_>;
+    let i: i64;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            384 /* terrane-site: tests/integration/native-loop-exit-return/case.trn:7:9-7:21 */,
+    );
+    v = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            385 /* terrane-site: tests/integration/native-loop-exit-return/case.trn:8:9-8:16 */,
+    );
+    i = 0;
+    while i < 2 {
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
+            _, crate ::TerraneForeignError > { { let value = match
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+            crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) => result
+            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
+            "terrane-query-witness", "terrane_query_witness::View::into_size")) }; Ok:: <
+            _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
+            as u128)) } } (), 386 /* terrane-site: tests/integration/native-loop-exit-return/case.trn:11:17-11:29 */))
+        );
+        return ();
+    }
+}
+fn test_scenario_terrane_native_loop_exit_return() {
+    run();
+}
+// Source: tests/integration/native-loop-exit-while-break/case.trn
+// Namespace: native-loop-exit-while-break
+fn test_scenario_terrane_native_loop_exit_while_break() {
+    let h: Holder;
+    let v: terrane_query_witness::View<'_>;
+    let i: i64;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            387 /* terrane-site: tests/integration/native-loop-exit-while-break/case.trn:7:9-7:21 */,
+    );
+    v = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            388 /* terrane-site: tests/integration/native-loop-exit-while-break/case.trn:8:9-8:16 */,
+    );
+    i = 0;
+    while i < 2 {
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
+            _, crate ::TerraneForeignError > { { let value = match
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+            crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) => result
+            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
+            "terrane-query-witness", "terrane_query_witness::View::into_size")) }; Ok:: <
+            _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
+            as u128)) } } (), 389 /* terrane-site: tests/integration/native-loop-exit-while-break/case.trn:11:17-11:29 */))
+        );
         break;
     }
 }
@@ -6447,7 +7704,7 @@ fn test_scenario_terrane_native_noncopy_view_loop_append() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            318 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:6:14-6:26 */,
+            390 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:6:14-6:26 */,
     );
     view = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6473,7 +7730,7 @@ fn test_scenario_terrane_native_noncopy_view_loop_append() {
             }
         }(),
 
-            319 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:7:12-7:24 */,
+            391 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:7:12-7:24 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -6524,7 +7781,7 @@ fn test_scenario_terrane_native_noncopy_view_loop_append() {
                 }
             }(),
 
-                320 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:11:16-11:28 */,
+                392 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:11:16-11:28 */,
         );
     }
     println!(
@@ -6539,15 +7796,13 @@ fn test_scenario_terrane_native_noncopy_view_loop_append() {
             terrane_collection_support::IterationStep::End => break,
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&* value).size()) })) { Ok(result) =>
-            result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &* value { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.size())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
-            "terrane_query_witness::View::size")) }; Ok:: < _, crate
-            ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 321 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:14:17-14:28 */))
+            "terrane_query_witness::View::size")), 393 /* terrane-site: tests/integration/native-noncopy-view-loop-append/case.trn:14:17-14:28 */) }
+            as u128) })
         );
     }
 }
@@ -6579,7 +7834,7 @@ fn status_reason(code: &ResponseCode) -> String {
             }
         }(),
 
-            322 /* terrane-site: tests/integration/native-optional-text/case.trn:7:26-7:48 */,
+            394 /* terrane-site: tests/integration/native-optional-text/case.trn:7:26-7:48 */,
     );
     if (&reason).is_some() {
         return match reason {
@@ -6603,7 +7858,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
                 __terrane_conversion_input_0,
             ),
 
-                323 /* terrane-site: tests/integration/native-optional-text/case.trn:13:13-13:35 */,
+                395 /* terrane-site: tests/integration/native-optional-text/case.trn:13:13-13:35 */,
         )?
     };
     unknown = {
@@ -6613,7 +7868,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
                 __terrane_conversion_input_0,
             ),
 
-                324 /* terrane-site: tests/integration/native-optional-text/case.trn:14:15-14:37 */,
+                396 /* terrane-site: tests/integration/native-optional-text/case.trn:14:15-14:37 */,
         )?
     };
     println!("{}", terrane_scalar_support::scalar_text(&status_reason(&known)));
@@ -6623,7 +7878,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
             __terrane_raised_err(
                 terrane_static_trn_526561736f6e506872617365_new("owned after guard"),
 
-                    325 /* terrane-site: tests/integration/native-optional-text/case.trn:17:26-17:64 */,
+                    397 /* terrane-site: tests/integration/native-optional-text/case.trn:17:26-17:64 */,
             )?,
         ),
     );
@@ -6659,7 +7914,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
                 }
             }(),
 
-                326 /* terrane-site: tests/integration/native-optional-text/case.trn:18:25-18:36 */,
+                398 /* terrane-site: tests/integration/native-optional-text/case.trn:18:25-18:36 */,
         )?;
         __terrane_call_result
     };
@@ -6674,7 +7929,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
         __terrane_raised_err(
             choose_reason(__terrane_conversion_input_0, "borrowed argument"),
 
-                327 /* terrane-site: tests/integration/native-optional-text/case.trn:21:28-21:67 */,
+                399 /* terrane-site: tests/integration/native-optional-text/case.trn:21:28-21:67 */,
         )?
     };
     if (&selected).is_some() {
@@ -6688,7 +7943,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
         __terrane_raised_err(
             choose_reason(__terrane_conversion_input_0, "ignored"),
 
-                328 /* terrane-site: tests/integration/native-optional-text/case.trn:24:26-24:55 */,
+                400 /* terrane-site: tests/integration/native-optional-text/case.trn:24:26-24:55 */,
         )?
     };
     println!("{}", terrane_scalar_support::scalar_text(&(&absent).is_none()));
@@ -6700,7 +7955,7 @@ fn test_scenario_terrane_native_optional_text() -> Result<(), TerraneError> {
                 );
                 __terrane_raised_completion!(
                     choose_reason(__terrane_conversion_input_0, "invalid"),
-                    329 /* terrane-site: tests/integration/native-optional-text/case.trn:27:9-27:36 */
+                    401 /* terrane-site: tests/integration/native-optional-text/case.trn:27:9-27:36 */
                 )
             };
             TerraneCompletion::Normal
@@ -6765,7 +8020,7 @@ fn twice(value: &mut CloneEnum) -> Result<u64, TerraneError> {
             }
         }(),
 
-            330 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:4:13-4:24 */,
+            402 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:4:13-4:24 */,
     )?;
     second = __terrane_raised_err(
         || -> Result<_, crate::TerraneForeignError> {
@@ -6794,13 +8049,13 @@ fn twice(value: &mut CloneEnum) -> Result<u64, TerraneError> {
             }
         }(),
 
-            331 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:5:14-5:25 */,
+            403 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:5:14-5:25 */,
     )?;
     return Ok(
         __terrane_raised_err(
             terrane_int_support::coerce::<u64>(&(&first + &second)),
 
-                332 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:6:12-6:26 */,
+                404 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:6:12-6:26 */,
         )?,
     );
 }
@@ -6833,7 +8088,7 @@ fn copied(value: &mut Token) -> Result<u64, TerraneError> {
             }
         }(),
 
-            333 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:8:13-8:25 */,
+            405 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:8:13-8:25 */,
     )?;
     return Ok(
         __terrane_raised_err(
@@ -6868,11 +8123,11 @@ fn copied(value: &mut Token) -> Result<u64, TerraneError> {
                             }
                         }(),
 
-                            334 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:9:21-9:33 */,
+                            406 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:9:21-9:33 */,
                     )?),
             ),
 
-                335 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:9:12-9:34 */,
+                407 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:9:12-9:34 */,
         )?,
     );
 }
@@ -6903,11 +8158,11 @@ fn test_scenario_terrane_native_ref_clone_repeat() -> Result<(), TerraneError> {
             }
         }(),
 
-            336 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:11:13-11:26 */,
+            408 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:11:13-11:26 */,
     )?;
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_traced_err(twice(&mut
-        value), 337 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:12:13-12:25 */) ?)
+        value), 409 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:12:13-12:25 */) ?)
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised_err(| | -> Result <
@@ -6917,16 +8172,16 @@ fn test_scenario_terrane_native_ref_clone_repeat() -> Result<(), TerraneError> {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CloneEnum::code")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 338 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:13:13-13:24 */) ?)
+        u128)) } } (), 410 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:13:13-13:24 */) ?)
     );
     token = __terrane_raised_err(
         terrane_static_trn_546f6b656e_new(),
 
-            339 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:14:13-14:24 */,
+            411 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:14:13-14:24 */,
     )?;
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_traced_err(copied(&mut
-        token), 340 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:15:13-15:26 */) ?)
+        token), 412 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:15:13-15:26 */) ?)
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised_err(| | -> Result <
@@ -6936,7 +8191,7 @@ fn test_scenario_terrane_native_ref_clone_repeat() -> Result<(), TerraneError> {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::Token::value")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 341 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:16:13-16:25 */) ?)
+        u128)) } } (), 413 /* terrane-site: tests/integration/native-ref-clone-repeat/case.trn:16:13-16:25 */) ?)
     );
     Ok(())
 }
@@ -6981,7 +8236,7 @@ impl TerraneNsNativeRequiredEnumFieldRIdentity2F6E61746976652D72657175697265642D
                     }
                 }(),
 
-                    342 /* terrane-site: tests/integration/native-required-enum-field/case.trn:7:22-7:28 */,
+                    414 /* terrane-site: tests/integration/native-required-enum-field/case.trn:7:22-7:28 */,
             );
             self.value = Some(__terrane_value);
         }
@@ -7027,11 +8282,11 @@ impl TerraneNsNativeRequiredEnumFieldRIdentity2F6E61746976652D72657175697265642D
                             }
                         }(),
 
-                            343 /* terrane-site: tests/integration/native-required-enum-field/case.trn:9:16-9:32 */,
+                            415 /* terrane-site: tests/integration/native-required-enum-field/case.trn:9:16-9:32 */,
                     )?,
                 ),
 
-                    343 /* terrane-site: tests/integration/native-required-enum-field/case.trn:9:16-9:32 */,
+                    415 /* terrane-site: tests/integration/native-required-enum-field/case.trn:9:16-9:32 */,
             )?,
         );
     }
@@ -7068,7 +8323,7 @@ fn test_scenario_terrane_native_required_enum_field() -> Result<(), TerraneError
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::NE::code")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 344 /* terrane-site: tests/integration/native-required-enum-field/case.trn:16:13-16:30 */) ?)
+        (), 416 /* terrane-site: tests/integration/native-required-enum-field/case.trn:16:13-16:30 */) ?)
     );
     println!("{}", terrane_scalar_support::scalar_text(&value.sibling));
     outer = Outer::terrane_construct();
@@ -7082,7 +8337,7 @@ fn test_scenario_terrane_native_required_enum_field() -> Result<(), TerraneError
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::NE::code")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 345 /* terrane-site: tests/integration/native-required-enum-field/case.trn:19:13-19:36 */) ?)
+        (), 417 /* terrane-site: tests/integration/native-required-enum-field/case.trn:19:13-19:36 */) ?)
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&outer.inner.as_ref()
@@ -7091,7 +8346,7 @@ fn test_scenario_terrane_native_required_enum_field() -> Result<(), TerraneError
     owned = TerraneNsNativeRequiredEnumFieldRIdentity2F6E61746976652D72657175697265642D656E756D2D6669656C640052::terrane_construct();
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_traced_err(owned.finish(),
-        346 /* terrane-site: tests/integration/native-required-enum-field/case.trn:22:13-22:26 */) ?)
+        418 /* terrane-site: tests/integration/native-required-enum-field/case.trn:22:13-22:26 */) ?)
     );
     Ok(())
 }
@@ -7122,7 +8377,7 @@ fn f<'a>(p: &'a Holder) -> terrane_query_witness::CopyView<'a> {
             }
         }(),
 
-            347 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:5:12-5:24 */,
+            419 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:5:12-5:24 */,
     );
 }
 fn test_scenario_terrane_native_return_parameter_single() {
@@ -7131,7 +8386,7 @@ fn test_scenario_terrane_native_return_parameter_single() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            348 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:8:9-8:21 */,
+            420 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:8:9-8:21 */,
     );
     v = f(&h);
     println!(
@@ -7142,38 +8397,26 @@ fn test_scenario_terrane_native_return_parameter_single() {
         => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 349 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:10:13-10:20 */))
+        u128)) } } (), 421 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:10:13-10:20 */))
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = h.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut h {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            350 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:11:5-11:12 */,
-    );
+                        422 /* terrane-site: tests/integration/native-return-parameter-single/case.trn:11:5-11:12 */,
+                )
+            }
+        }
+    };
 }
 // Source: tests/integration/native-scoped-text/case.trn
 // Namespace: native-scoped-text
@@ -7202,7 +8445,7 @@ fn parts_text(parts: &TargetParts) -> String {
             }
         }(),
 
-            351 /* terrane-site: tests/integration/native-scoped-text/case.trn:6:12-6:23 */,
+            423 /* terrane-site: tests/integration/native-scoped-text/case.trn:6:12-6:23 */,
     );
 }
 fn target_text(original: &OriginalTarget) -> String {
@@ -7220,13 +8463,7 @@ fn target_text(original: &OriginalTarget) -> String {
                                 .parts()
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = parts_text(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        parts_text(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -7247,7 +8484,7 @@ fn target_text(original: &OriginalTarget) -> String {
             }
         }(),
 
-            352 /* terrane-site: tests/integration/native-scoped-text/case.trn:10:28-10:66 */,
+            424 /* terrane-site: tests/integration/native-scoped-text/case.trn:10:28-10:66 */,
     );
     if (&selected).is_some() {
         return match selected {
@@ -7276,7 +8513,7 @@ fn accepted_text(parts: &TargetParts) -> Option<String> {
                         format!("Rust dependency `{}` member `{}` failed: {error}",
                         "terrane-query-witness",
                         "terrane_query_witness::TargetParts::checked_text"), crate
-                        ::TERRANE_NO_SITE))) } } (), 353 /* terrane-site: tests/integration/native-scoped-text/case.trn:17:16-17:35 */
+                        ::TERRANE_NO_SITE))) } } (), 425 /* terrane-site: tests/integration/native-scoped-text/case.trn:17:16-17:35 */
                     ),
                 ),
             );
@@ -7327,13 +8564,7 @@ fn optional_text(original: &OriginalTarget) -> Option<String> {
                                 .parts()
                                 .and_then({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = accepted_text(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
+                                        accepted_text(borrowed_argument_0)
                                     }
                                 }),
                         )
@@ -7354,7 +8585,7 @@ fn optional_text(original: &OriginalTarget) -> Option<String> {
             }
         }(),
 
-            354 /* terrane-site: tests/integration/native-scoped-text/case.trn:24:12-24:58 */,
+            426 /* terrane-site: tests/integration/native-scoped-text/case.trn:24:12-24:58 */,
     );
 }
 fn test_scenario_terrane_native_scoped_text() {
@@ -7365,17 +8596,17 @@ fn test_scenario_terrane_native_scoped_text() {
     original = __terrane_raised(
         terrane_static_trn_4f726967696e616c546172676574_new("/mounted/path?q=1"),
 
-            355 /* terrane-site: tests/integration/native-scoped-text/case.trn:27:16-27:56 */,
+            427 /* terrane-site: tests/integration/native-scoped-text/case.trn:27:16-27:56 */,
     );
     missing = __terrane_raised(
         terrane_static_trn_4f726967696e616c546172676574_new(""),
 
-            356 /* terrane-site: tests/integration/native-scoped-text/case.trn:28:15-28:38 */,
+            428 /* terrane-site: tests/integration/native-scoped-text/case.trn:28:15-28:38 */,
     );
     invalid = __terrane_raised(
         terrane_static_trn_4f726967696e616c546172676574_new("café"),
 
-            357 /* terrane-site: tests/integration/native-scoped-text/case.trn:29:15-29:42 */,
+            429 /* terrane-site: tests/integration/native-scoped-text/case.trn:29:15-29:42 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&target_text(&original)));
     println!("{}", terrane_scalar_support::scalar_text(&target_text(&missing)));
@@ -7395,77 +8626,83 @@ fn test_scenario_terrane_native_scoped_text() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4f726967696e616c546172676574_clones(),
-        358 /* terrane-site: tests/integration/native-scoped-text/case.trn:37:13-37:36 */))
+        430 /* terrane-site: tests/integration/native-scoped-text/case.trn:37:13-37:36 */))
     );
 }
 // Source: tests/integration/native-try-body-rewrite-control/case.trn
 // Namespace: native-try-body-rewrite-control
 fn test_scenario_terrane_native_try_body_rewrite_control() {
     let h: Holder;
-    let mut v: terrane_query_witness::View<'_>;
+    let mut v: Option<terrane_query_witness::View<'_>> = None;
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            359 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:4:9-4:21 */,
+            431 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:4:9-4:21 */,
     );
-    v = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&h).view()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::view",
-                            ),
-                        );
+    let _ = v
+        .insert(
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > { Ok((&h).view()) }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::Holder::view",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<_, crate::TerraneForeignError>(value)
                     }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
-            }
-        }(),
+                }(),
 
-            360 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:5:9-5:16 */,
-    );
+                    432 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:5:9-5:16 */,
+            ),
+        );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             println!(
                 "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
                 | -> Result < _, crate ::TerraneForeignError > { { let value = match
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) =>
+                crate ::TerraneForeignError > { Ok(v.take()
+                .expect("flow-proven availability").into_size()) })) { Ok(result) =>
                 result ?, Err(payload) => return Err(crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 361 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:7:17-7:29 */))
+                u128)) } } (), 433 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:7:17-7:29 */))
             );
-            v = __terrane_raised_completion!(
-                | | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&h).view()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
-                ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                ::TerraneForeignError > (value) } } (), 362 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:8:13-8:20 */
-            );
+            let _ = v
+                .insert(
+                    __terrane_raised_completion!(
+                        | | -> Result < _, crate ::TerraneForeignError > { { let value =
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+                        -> Result < _, crate ::TerraneForeignError > { Ok((&h).view())
+                        })) { Ok(result) => result ?, Err(payload) => return Err(crate
+                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                        "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
+                        ::TerraneForeignError > (value) } } (), 434 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:8:13-8:20 */
+                    ),
+                );
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &v.as_ref()
+                .expect("flow-proven available binding") { __terrane_receiver =>
+                __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                __terrane_receiver.size())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::View::size")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 363 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:9:17-9:24 */))
+                "terrane_query_witness::View::size")), 435 /* terrane-site: tests/integration/native-try-body-rewrite-control/case.trn:9:17-9:24 */)
+                } as u128) })
             );
             TerraneCompletion::Normal
         })();
@@ -7504,236 +8741,11 @@ fn test_scenario_terrane_native_try_body_rewrite_control() {
 // Namespace: native-try-catch-dominating-rewrite
 fn test_scenario_terrane_native_try_catch_dominating_rewrite() {
     let h: Holder;
-    let mut v: terrane_query_witness::View<'_>;
-    h = __terrane_raised(
-        terrane_static_trn_486f6c646572_new(),
-
-            364 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:4:9-4:21 */,
-    );
-    v = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&h).view()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::view",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
-            }
-        }(),
-
-            365 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:5:9-5:16 */,
-    );
-    let __terrane_completion_0: TerraneCompletion<()> = (|| {
-        let __terrane_try_0: TerraneCompletion<()> = (|| {
-            println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok(v.into_size()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
-                ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 366 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:7:17-7:29 */))
-            );
-            v = __terrane_raised_completion!(
-                | | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&h).view()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
-                ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                ::TerraneForeignError > (value) } } (), 367 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:8:13-8:20 */
-            );
-            let _ = &v;
-            TerraneCompletion::Normal
-        })();
-        match __terrane_try_0 {
-            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
-            TerraneCompletion::Break => return TerraneCompletion::Break,
-            TerraneCompletion::Continue => return TerraneCompletion::Continue,
-            TerraneCompletion::Normal => {}
-            TerraneCompletion::Error(__terrane_error_0) => {
-                let mut __terrane_handled_0 = false;
-                if !__terrane_handled_0 {
-                    __terrane_handled_0 = true;
-                    v = __terrane_raised_completion!(
-                        | | -> Result < _, crate ::TerraneForeignError > { { let value =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
-                        -> Result < _, crate ::TerraneForeignError > { Ok((&h).view())
-                        })) { Ok(result) => result ?, Err(payload) => return Err(crate
-                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                        "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                        ::TerraneForeignError > (value) } } (), 368 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:10:13-10:20 */
-                    );
-                    println!(
-                        "{}",
-                        terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                        | -> Result < _, crate ::TerraneForeignError > { { let value =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
-                        -> Result < _, crate ::TerraneForeignError > { Ok((&v).size())
-                        })) { Ok(result) => result ?, Err(payload) => return Err(crate
-                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                        "terrane_query_witness::View::size")) }; Ok:: < _, crate
-                        ::TerraneForeignError >
-                        (terrane_int_support::Int::from_u128(value as u128)) } } (),
-                        369 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:11:17-11:24 */))
-                    );
-                }
-                if !__terrane_handled_0 {
-                    return TerraneCompletion::Error(__terrane_error_0);
-                }
-            }
-        }
-        TerraneCompletion::Normal
-    })();
-    match __terrane_completion_0 {
-        TerraneCompletion::Normal => {}
-        TerraneCompletion::Return(value) => return value,
-        TerraneCompletion::Error(error) => __terrane_uncaught(error),
-        TerraneCompletion::Break | TerraneCompletion::Continue => {
-            __terrane_generated_defect("loop control escaped a non-loop try")
-        }
-    }
-}
-// Source: tests/integration/native-try-copy-finally-control/case.trn
-// Namespace: native-try-copy-finally-control
-fn test_scenario_terrane_native_try_copy_finally_control() {
-    let h: Holder;
-    let k: Holder;
-    let mut v: terrane_query_witness::CopyView<'_>;
-    h = __terrane_raised(
-        terrane_static_trn_486f6c646572_new(),
-
-            370 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:4:9-4:21 */,
-    );
-    k = __terrane_raised(
-        terrane_static_trn_486f6c646572_new(),
-
-            371 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:5:9-5:21 */,
-    );
-    v = __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&h).copy_view()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::copy_view",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
-            }
-        }(),
-
-            372 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:6:9-6:21 */,
-    );
-    let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
-        let __terrane_try_0: TerraneCompletion<()> = (|| {
-            println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok(v.size()) })) { Ok(result) => result
-                ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-                "terrane-query-witness", "terrane_query_witness::CopyView::size")) };
-                Ok:: < _, crate ::TerraneForeignError >
-                (terrane_int_support::Int::from_u128(value as u128)) } } (),
-                373 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:8:17-8:24 */))
-            );
-            v = __terrane_raised_completion!(
-                | | -> Result < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&k).copy_view()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
-                ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-                ::TerraneForeignError > (value) } } (), 374 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:9:13-9:25 */
-            );
-            TerraneCompletion::Normal
-        })();
-        match __terrane_try_0 {
-            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
-            TerraneCompletion::Break => return TerraneCompletion::Break,
-            TerraneCompletion::Continue => return TerraneCompletion::Continue,
-            TerraneCompletion::Normal => {}
-            TerraneCompletion::Error(__terrane_error_0) => {
-                let mut __terrane_handled_0 = false;
-                if !__terrane_handled_0 {
-                    return TerraneCompletion::Error(__terrane_error_0);
-                }
-            }
-        }
-        TerraneCompletion::Normal
-    })();
-    let __terrane_finally_0: TerraneCompletion<()> = (|| {
-        println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |
-            -> Result < _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok(v.size()) })) { Ok(result) => result ?,
-            Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
-            _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 375 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:11:17-11:24 */))
-        );
-        TerraneCompletion::Normal
-    })();
-    match __terrane_finally_0 {
-        TerraneCompletion::Normal => {}
-        replacement => __terrane_completion_0 = replacement,
-    }
-    match __terrane_completion_0 {
-        TerraneCompletion::Normal => {}
-        TerraneCompletion::Return(value) => return value,
-        TerraneCompletion::Error(error) => __terrane_uncaught(error),
-        TerraneCompletion::Break | TerraneCompletion::Continue => {
-            __terrane_generated_defect("loop control escaped a non-loop try")
-        }
-    }
-    println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok(v.size()) })) { Ok(result) => result ?, Err(payload)
-        => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 376 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:12:13-12:20 */))
-    );
-}
-// Source: tests/integration/native-try-finally-dominating-rewrite/case.trn
-// Namespace: native-try-finally-dominating-rewrite
-fn test_scenario_terrane_native_try_finally_dominating_rewrite() {
-    let h: Holder;
     let mut v: Option<terrane_query_witness::View<'_>> = None;
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            377 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:4:9-4:21 */,
+            436 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:4:9-4:21 */,
     );
     let _ = v
         .insert(
@@ -7761,7 +8773,126 @@ fn test_scenario_terrane_native_try_finally_dominating_rewrite() {
                     }
                 }(),
 
-                    378 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:5:9-5:16 */,
+                    437 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:5:9-5:16 */,
+            ),
+        );
+    let __terrane_completion_0: TerraneCompletion<()> = (|| {
+        let __terrane_try_0: TerraneCompletion<()> = (|| {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
+                | -> Result < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok(v.take()
+                .expect("flow-proven availability").into_size()) })) { Ok(result) =>
+                result ?, Err(payload) => return Err(crate
+                ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
+                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+                u128)) } } (), 438 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:7:17-7:29 */))
+            );
+            let _ = v
+                .insert(
+                    __terrane_raised_completion!(
+                        | | -> Result < _, crate ::TerraneForeignError > { { let value =
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+                        -> Result < _, crate ::TerraneForeignError > { Ok((&h).view())
+                        })) { Ok(result) => result ?, Err(payload) => return Err(crate
+                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                        "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
+                        ::TerraneForeignError > (value) } } (), 439 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:8:13-8:20 */
+                    ),
+                );
+            let _ = &v;
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_0 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_0) => {
+                let mut __terrane_handled_0 = false;
+                if !__terrane_handled_0 {
+                    __terrane_handled_0 = true;
+                    let _ = v
+                        .insert(
+                            __terrane_raised_completion!(
+                                | | -> Result < _, crate ::TerraneForeignError > { { let
+                                value = match
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
+                                Result < _, crate ::TerraneForeignError > { Ok((&h).view())
+                                })) { Ok(result) => result ?, Err(payload) => return
+                                Err(crate ::__terrane_dependency_panic(payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
+                                ::TerraneForeignError > (value) } } (),
+                                440 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:10:13-10:20 */
+                            ),
+                        );
+                    println!(
+                        "{}", terrane_scalar_support::scalar_text(&{
+                        terrane_int_support::Int::from_u128(match &v.as_ref()
+                        .expect("flow-proven available binding") { __terrane_receiver =>
+                        __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                        __terrane_receiver.size())).map_err(| payload | crate
+                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                        "terrane_query_witness::View::size")), 441 /* terrane-site: tests/integration/native-try-catch-dominating-rewrite/case.trn:11:17-11:24 */)
+                        } as u128) })
+                    );
+                }
+                if !__terrane_handled_0 {
+                    return TerraneCompletion::Error(__terrane_error_0);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    match __terrane_completion_0 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return value,
+        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+}
+// Source: tests/integration/native-try-conditional-rewrite/case.trn
+// Namespace: native-try-conditional-rewrite
+fn exercise_terrane_native_try_conditional_rewrite(flag: bool) {
+    let h: Holder;
+    let mut v: Option<terrane_query_witness::View<'_>> = None;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            442 /* terrane-site: tests/integration/native-try-conditional-rewrite/case.trn:4:9-4:21 */,
+    );
+    let _ = v
+        .insert(
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > { Ok((&h).view()) }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::Holder::view",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<_, crate::TerraneForeignError>(value)
+                    }
+                }(),
+
+                    443 /* terrane-site: tests/integration/native-try-conditional-rewrite/case.trn:5:9-5:16 */,
             ),
         );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
@@ -7776,7 +8907,7 @@ fn test_scenario_terrane_native_try_finally_dominating_rewrite() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 379 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:7:17-7:29 */))
+                u128)) } } (), 444 /* terrane-site: tests/integration/native-try-conditional-rewrite/case.trn:7:17-7:29 */))
             );
             let _ = v
                 .insert(
@@ -7787,7 +8918,266 @@ fn test_scenario_terrane_native_try_finally_dominating_rewrite() {
                         })) { Ok(result) => result ?, Err(payload) => return Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                        ::TerraneForeignError > (value) } } (), 380 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:8:13-8:20 */
+                        ::TerraneForeignError > (value) } } (), 445 /* terrane-site: tests/integration/native-try-conditional-rewrite/case.trn:8:13-8:20 */
+                    ),
+                );
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_0 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_0) => {
+                let mut __terrane_handled_0 = false;
+                if !__terrane_handled_0 {
+                    return TerraneCompletion::Error(__terrane_error_0);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    let __terrane_finally_0: TerraneCompletion<()> = (|| {
+        println!("{}", terrane_scalar_support::scalar_text(&1));
+        TerraneCompletion::Normal
+    })();
+    match __terrane_finally_0 {
+        TerraneCompletion::Normal => {}
+        replacement => __terrane_completion_0 = replacement,
+    }
+    match __terrane_completion_0 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return value,
+        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    if flag {
+        let _ = v
+            .insert(
+                __terrane_raised(
+                    || -> Result<_, crate::TerraneForeignError> {
+                        {
+                            let value = match std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| -> Result<
+                                    _,
+                                    crate::TerraneForeignError,
+                                > { Ok((&h).view()) }),
+                            ) {
+                                Ok(result) => result?,
+                                Err(payload) => {
+                                    return Err(
+                                        crate::__terrane_dependency_panic(
+                                            payload,
+                                            "terrane-query-witness",
+                                            "terrane_query_witness::Holder::view",
+                                        ),
+                                    );
+                                }
+                            };
+                            Ok::<_, crate::TerraneForeignError>(value)
+                        }
+                    }(),
+
+                        446 /* terrane-site: tests/integration/native-try-conditional-rewrite/case.trn:12:13-12:20 */,
+                ),
+            );
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v.as_ref()
+        .expect("flow-proven available binding") { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 447 /* terrane-site: tests/integration/native-try-conditional-rewrite/case.trn:13:13-13:20 */) } as
+        u128) })
+    );
+}
+fn test_scenario_terrane_native_try_conditional_rewrite() {
+    exercise_terrane_native_try_conditional_rewrite(false);
+    exercise_terrane_native_try_conditional_rewrite(true);
+}
+// Source: tests/integration/native-try-copy-finally-control/case.trn
+// Namespace: native-try-copy-finally-control
+fn test_scenario_terrane_native_try_copy_finally_control() {
+    let h: Holder;
+    let k: Holder;
+    let mut v: terrane_query_witness::CopyView<'_>;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            448 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:4:9-4:21 */,
+    );
+    k = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            449 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:5:9-5:21 */,
+    );
+    v = __terrane_raised(
+        || -> Result<_, crate::TerraneForeignError> {
+            {
+                let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| -> Result<
+                        _,
+                        crate::TerraneForeignError,
+                    > { Ok((&h).copy_view()) }),
+                ) {
+                    Ok(result) => result?,
+                    Err(payload) => {
+                        return Err(
+                            crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-query-witness",
+                                "terrane_query_witness::Holder::copy_view",
+                            ),
+                        );
+                    }
+                };
+                Ok::<_, crate::TerraneForeignError>(value)
+            }
+        }(),
+
+            450 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:6:9-6:21 */,
+    );
+    let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
+        let __terrane_try_0: TerraneCompletion<()> = (|| {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
+                | -> Result < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok(v.size()) })) { Ok(result) => result
+                ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
+                "terrane-query-witness", "terrane_query_witness::CopyView::size")) };
+                Ok:: < _, crate ::TerraneForeignError >
+                (terrane_int_support::Int::from_u128(value as u128)) } } (),
+                451 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:8:17-8:24 */))
+            );
+            v = __terrane_raised_completion!(
+                | | -> Result < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok((&k).copy_view()) })) { Ok(result) =>
+                result ?, Err(payload) => return Err(crate
+                ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
+                ::TerraneForeignError > (value) } } (), 452 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:9:13-9:25 */
+            );
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_0 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_0) => {
+                let mut __terrane_handled_0 = false;
+                if !__terrane_handled_0 {
+                    return TerraneCompletion::Error(__terrane_error_0);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    let __terrane_finally_0: TerraneCompletion<()> = (|| {
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |
+            -> Result < _, crate ::TerraneForeignError > { { let value = match
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+            crate ::TerraneForeignError > { Ok(v.size()) })) { Ok(result) => result ?,
+            Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
+            "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
+            _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
+            as u128)) } } (), 453 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:11:17-11:24 */))
+        );
+        TerraneCompletion::Normal
+    })();
+    match __terrane_finally_0 {
+        TerraneCompletion::Normal => {}
+        replacement => __terrane_completion_0 = replacement,
+    }
+    match __terrane_completion_0 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return value,
+        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(v.size()) })) { Ok(result) => result ?, Err(payload)
+        => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
+        crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+        u128)) } } (), 454 /* terrane-site: tests/integration/native-try-copy-finally-control/case.trn:12:13-12:20 */))
+    );
+}
+// Source: tests/integration/native-try-finally-dominating-rewrite/case.trn
+// Namespace: native-try-finally-dominating-rewrite
+fn test_scenario_terrane_native_try_finally_dominating_rewrite() {
+    let h: Holder;
+    let mut v: Option<terrane_query_witness::View<'_>> = None;
+    h = __terrane_raised(
+        terrane_static_trn_486f6c646572_new(),
+
+            455 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:4:9-4:21 */,
+    );
+    let _ = v
+        .insert(
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let value = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > { Ok((&h).view()) }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::Holder::view",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<_, crate::TerraneForeignError>(value)
+                    }
+                }(),
+
+                    456 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:5:9-5:16 */,
+            ),
+        );
+    let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
+        let __terrane_try_0: TerraneCompletion<()> = (|| {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
+                | -> Result < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok(v.take()
+                .expect("flow-proven availability").into_size()) })) { Ok(result) =>
+                result ?, Err(payload) => return Err(crate
+                ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
+                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+                u128)) } } (), 457 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:7:17-7:29 */))
+            );
+            let _ = v
+                .insert(
+                    __terrane_raised_completion!(
+                        | | -> Result < _, crate ::TerraneForeignError > { { let value =
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+                        -> Result < _, crate ::TerraneForeignError > { Ok((&h).view())
+                        })) { Ok(result) => result ?, Err(payload) => return Err(crate
+                        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                        "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
+                        ::TerraneForeignError > (value) } } (), 458 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:8:13-8:20 */
                     ),
                 );
             let _ = &v;
@@ -7817,19 +9207,18 @@ fn test_scenario_terrane_native_try_finally_dominating_rewrite() {
                     Ok(result) => result ?, Err(payload) => return Err(crate
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                    ::TerraneForeignError > (value) } } (), 381 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:10:13-10:20 */
+                    ::TerraneForeignError > (value) } } (), 459 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:10:13-10:20 */
                 ),
             );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |
-            -> Result < _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v.as_ref()
-            .expect("flow-proven available binding")).size()) })) { Ok(result) => result
-            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 382 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:11:17-11:24 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v.as_ref()
+            .expect("flow-proven available binding") { __terrane_receiver =>
+            __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 460 /* terrane-site: tests/integration/native-try-finally-dominating-rewrite/case.trn:11:17-11:24 */)
+            } as u128) })
         );
         TerraneCompletion::Normal
     })();
@@ -7854,7 +9243,7 @@ fn test_scenario_terrane_native_try_finally_rewrite_control() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            383 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:4:9-4:21 */,
+            461 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:4:9-4:21 */,
     );
     let _ = v
         .insert(
@@ -7882,7 +9271,7 @@ fn test_scenario_terrane_native_try_finally_rewrite_control() {
                     }
                 }(),
 
-                    384 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:5:9-5:16 */,
+                    462 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:5:9-5:16 */,
             ),
         );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
@@ -7914,7 +9303,7 @@ fn test_scenario_terrane_native_try_finally_rewrite_control() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::View::into_size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 385 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:9:17-9:29 */))
+            as u128)) } } (), 463 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:9:17-9:29 */))
         );
         let _ = v
             .insert(
@@ -7925,19 +9314,18 @@ fn test_scenario_terrane_native_try_finally_rewrite_control() {
                     Ok(result) => result ?, Err(payload) => return Err(crate
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                    ::TerraneForeignError > (value) } } (), 386 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:10:13-10:20 */
+                    ::TerraneForeignError > (value) } } (), 464 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:10:13-10:20 */
                 ),
             );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |
-            -> Result < _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&v.as_ref()
-            .expect("flow-proven available binding")).size()) })) { Ok(result) => result
-            ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-            "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _,
-            crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-            u128)) } } (), 387 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:11:17-11:24 */))
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &v.as_ref()
+            .expect("flow-proven available binding") { __terrane_receiver =>
+            __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+            __terrane_receiver.size())).map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "terrane-query-witness",
+            "terrane_query_witness::View::size")), 465 /* terrane-site: tests/integration/native-try-finally-rewrite-control/case.trn:11:17-11:24 */)
+            } as u128) })
         );
         TerraneCompletion::Normal
     })();
@@ -7964,7 +9352,7 @@ fn test_scenario_terrane_native_try_local_consume() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            388 /* terrane-site: tests/integration/native-try-local-consume/case.trn:4:9-4:21 */,
+            466 /* terrane-site: tests/integration/native-try-local-consume/case.trn:4:9-4:21 */,
     );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -7977,7 +9365,7 @@ fn test_scenario_terrane_native_try_local_consume() {
                         })) { Ok(result) => result ?, Err(payload) => return Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                        ::TerraneForeignError > (value) } } (), 389 /* terrane-site: tests/integration/native-try-local-consume/case.trn:6:13-6:20 */
+                        ::TerraneForeignError > (value) } } (), 467 /* terrane-site: tests/integration/native-try-local-consume/case.trn:6:13-6:20 */
                     ),
                 );
             println!(
@@ -7990,7 +9378,7 @@ fn test_scenario_terrane_native_try_local_consume() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 390 /* terrane-site: tests/integration/native-try-local-consume/case.trn:7:17-7:29 */))
+                u128)) } } (), 468 /* terrane-site: tests/integration/native-try-local-consume/case.trn:7:17-7:29 */))
             );
             TerraneCompletion::Normal
         })();
@@ -8040,7 +9428,7 @@ fn test_scenario_terrane_native_try_local_consume() {
                             "terrane-query-witness",
                             "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
                             ::TerraneForeignError > (value) } } (),
-                            391 /* terrane-site: tests/integration/native-try-local-consume/case.trn:13:20-13:27 */
+                            469 /* terrane-site: tests/integration/native-try-local-consume/case.trn:13:20-13:27 */
                         ),
                     );
                 println!(
@@ -8054,7 +9442,7 @@ fn test_scenario_terrane_native_try_local_consume() {
                     ::__terrane_dependency_panic(payload, "terrane-query-witness",
                     "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
                     ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                    u128)) } } (), 392 /* terrane-site: tests/integration/native-try-local-consume/case.trn:14:21-14:36 */))
+                    u128)) } } (), 470 /* terrane-site: tests/integration/native-try-local-consume/case.trn:14:21-14:36 */))
                 );
                 TerraneCompletion::Normal
             })();
@@ -8094,6 +9482,243 @@ fn test_scenario_terrane_native_try_local_consume() {
         i = &i + &terrane_int_support::Int::from(1_i128);
     }
 }
+// Source: tests/integration/native-try-outer-holder-argument/case.trn
+// Namespace: native-try-outer-holder-argument
+fn consume(value: Holder) {
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
+        crate ::TerraneForeignError > { { let value = match
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
+        ::TerraneForeignError > { Ok(value.into_label_len()) })) { Ok(result) => result
+        ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
+        "terrane-query-witness", "terrane_query_witness::Holder::into_label_len")) };
+        Ok:: < _, crate ::TerraneForeignError >
+        (terrane_int_support::Int::from_u128(value as u128)) } } (),
+        471 /* terrane-site: tests/integration/native-try-outer-holder-argument/case.trn:4:13-4:34 */))
+    );
+}
+fn test_scenario_terrane_native_try_outer_holder_argument() {
+    let mut h: Option<Holder> = None;
+    let _ = h
+        .insert(
+            __terrane_raised(
+                terrane_static_trn_486f6c646572_new(),
+
+                    472 /* terrane-site: tests/integration/native-try-outer-holder-argument/case.trn:6:9-6:21 */,
+            ),
+        );
+    let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
+        let __terrane_try_0: TerraneCompletion<()> = (|| {
+            consume(h.take().expect("flow-proven availability"));
+            let _ = h
+                .insert(
+                    __terrane_raised_completion!(
+                        terrane_static_trn_486f6c646572_new(), 473 /* terrane-site: tests/integration/native-try-outer-holder-argument/case.trn:9:13-9:25 */
+                    ),
+                );
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_0 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_0) => {
+                let mut __terrane_handled_0 = false;
+                if !__terrane_handled_0 {
+                    return TerraneCompletion::Error(__terrane_error_0);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    let __terrane_finally_0: TerraneCompletion<()> = (|| {
+        println!("{}", terrane_scalar_support::scalar_text(&9));
+        TerraneCompletion::Normal
+    })();
+    match __terrane_finally_0 {
+        TerraneCompletion::Normal => {}
+        replacement => __terrane_completion_0 = replacement,
+    }
+    match __terrane_completion_0 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return value,
+        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h.as_ref()
+        .expect("flow-proven available binding") { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 474 /* terrane-site: tests/integration/native-try-outer-holder-argument/case.trn:12:13-12:25 */) } as
+        u128) })
+    );
+}
+// Source: tests/integration/native-try-outer-holder-loop/case.trn
+// Namespace: native-try-outer-holder-loop
+fn test_scenario_terrane_native_try_outer_holder_loop() {
+    let mut h: Option<Holder> = None;
+    let mut i: terrane_int_support::Int;
+    let _ = h
+        .insert(
+            __terrane_raised(
+                terrane_static_trn_486f6c646572_new(),
+
+                    475 /* terrane-site: tests/integration/native-try-outer-holder-loop/case.trn:4:9-4:21 */,
+            ),
+        );
+    i = terrane_int_support::Int::from(0_i128);
+    while i < terrane_int_support::Int::from(2_i128) {
+        let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
+            let __terrane_try_0: TerraneCompletion<()> = (|| {
+                println!(
+                    "{}",
+                    terrane_scalar_support::scalar_text(&__terrane_raised_completion!(| |
+                    -> Result < _, crate ::TerraneForeignError > { { let value = match
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
+                    _, crate ::TerraneForeignError > { Ok(h.take()
+                    .expect("flow-proven availability").into_label_len()) })) {
+                    Ok(result) => result ?, Err(payload) => return Err(crate
+                    ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                    "terrane_query_witness::Holder::into_label_len")) }; Ok:: < _, crate
+                    ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+                    u128)) } } (), 476 /* terrane-site: tests/integration/native-try-outer-holder-loop/case.trn:8:21-8:38 */))
+                );
+                let _ = h
+                    .insert(
+                        __terrane_raised_completion!(
+                            terrane_static_trn_486f6c646572_new(),
+                            477 /* terrane-site: tests/integration/native-try-outer-holder-loop/case.trn:9:17-9:29 */
+                        ),
+                    );
+                TerraneCompletion::Normal
+            })();
+            match __terrane_try_0 {
+                TerraneCompletion::Return(value) => {
+                    return TerraneCompletion::Return(value);
+                }
+                TerraneCompletion::Break => return TerraneCompletion::Break,
+                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Normal => {}
+                TerraneCompletion::Error(__terrane_error_0) => {
+                    let mut __terrane_handled_0 = false;
+                    if !__terrane_handled_0 {
+                        return TerraneCompletion::Error(__terrane_error_0);
+                    }
+                }
+            }
+            TerraneCompletion::Normal
+        })();
+        let __terrane_finally_0: TerraneCompletion<()> = (|| {
+            println!("{}", terrane_scalar_support::scalar_text(&9));
+            TerraneCompletion::Normal
+        })();
+        match __terrane_finally_0 {
+            TerraneCompletion::Normal => {}
+            replacement => __terrane_completion_0 = replacement,
+        }
+        match __terrane_completion_0 {
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Return(value) => return value,
+            TerraneCompletion::Error(error) => __terrane_uncaught(error),
+            TerraneCompletion::Break => break,
+            TerraneCompletion::Continue => {
+                __terrane_generated_defect("non-continuing try produced continue")
+            }
+        }
+        i = &i + &terrane_int_support::Int::from(1_i128);
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h.as_ref()
+        .expect("flow-proven available binding") { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 478 /* terrane-site: tests/integration/native-try-outer-holder-loop/case.trn:13:13-13:25 */) } as
+        u128) })
+    );
+}
+// Source: tests/integration/native-try-outer-holder-once/case.trn
+// Namespace: native-try-outer-holder-once
+fn test_scenario_terrane_native_try_outer_holder_once() {
+    let mut h: Option<Holder> = None;
+    let _ = h
+        .insert(
+            __terrane_raised(
+                terrane_static_trn_486f6c646572_new(),
+
+                    479 /* terrane-site: tests/integration/native-try-outer-holder-once/case.trn:4:9-4:21 */,
+            ),
+        );
+    let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
+        let __terrane_try_0: TerraneCompletion<()> = (|| {
+            println!(
+                "{}", terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
+                | -> Result < _, crate ::TerraneForeignError > { { let value = match
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
+                crate ::TerraneForeignError > { Ok(h.take()
+                .expect("flow-proven availability").into_label_len()) })) { Ok(result) =>
+                result ?, Err(payload) => return Err(crate
+                ::__terrane_dependency_panic(payload, "terrane-query-witness",
+                "terrane_query_witness::Holder::into_label_len")) }; Ok:: < _, crate
+                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
+                u128)) } } (), 480 /* terrane-site: tests/integration/native-try-outer-holder-once/case.trn:6:17-6:34 */))
+            );
+            let _ = h
+                .insert(
+                    __terrane_raised_completion!(
+                        terrane_static_trn_486f6c646572_new(), 481 /* terrane-site: tests/integration/native-try-outer-holder-once/case.trn:7:13-7:25 */
+                    ),
+                );
+            TerraneCompletion::Normal
+        })();
+        match __terrane_try_0 {
+            TerraneCompletion::Return(value) => return TerraneCompletion::Return(value),
+            TerraneCompletion::Break => return TerraneCompletion::Break,
+            TerraneCompletion::Continue => return TerraneCompletion::Continue,
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Error(__terrane_error_0) => {
+                let mut __terrane_handled_0 = false;
+                if !__terrane_handled_0 {
+                    return TerraneCompletion::Error(__terrane_error_0);
+                }
+            }
+        }
+        TerraneCompletion::Normal
+    })();
+    let __terrane_finally_0: TerraneCompletion<()> = (|| {
+        println!("{}", terrane_scalar_support::scalar_text(&9));
+        TerraneCompletion::Normal
+    })();
+    match __terrane_finally_0 {
+        TerraneCompletion::Normal => {}
+        replacement => __terrane_completion_0 = replacement,
+    }
+    match __terrane_completion_0 {
+        TerraneCompletion::Normal => {}
+        TerraneCompletion::Return(value) => return value,
+        TerraneCompletion::Error(error) => __terrane_uncaught(error),
+        TerraneCompletion::Break | TerraneCompletion::Continue => {
+            __terrane_generated_defect("loop control escaped a non-loop try")
+        }
+    }
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &h.as_ref()
+        .expect("flow-proven available binding") { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 482 /* terrane-site: tests/integration/native-try-outer-holder-once/case.trn:10:13-10:25 */) } as
+        u128) })
+    );
+}
 // Source: tests/integration/native-try-unconditional-rewrite-control/case.trn
 // Namespace: native-try-unconditional-rewrite-control
 fn test_scenario_terrane_native_try_unconditional_rewrite_control() {
@@ -8103,12 +9728,12 @@ fn test_scenario_terrane_native_try_unconditional_rewrite_control() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            393 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:4:9-4:21 */,
+            483 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:4:9-4:21 */,
     );
     k = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            394 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:5:9-5:21 */,
+            484 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:5:9-5:21 */,
     );
     let _ = v
         .insert(
@@ -8136,7 +9761,7 @@ fn test_scenario_terrane_native_try_unconditional_rewrite_control() {
                     }
                 }(),
 
-                    395 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:6:9-6:16 */,
+                    485 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:6:9-6:16 */,
             ),
         );
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
@@ -8151,7 +9776,7 @@ fn test_scenario_terrane_native_try_unconditional_rewrite_control() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::View::into_size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 396 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:8:17-8:29 */))
+                u128)) } } (), 486 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:8:17-8:29 */))
             );
             let _ = v
                 .insert(
@@ -8162,7 +9787,7 @@ fn test_scenario_terrane_native_try_unconditional_rewrite_control() {
                         })) { Ok(result) => result ?, Err(payload) => return Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-                        ::TerraneForeignError > (value) } } (), 397 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:9:13-9:20 */
+                        ::TerraneForeignError > (value) } } (), 487 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:9:13-9:20 */
                     ),
                 );
             let _ = &v;
@@ -8224,19 +9849,18 @@ fn test_scenario_terrane_native_try_unconditional_rewrite_control() {
                     }
                 }(),
 
-                    398 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:12:9-12:16 */,
+                    488 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:12:9-12:16 */,
             ),
         );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v.as_ref()
-        .expect("flow-proven available binding")).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 399 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:13:13-13:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v.as_ref()
+        .expect("flow-proven available binding") { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 489 /* terrane-site: tests/integration/native-try-unconditional-rewrite-control/case.trn:13:13-13:20 */)
+        } as u128) })
     );
 }
 // Source: tests/integration/native-typed-metadata/case.trn
@@ -8274,7 +9898,7 @@ fn own_label(record: &TypedRecord) -> MetadataText {
             }
         }(),
 
-            400 /* terrane-site: tests/integration/native-typed-metadata/case.trn:6:12-6:38 */,
+            490 /* terrane-site: tests/integration/native-typed-metadata/case.trn:6:12-6:38 */,
     );
 }
 fn type_name(record: &TypedRecord) -> String {
@@ -8308,7 +9932,7 @@ fn type_name(record: &TypedRecord) -> String {
             }
         }(),
 
-            401 /* terrane-site: tests/integration/native-typed-metadata/case.trn:9:12-9:29 */,
+            491 /* terrane-site: tests/integration/native-typed-metadata/case.trn:9:12-9:29 */,
     );
 }
 fn snapshot(
@@ -8347,7 +9971,7 @@ fn snapshot(
             }
         }(),
 
-            402 /* terrane-site: tests/integration/native-typed-metadata/case.trn:12:46-12:72 */,
+            492 /* terrane-site: tests/integration/native-typed-metadata/case.trn:12:46-12:72 */,
     );
     return captured;
 }
@@ -8378,7 +10002,7 @@ fn snapshot_text(
             }
         }(),
 
-            403 /* terrane-site: tests/integration/native-typed-metadata/case.trn:16:12-16:35 */,
+            493 /* terrane-site: tests/integration/native-typed-metadata/case.trn:16:12-16:35 */,
     );
 }
 fn own_found(value: &MetadataText) -> String {
@@ -8406,7 +10030,7 @@ fn own_found(value: &MetadataText) -> String {
             }
         }(),
 
-            404 /* terrane-site: tests/integration/native-typed-metadata/case.trn:19:12-19:27 */,
+            494 /* terrane-site: tests/integration/native-typed-metadata/case.trn:19:12-19:27 */,
     );
 }
 fn find_text(
@@ -8414,18 +10038,17 @@ fn find_text(
     key: &String,
 ) -> Option<String> {
     return {
-        let __terrane_owner_1 = &record;
-        let __terrane_native_guard_2 = __terrane_owner_1
+        let __terrane_owner_3 = &record;
+        let __terrane_native_guard_4 = __terrane_owner_3
             .lock()
             .expect("shared reference lock poisoned");
         let __terrane_shared_argument_0 = &*key;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_native_view_798 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
                         _,
                         crate::TerraneForeignError,
-                    > { Ok(__terrane_native_guard_2.find(__terrane_shared_argument_1)) }),
+                    > { Ok(__terrane_native_guard_4.find(__terrane_shared_argument_0)) }),
                 )
                 .unwrap_or_else(|payload| Err(
                     crate::__terrane_dependency_panic(
@@ -8435,7 +10058,7 @@ fn find_text(
                     ),
                 )),
 
-                405 /* terrane-site: tests/integration/native-typed-metadata/case.trn:22:13-22:29 */,
+                495 /* terrane-site: tests/integration/native-typed-metadata/case.trn:22:13-22:29 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -8449,13 +10072,7 @@ fn find_text(
                                 __terrane_native_view_798
                                     .map({
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = own_found(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
+                                            own_found(borrowed_argument_0)
                                         }
                                     }),
                             )
@@ -8476,7 +10093,7 @@ fn find_text(
                 }
             }(),
 
-                406 /* terrane-site: tests/integration/native-typed-metadata/case.trn:22:12-22:45 */,
+                496 /* terrane-site: tests/integration/native-typed-metadata/case.trn:22:12-22:45 */,
         )
     };
 }
@@ -8485,12 +10102,11 @@ fn find_text_aliased(
     key: &String,
 ) -> Option<String> {
     return {
-        let __terrane_owner_4 = &record;
-        let __terrane_native_guard_5 = __terrane_owner_4
+        let __terrane_owner_8 = &record;
+        let __terrane_native_guard_9 = __terrane_owner_8
             .lock()
             .expect("shared reference lock poisoned");
         let __terrane_shared_argument_0 = &*key;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_native_view_930 = __terrane_raised(
             std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(|| -> Result<
@@ -8498,8 +10114,8 @@ fn find_text_aliased(
                         crate::TerraneForeignError,
                     > {
                         Ok(
-                            __terrane_native_guard_5
-                                .find_aliased(__terrane_shared_argument_1),
+                            __terrane_native_guard_9
+                                .find_aliased(__terrane_shared_argument_0),
                         )
                     }),
                 )
@@ -8511,7 +10127,7 @@ fn find_text_aliased(
                     ),
                 )),
 
-                407 /* terrane-site: tests/integration/native-typed-metadata/case.trn:25:13-25:37 */,
+                497 /* terrane-site: tests/integration/native-typed-metadata/case.trn:25:13-25:37 */,
         );
         __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -8525,13 +10141,7 @@ fn find_text_aliased(
                                 __terrane_native_view_930
                                     .map({
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
-                                                let callback_value = own_found(borrowed_argument_0);
-                                                Ok(callback_value)
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
-                                            }
+                                            own_found(borrowed_argument_0)
                                         }
                                     }),
                             )
@@ -8552,7 +10162,7 @@ fn find_text_aliased(
                 }
             }(),
 
-                408 /* terrane-site: tests/integration/native-typed-metadata/case.trn:25:12-25:53 */,
+                498 /* terrane-site: tests/integration/native-typed-metadata/case.trn:25:12-25:53 */,
         )
     };
 }
@@ -8564,7 +10174,7 @@ fn byte_lengths(value: &MetadataText) {
         ::TerraneForeignError > { Ok((&* value).contents()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::contents")) };
-        Ok:: < _, crate ::TerraneForeignError > (value) } } (), 409 /* terrane-site: tests/integration/native-typed-metadata/case.trn:28:13-28:28 */).len() as i128))
+        Ok:: < _, crate ::TerraneForeignError > (value) } } (), 499 /* terrane-site: tests/integration/native-typed-metadata/case.trn:28:13-28:28 */).len() as i128))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&(__terrane_raised(| | -> Result < _,
@@ -8573,7 +10183,7 @@ fn byte_lengths(value: &MetadataText) {
         ::TerraneForeignError > { Ok((&* value).bytes()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::bytes")) }; Ok:: <
-        _, crate ::TerraneForeignError > (value) } } (), 410 /* terrane-site: tests/integration/native-typed-metadata/case.trn:29:13-29:25 */).len() as i128))
+        _, crate ::TerraneForeignError > (value) } } (), 500 /* terrane-site: tests/integration/native-typed-metadata/case.trn:29:13-29:25 */).len() as i128))
     );
 }
 fn test_scenario_terrane_native_typed_metadata() {
@@ -8597,13 +10207,13 @@ fn test_scenario_terrane_native_typed_metadata() {
     record = __terrane_raised(
         terrane_static_trn_54797065645265636f7264_new("record label"),
 
-            411 /* terrane-site: tests/integration/native-typed-metadata/case.trn:32:14-32:46 */,
+            501 /* terrane-site: tests/integration/native-typed-metadata/case.trn:32:14-32:46 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&type_name(&record)));
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        412 /* terrane-site: tests/integration/native-typed-metadata/case.trn:34:13-34:34 */))
+        502 /* terrane-site: tests/integration/native-typed-metadata/case.trn:34:13-34:34 */))
     );
     owned = own_label(&record);
     println!(
@@ -8614,24 +10224,24 @@ fn test_scenario_terrane_native_typed_metadata() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::contents")) };
         Ok:: < _, crate ::TerraneForeignError > (value.to_owned()) } } (),
-        413 /* terrane-site: tests/integration/native-typed-metadata/case.trn:36:13-36:28 */))
+        503 /* terrane-site: tests/integration/native-typed-metadata/case.trn:36:13-36:28 */))
     );
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        414 /* terrane-site: tests/integration/native-typed-metadata/case.trn:37:13-37:34 */))
+        504 /* terrane-site: tests/integration/native-typed-metadata/case.trn:37:13-37:34 */))
     );
     request = __terrane_raised(
         terrane_static_trn_4d6574616461746152657175657374_new("snapshot label"),
 
-            415 /* terrane-site: tests/integration/native-typed-metadata/case.trn:38:15-38:53 */,
+            505 /* terrane-site: tests/integration/native-typed-metadata/case.trn:38:15-38:53 */,
     );
     captured = snapshot(&request);
     println!("{}", terrane_scalar_support::scalar_text(&snapshot_text(&captured)));
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        416 /* terrane-site: tests/integration/native-typed-metadata/case.trn:41:13-41:34 */))
+        506 /* terrane-site: tests/integration/native-typed-metadata/case.trn:41:13-41:34 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
@@ -8640,16 +10250,16 @@ fn test_scenario_terrane_native_typed_metadata() {
         Result < _, crate ::TerraneForeignError > { Ok((&record)
         .metadata(__terrane_conversion_input_0)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
-        "terrane_query_witness::TypedRecord::metadata"))), 417 /* terrane-site: tests/integration/native-typed-metadata/case.trn:42:14-42:36 */); { let
-        __terrane_native_input_0 = &__terrane_native_view_1495; __terrane_raised(| | ->
+        "terrane_query_witness::TypedRecord::metadata"))), 507 /* terrane-site: tests/integration/native-typed-metadata/case.trn:42:14-42:36 */); { let
+        __terrane_receiver_owner_10 = __terrane_native_view_1495; __terrane_raised(| | ->
         Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(< terrane_query_witness::MetadataText >
-        ::contents(__terrane_native_input_0)) })) { Ok(result) => result ?, Err(payload)
-        => return Err(crate ::__terrane_dependency_panic(payload,
+        ::contents(&__terrane_receiver_owner_10)) })) { Ok(result) => result ?,
+        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::contents")) };
         Ok:: < _, crate ::TerraneForeignError > (value.to_owned()) } } (),
-        418 /* terrane-site: tests/integration/native-typed-metadata/case.trn:42:13-42:47 */) } })
+        508 /* terrane-site: tests/integration/native-typed-metadata/case.trn:42:13-42:47 */) } })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
@@ -8658,28 +10268,28 @@ fn test_scenario_terrane_native_typed_metadata() {
         Result < _, crate ::TerraneForeignError > { Ok((&record)
         .metadata(__terrane_conversion_input_0)) })).unwrap_or_else(| payload | Err(crate
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
-        "terrane_query_witness::TypedRecord::metadata"))), 419 /* terrane-site: tests/integration/native-typed-metadata/case.trn:43:14-43:35 */); { let
-        __terrane_native_input_0 = &__terrane_native_view_1543; __terrane_raised(| | ->
+        "terrane_query_witness::TypedRecord::metadata"))), 509 /* terrane-site: tests/integration/native-typed-metadata/case.trn:43:14-43:35 */); { let
+        __terrane_receiver_owner_11 = __terrane_native_view_1543; __terrane_raised(| | ->
         Result < _, crate ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok(< terrane_query_witness::MetadataText >
-        ::contents(__terrane_native_input_0)) })) { Ok(result) => result ?, Err(payload)
-        => return Err(crate ::__terrane_dependency_panic(payload,
+        ::contents(&__terrane_receiver_owner_11)) })) { Ok(result) => result ?,
+        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::MetadataText::contents")) };
         Ok:: < _, crate ::TerraneForeignError > (value.to_owned()) } } (),
-        420 /* terrane-site: tests/integration/native-typed-metadata/case.trn:43:13-43:46 */) } })
+        510 /* terrane-site: tests/integration/native-typed-metadata/case.trn:43:13-43:46 */) } })
     );
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        421 /* terrane-site: tests/integration/native-typed-metadata/case.trn:44:13-44:34 */))
+        511 /* terrane-site: tests/integration/native-typed-metadata/case.trn:44:13-44:34 */))
     );
     shared_record = std::sync::Arc::new(
         TerraneSharedCell::new(
             __terrane_raised(
                 terrane_static_trn_54797065645265636f7264_new("record label"),
 
-                    422 /* terrane-site: tests/integration/native-typed-metadata/case.trn:45:33-45:65 */,
+                    512 /* terrane-site: tests/integration/native-typed-metadata/case.trn:45:33-45:65 */,
             ),
         ),
     );
@@ -8710,41 +10320,37 @@ fn test_scenario_terrane_native_typed_metadata() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_4d6574616461746154657874_copies(),
-        423 /* terrane-site: tests/integration/native-typed-metadata/case.trn:56:13-56:34 */))
+        513 /* terrane-site: tests/integration/native-typed-metadata/case.trn:56:13-56:34 */))
     );
     panicking = String::from("panic");
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             let _ = unexpected
                 .insert({
-                    let __terrane_owner_7 = &shared_record;
-                    let __terrane_native_guard_8 = __terrane_owner_7
+                    let __terrane_owner_15 = &shared_record;
+                    let __terrane_native_guard_16 = __terrane_owner_15
                         .lock()
                         .expect("shared reference lock poisoned");
                     let __terrane_shared_argument_0 = &panicking;
-                    let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                     let __terrane_native_view_2126 = __terrane_raised_completion!(
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
                         Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_native_guard_8.find(__terrane_shared_argument_1))
+                        Ok(__terrane_native_guard_16.find(__terrane_shared_argument_0))
                         })).unwrap_or_else(| payload | Err(crate
                         ::__terrane_dependency_panic(payload, "terrane-query-witness",
                         "terrane_query_witness::TypedRecord::find"))),
-                        424 /* terrane-site: tests/integration/native-typed-metadata/case.trn:59:35-59:64 */
+                        514 /* terrane-site: tests/integration/native-typed-metadata/case.trn:59:35-59:64 */
                     );
                     __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > { { let value =
                         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
                         -> Result < _, crate ::TerraneForeignError > {
                         Ok(__terrane_native_view_2126.map({ move | borrowed_argument_0 |
-                        { match | | -> Result < _, crate ::TerraneForeignError > { let
-                        callback_value = own_found(borrowed_argument_0);
-                        Ok(callback_value) } () { Ok(value) => value, Err(error) =>
-                        std::panic::panic_any(error.0) } } })) })) { Ok(result) => result
+                        { own_found(borrowed_argument_0) } })) })) { Ok(result) => result
                         ?, Err(payload) => return Err(crate
                         ::__terrane_dependency_panic(payload, "std",
                         "std::option::Option::map")) }; Ok:: < _, crate
-                        ::TerraneForeignError > (value) } } (), 425 /* terrane-site: tests/integration/native-typed-metadata/case.trn:59:34-59:80 */
+                        ::TerraneForeignError > (value) } } (), 515 /* terrane-site: tests/integration/native-typed-metadata/case.trn:59:34-59:80 */
                     )
                 });
             println!(
@@ -8768,10 +10374,10 @@ fn test_scenario_terrane_native_typed_metadata() {
                     let _ = failure.insert(__terrane_error_0.clone());
                     println!(
                         "{}", terrane_scalar_support::scalar_text(&{ let
-                        __terrane_error_text_9 = failure.as_ref()
+                        __terrane_error_text_17 = failure.as_ref()
                         .expect("flow-proven available binding").message(); let
                         __terrane_string_argument_0 = "TypedRecord::find";
-                        __terrane_error_text_9.contains(std::convert::AsRef:: < str >
+                        __terrane_error_text_17.contains(std::convert::AsRef:: < str >
                         ::as_ref(&__terrane_string_argument_0)) })
                     );
                 }
@@ -8800,7 +10406,7 @@ fn test_scenario_terrane_native_typed_metadata() {
     multibyte_record = __terrane_raised(
         terrane_static_trn_54797065645265636f7264_new("café"),
 
-            426 /* terrane-site: tests/integration/native-typed-metadata/case.trn:66:24-66:48 */,
+            516 /* terrane-site: tests/integration/native-typed-metadata/case.trn:66:24-66:48 */,
     );
     multibyte = own_label(&multibyte_record);
     byte_lengths(&multibyte);
@@ -8816,12 +10422,12 @@ fn test_scenario_terrane_native_unordered_map_dead_lender_control() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            427 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:6:14-6:26 */,
+            517 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:6:14-6:26 */,
     );
     unrelated = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            428 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:7:17-7:29 */,
+            518 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:7:17-7:29 */,
     );
     values = terrane_collection_support::UnorderedMap::<String, CopyView>::new(vec![]);
     {
@@ -8850,7 +10456,7 @@ fn test_scenario_terrane_native_unordered_map_dead_lender_control() {
                 }
             }(),
 
-                429 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:9:26-9:43 */,
+                519 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:9:26-9:43 */,
         );
         values.set(__terrane_collection_argument_0, __terrane_collection_argument_1);
     };
@@ -8874,69 +10480,45 @@ fn test_scenario_terrane_native_unordered_map_dead_lender_control() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 430 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:11:17-11:28 */))
+            as u128)) } } (), 520 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:11:17-11:28 */))
         );
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = unrelated.bump();
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-query-witness",
-                                    "terrane_query_witness::Holder::bump",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-
-                431 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:12:9-12:24 */,
-        );
-    }
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = holder.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+        {
+            match &mut unrelated {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-query-witness",
                                 "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+                            )),
 
-            432 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:13:5-13:17 */,
-    );
+                            521 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:12:9-12:24 */,
+                    )
+                }
+            }
+        };
+    }
+    {
+        match &mut holder {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+
+                        522 /* terrane-site: tests/integration/native-unordered-map-dead-lender-control/case.trn:13:5-13:17 */,
+                )
+            }
+        }
+    };
 }
 // Source: tests/integration/native-view-list-rebind/case.trn
 // Namespace: native-view-list-rebind
@@ -8986,7 +10568,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
     h = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            433 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:12:9-12:21 */,
+            523 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:12:9-12:21 */,
     );
     v = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9012,7 +10594,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            434 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:13:9-13:16 */,
+            524 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:13:9-13:16 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -9024,7 +10606,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             crate ::TerraneForeignError > { Ok((&h).view()) })) { Ok(result) => result ?,
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::Holder::view")) }; Ok:: < _,
-            crate ::TerraneForeignError > (value) } } (), 435 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:14:21-14:28 */); value }
+            crate ::TerraneForeignError > (value) } } (), 525 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:14:21-14:28 */); value }
         ],
     );
     {
@@ -9055,17 +10637,15 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            436 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:16:9-16:16 */,
+            526 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:16:9-16:16 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&v).size()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::View::size")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 437 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:17:13-17:20 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &v { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.size())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::View::size")), 527 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:17:13-17:20 */) } as u128) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(values
@@ -9074,7 +10654,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
     no_read_holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            438 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:19:22-19:34 */,
+            528 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:19:22-19:34 */,
     );
     no_read = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9100,7 +10680,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            439 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:20:15-20:35 */,
+            529 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:20:15-20:35 */,
     );
     no_read_list = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -9113,7 +10693,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 440 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:21:27-21:47 */); value }
+            ::TerraneForeignError > (value) } } (), 530 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:21:27-21:47 */); value }
         ],
     );
     {
@@ -9144,13 +10724,13 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            441 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:23:15-23:35 */,
+            531 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:23:15-23:35 */,
     );
     let _ = &no_read;
     a = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            442 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:24:9-24:21 */,
+            532 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:24:9-24:21 */,
     );
     old = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9176,7 +10756,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            443 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:25:11-25:18 */,
+            533 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:25:11-25:18 */,
     );
     other_values = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -9188,7 +10768,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             crate ::TerraneForeignError > { Ok((&a).view()) })) { Ok(result) => result ?,
             Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::Holder::view")) }; Ok:: < _,
-            crate ::TerraneForeignError > (value) } } (), 444 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:26:27-26:34 */); value }
+            crate ::TerraneForeignError > (value) } } (), 534 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:26:27-26:34 */); value }
         ],
     );
     {
@@ -9198,7 +10778,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
     other = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            445 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:28:13-28:25 */,
+            535 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:28:13-28:25 */,
     );
     old = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9224,7 +10804,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            446 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:29:11-29:22 */,
+            536 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:29:11-29:22 */,
     );
     let _ = &old;
     println!(
@@ -9256,7 +10836,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            447 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:31:13-31:20 */,
+            537 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:31:13-31:20 */,
     );
     literal = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -9285,7 +10865,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            448 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:33:13-33:20 */,
+            538 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:33:13-33:20 */,
     );
     let _ = &fresh;
     println!(
@@ -9316,7 +10896,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            449 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:35:19-35:26 */,
+            539 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:35:19-35:26 */,
     );
     alias_values = terrane_collection_support::List::<
         terrane_query_witness::View<'_>,
@@ -9345,7 +10925,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            450 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:37:19-37:30 */,
+            540 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:37:19-37:30 */,
     );
     let _ = &alias_value;
     println!(
@@ -9356,17 +10936,17 @@ fn test_scenario_terrane_native_view_list_rebind() {
     catch_holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            451 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:39:20-39:32 */,
+            541 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:39:20-39:32 */,
     );
     other_lender = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            452 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:40:20-40:32 */,
+            542 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:40:20-40:32 */,
     );
     unrelated = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            453 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:41:17-41:29 */,
+            543 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:41:17-41:29 */,
     );
     catch_view = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9392,7 +10972,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            454 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:42:18-42:41 */,
+            544 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:42:18-42:41 */,
     );
     catch_alias = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9418,7 +10998,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            455 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:43:19-43:42 */,
+            545 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:43:19-43:42 */,
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -9429,7 +11009,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
                 Ok(result) => result ?, Err(payload) => return Err(crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-                ::TerraneForeignError > (value) } } (), 456 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:45:22-45:45 */
+                ::TerraneForeignError > (value) } } (), 546 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:45:22-45:45 */
             );
             return TerraneCompletion::Error({
                 let value = Err::terrane_construct();
@@ -9445,7 +11025,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
                     message,
                     rendered,
 
-                        457 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:46:9-46:28 */,
+                        547 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:46:9-46:28 */,
                 )
             });
         })();
@@ -9478,36 +11058,24 @@ fn test_scenario_terrane_native_view_list_rebind() {
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = unrelated.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut unrelated {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            458 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:49:5-49:20 */,
-    );
+                        548 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:49:5-49:20 */,
+                )
+            }
+        }
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match
@@ -9516,22 +11084,22 @@ fn test_scenario_terrane_native_view_list_rebind() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 459 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:50:13-50:30 */))
+        u128)) } } (), 549 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:50:13-50:30 */))
     );
     safe_holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            460 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:51:19-51:31 */,
+            550 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:51:19-51:31 */,
     );
     safe_k = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            461 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:52:14-52:26 */,
+            551 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:52:14-52:26 */,
     );
     safe_other = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            462 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:53:18-53:30 */,
+            552 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:53:18-53:30 */,
     );
     safe_view = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9557,7 +11125,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            463 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:54:17-54:39 */,
+            553 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:54:17-54:39 */,
     );
     safe_alias = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -9583,7 +11151,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
             }
         }(),
 
-            464 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:55:18-55:40 */,
+            554 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:55:18-55:40 */,
     );
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
@@ -9594,7 +11162,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
                 Ok(result) => result ?, Err(payload) => return Err(crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-                ::TerraneForeignError > (value) } } (), 465 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:57:21-57:38 */
+                ::TerraneForeignError > (value) } } (), 555 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:57:21-57:38 */
             );
             let _ = &safe_view;
             TerraneCompletion::Normal
@@ -9625,36 +11193,24 @@ fn test_scenario_terrane_native_view_list_rebind() {
             __terrane_generated_defect("loop control escaped a non-loop try")
         }
     }
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = safe_other.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut safe_other {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            466 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:60:5-60:21 */,
-    );
+                        556 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:60:5-60:21 */,
+                )
+            }
+        }
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match
@@ -9663,7 +11219,7 @@ fn test_scenario_terrane_native_view_list_rebind() {
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: < _,
         crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 467 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:61:13-61:29 */))
+        u128)) } } (), 557 /* terrane-site: tests/integration/native-view-list-rebind/case.trn:61:13-61:29 */))
     );
 }
 // Source: tests/integration/native-view-local-map-storage/case.trn
@@ -9709,7 +11265,7 @@ fn store(mut holder: Holder) {
             }
         }(),
 
-            468 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:6:12-6:29 */,
+            558 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:6:12-6:29 */,
     );
     values = terrane_collection_support::Map::<
         String,
@@ -9729,7 +11285,7 @@ fn store(mut holder: Holder) {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = { let
         __terrane_key = &String::from("alias"); __terrane_raised(values
-        .get_or_error(__terrane_key), 469 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:11:13-11:28 */) };
+        .get_or_error(__terrane_key), 559 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:11:13-11:28 */) };
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -9737,12 +11293,12 @@ fn store(mut holder: Holder) {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 470 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:11:13-11:34 */) })
+        (), 560 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:11:13-11:34 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = { let
         __terrane_key = &String::from("view"); __terrane_raised(values
-        .get_or_error(__terrane_key), 471 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:12:13-12:27 */) };
+        .get_or_error(__terrane_key), 561 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:12:13-12:27 */) };
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -9750,7 +11306,7 @@ fn store(mut holder: Holder) {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 472 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:12:13-12:33 */) })
+        (), 562 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:12:13-12:33 */) })
     );
     unordered = terrane_collection_support::UnorderedMap::<
         String,
@@ -9771,7 +11327,7 @@ fn store(mut holder: Holder) {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = { let
         __terrane_key = &String::from("alias"); __terrane_raised(unordered
-        .get_or_error(__terrane_key), 473 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:17:13-17:31 */) };
+        .get_or_error(__terrane_key), 563 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:17:13-17:31 */) };
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -9779,12 +11335,12 @@ fn store(mut holder: Holder) {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 474 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:17:13-17:37 */) })
+        (), 564 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:17:13-17:37 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 = { let
         __terrane_key = &String::from("view"); __terrane_raised(unordered
-        .get_or_error(__terrane_key), 475 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:18:13-18:30 */) };
+        .get_or_error(__terrane_key), 565 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:18:13-18:30 */) };
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -9792,7 +11348,7 @@ fn store(mut holder: Holder) {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 476 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:18:13-18:36 */) })
+        (), 566 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:18:13-18:36 */) })
     );
     nested = terrane_collection_support::Map::<
         String,
@@ -9810,10 +11366,10 @@ fn store(mut holder: Holder) {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised({ let __terrane_key = &String::from("view");
-        __terrane_raised(nested.get_or_error(__terrane_key), 477 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:13-21:27 */) }
+        __terrane_raised(nested.get_or_error(__terrane_key), 567 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:13-21:27 */) }
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        478 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:28-21:29 */)),
-        479 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:13-21:30 */);
+        568 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:28-21:29 */)),
+        569 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:13-21:30 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -9821,7 +11377,7 @@ fn store(mut holder: Holder) {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 480 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:13-21:36 */) })
+        (), 570 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:21:13-21:36 */) })
     );
     items = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -9834,8 +11390,8 @@ fn store(mut holder: Holder) {
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_input_0 =
         __terrane_raised(items
         .get_or_error(__terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-        481 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:24:19-24:20 */)),
-        482 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:24:13-24:21 */);
+        571 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:24:19-24:20 */)),
+        572 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:24:13-24:21 */);
         __terrane_raised(| | -> Result < _, crate ::TerraneForeignError > { { let value =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
         crate ::TerraneForeignError > { Ok(__terrane_native_input_0.size()) })) {
@@ -9843,45 +11399,33 @@ fn store(mut holder: Holder) {
         ::__terrane_dependency_panic(payload, "terrane-query-witness",
         "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
         ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 483 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:24:13-24:27 */) })
+        (), 573 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:24:13-24:27 */) })
     );
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = holder.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
-            }
-        }(),
+    {
+        match &mut holder {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
 
-            484 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:25:5-25:17 */,
-    );
+                        574 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:25:5-25:17 */,
+                )
+            }
+        }
+    };
 }
 fn test_scenario_terrane_native_view_local_map_storage() {
     store(
         __terrane_raised(
             terrane_static_trn_486f6c646572_new(),
 
-                485 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:28:13-28:25 */,
+                575 /* terrane-site: tests/integration/native-view-local-map-storage/case.trn:28:13-28:25 */,
         ),
     );
 }
@@ -9902,7 +11446,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            486 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:6:14-6:26 */,
+            576 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:6:14-6:26 */,
     );
     values = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -9915,7 +11459,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 487 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:7:21-7:38 */); value }
+            ::TerraneForeignError > (value) } } (), 577 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:7:21-7:38 */); value }
         ],
     );
     let __terrane_iterable_0 = &values;
@@ -9934,7 +11478,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 488 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:9:17-9:28 */))
+            } } (), 578 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:9:17-9:28 */))
         );
     }
     let __terrane_iterable_1 = &values;
@@ -9954,7 +11498,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 489 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:11:17-11:28 */))
+            as u128)) } } (), 579 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:11:17-11:28 */))
         );
     }
     let __terrane_iterable_2 = &values;
@@ -9973,7 +11517,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 490 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:13:17-13:28 */))
+            } } (), 580 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:13:17-13:28 */))
         );
     }
     let __terrane_iterable_3 = &values;
@@ -9992,7 +11536,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 491 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:15:17-15:28 */))
+            } } (), 581 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:15:17-15:28 */))
         );
     }
     let __terrane_iterable_4 = &values;
@@ -10020,7 +11564,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 492 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:18:21-18:32 */))
+                u128)) } } (), 582 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:18:21-18:32 */))
             );
         }
         println!(
@@ -10031,7 +11575,7 @@ fn test_scenario_terrane_native_view_loop_binders() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 493 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:19:17-19:28 */))
+            as u128)) } } (), 583 /* terrane-site: tests/integration/native-view-loop-binders/case.trn:19:17-19:28 */))
         );
     }
     numbers = terrane_collection_support::List::<
@@ -10096,7 +11640,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            494 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:6:14-6:26 */,
+            584 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:6:14-6:26 */,
     );
     ordered = terrane_collection_support::Map::<
         String,
@@ -10128,7 +11672,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                 }
             }(),
 
-                495 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:8:30-8:47 */,
+                585 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:8:30-8:47 */,
         );
         ordered.set(__terrane_collection_argument_0, __terrane_collection_argument_1);
     };
@@ -10152,7 +11696,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 496 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:10:17-10:28 */))
+            as u128)) } } (), 586 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:10:17-10:28 */))
         );
     }
     unordered = terrane_collection_support::UnorderedMap::<
@@ -10185,7 +11729,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                 }
             }(),
 
-                497 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:13:34-13:51 */,
+                587 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:13:34-13:51 */,
         );
         unordered.set(__terrane_collection_argument_0, __terrane_collection_argument_1);
     };
@@ -10209,7 +11753,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 498 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:15:17-15:28 */))
+            as u128)) } } (), 588 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:15:17-15:28 */))
         );
     }
     ordered_inner = terrane_collection_support::Map::<
@@ -10242,7 +11786,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                 }
             }(),
 
-                499 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:18:35-18:52 */,
+                589 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:18:35-18:52 */,
         );
         ordered_inner
             .set(__terrane_collection_argument_0, __terrane_collection_argument_1);
@@ -10290,7 +11834,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 500 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:23:21-23:32 */))
+                u128)) } } (), 590 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:23:21-23:32 */))
             );
         }
     }
@@ -10324,7 +11868,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                 }
             }(),
 
-                501 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:26:37-26:54 */,
+                591 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:26:37-26:54 */,
         );
         unordered_inner
             .set(__terrane_collection_argument_0, __terrane_collection_argument_1);
@@ -10372,7 +11916,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 502 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:31:21-31:32 */))
+                u128)) } } (), 592 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:31:21-31:32 */))
             );
         }
     }
@@ -10396,7 +11940,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 503 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:34:17-34:28 */))
+            as u128)) } } (), 593 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:34:17-34:28 */))
         );
         {
             let __terrane_collection_argument_0 = String::from("later");
@@ -10424,7 +11968,7 @@ fn test_scenario_terrane_native_view_map_entry_iteration() {
                     }
                 }(),
 
-                    504 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:35:32-35:49 */,
+                    594 /* terrane-site: tests/integration/native-view-map-entry-iteration/case.trn:35:32-35:49 */,
             );
             ordered
                 .set(__terrane_collection_argument_0, __terrane_collection_argument_1);
@@ -10451,7 +11995,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            505 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:6:14-6:26 */,
+            595 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:6:14-6:26 */,
     );
     values = terrane_collection_support::Tuple::<
         terrane_query_witness::CopyView<'_>,
@@ -10464,7 +12008,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 506 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:7:40-7:57 */); value }
+            ::TerraneForeignError > (value) } } (), 596 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:7:40-7:57 */); value }
         ],
     );
     let __terrane_iterable_0 = &values;
@@ -10484,7 +12028,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 507 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:9:17-9:28 */))
+            as u128)) } } (), 597 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:9:17-9:28 */))
         );
     }
     println!(
@@ -10508,7 +12052,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 508 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:12:17-12:28 */))
+            as u128)) } } (), 598 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:12:17-12:28 */))
         );
     }
     inferred = terrane_collection_support::Tuple::<
@@ -10522,7 +12066,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 509 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:13:24-13:41 */); value
+            ::TerraneForeignError > (value) } } (), 599 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:13:24-13:41 */); value
             }
         ],
     );
@@ -10543,7 +12087,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 510 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:15:17-15:28 */))
+            as u128)) } } (), 600 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:15:17-15:28 */))
         );
     }
     let __terrane_iterable_3 = &inferred;
@@ -10562,7 +12106,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 511 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:17:17-17:28 */))
+            } } (), 601 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:17:17-17:28 */))
         );
     }
     let __terrane_iterable_4 = &terrane_collection_support::Tuple::<
@@ -10575,7 +12119,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 512 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:18:27-18:44 */)
+            ::TerraneForeignError > (value) } } (), 602 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:18:27-18:44 */)
         ],
     );
     let mut __terrane_iterator_4 = terrane_collection_support::slice_iterator(
@@ -10594,7 +12138,7 @@ fn test_scenario_terrane_native_view_tuple_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 513 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:19:17-19:28 */))
+            as u128)) } } (), 603 /* terrane-site: tests/integration/native-view-tuple-iteration/case.trn:19:17-19:28 */))
         );
     }
     numbers = terrane_collection_support::Tuple::<
@@ -10644,7 +12188,7 @@ fn observe_terrane_native_view_value_iteration(
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 514 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:7:17-7:28 */))
+            as u128)) } } (), 604 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:7:17-7:28 */))
         );
     }
     println!(
@@ -10670,7 +12214,7 @@ fn observe_ref(values: &terrane_collection_support::List<CopyView>) {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 515 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:12:17-12:28 */))
+            } } (), 605 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:12:17-12:28 */))
         );
     }
     println!(
@@ -10692,7 +12236,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            516 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:16:14-16:26 */,
+            606 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:16:14-16:26 */,
     );
     typed = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -10705,7 +12249,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 517 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:17:37-17:54 */); value
+            ::TerraneForeignError > (value) } } (), 607 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:17:37-17:54 */); value
             }
         ],
     );
@@ -10726,7 +12270,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 518 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:19:17-19:28 */))
+            as u128)) } } (), 608 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:19:17-19:28 */))
         );
         println!(
             "{}",
@@ -10755,7 +12299,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 519 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:23:17-23:28 */))
+            as u128)) } } (), 609 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:23:17-23:28 */))
         );
     }
     inferred = terrane_collection_support::List::<
@@ -10769,7 +12313,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 520 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:24:23-24:40 */); value
+            ::TerraneForeignError > (value) } } (), 610 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:24:23-24:40 */); value
             }
         ],
     );
@@ -10790,7 +12334,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 521 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:26:17-26:28 */))
+            as u128)) } } (), 611 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:26:17-26:28 */))
         );
         println!(
             "{}",
@@ -10839,7 +12383,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
                     }
                 }(),
 
-                    522 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:30:27-30:44 */,
+                    612 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:30:27-30:44 */,
             );
             inferred.push_unique(__terrane_collection_argument_0);
         };
@@ -10851,7 +12395,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 523 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:31:17-31:28 */))
+            as u128)) } } (), 613 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:31:17-31:28 */))
         );
     }
     println!(
@@ -10897,7 +12441,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
                     }
                 }(),
 
-                    524 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:36:24-36:41 */,
+                    614 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:36:24-36:41 */,
             );
             typed.push_unique(__terrane_collection_argument_0);
         };
@@ -10909,7 +12453,7 @@ fn test_scenario_terrane_native_view_value_iteration() {
             ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
             "terrane-query-witness", "terrane_query_witness::CopyView::size")) }; Ok:: <
             _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value
-            as u128)) } } (), 525 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:37:17-37:28 */))
+            as u128)) } } (), 615 /* terrane-site: tests/integration/native-view-value-iteration/case.trn:37:17-37:28 */))
         );
     }
     println!(
@@ -10967,7 +12511,7 @@ fn test_scenario_terrane_nested_noncopy_view_loops() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            526 /* terrane-site: tests/integration/nested-noncopy-view-loops/case.trn:6:14-6:26 */,
+            616 /* terrane-site: tests/integration/nested-noncopy-view-loops/case.trn:6:14-6:26 */,
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::View<'_>>,
@@ -10981,7 +12525,7 @@ fn test_scenario_terrane_nested_noncopy_view_loops() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 527 /* terrane-site: tests/integration/nested-noncopy-view-loops/case.trn:7:28-7:40 */); value }])
+            ::TerraneForeignError > (value) } } (), 617 /* terrane-site: tests/integration/nested-noncopy-view-loops/case.trn:7:28-7:40 */); value }])
         ],
     );
     let __terrane_iterable_0 = &nested;
@@ -10999,15 +12543,14 @@ fn test_scenario_terrane_nested_noncopy_view_loops() {
                 terrane_collection_support::IterationStep::End => break,
             };
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
-                < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&* inner).size()) })) { Ok(result) =>
-                result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &* inner { __terrane_receiver
+                =>
+                __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+                | __terrane_receiver.size())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
-                "terrane_query_witness::View::size")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 528 /* terrane-site: tests/integration/nested-noncopy-view-loops/case.trn:10:21-10:32 */))
+                "terrane_query_witness::View::size")), 618 /* terrane-site: tests/integration/nested-noncopy-view-loops/case.trn:10:21-10:32 */) } as
+                u128) })
             );
         }
     }
@@ -11025,7 +12568,7 @@ fn test_scenario_terrane_nested_view_loops() {
     let mut inner: &terrane_query_witness::CopyView<'_>;
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
-        529 /* terrane-site: tests/integration/nested-view-loops/case.trn:6:14-6:26 */,
+        619 /* terrane-site: tests/integration/nested-view-loops/case.trn:6:14-6:26 */,
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::CopyView<'_>>,
@@ -11039,7 +12582,7 @@ fn test_scenario_terrane_nested_view_loops() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 530 /* terrane-site: tests/integration/nested-view-loops/case.trn:7:28-7:45 */); value }])
+            ::TerraneForeignError > (value) } } (), 620 /* terrane-site: tests/integration/nested-view-loops/case.trn:7:28-7:45 */); value }])
         ],
     );
     let __terrane_iterable_0 = &nested;
@@ -11065,7 +12608,7 @@ fn test_scenario_terrane_nested_view_loops() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 531 /* terrane-site: tests/integration/nested-view-loops/case.trn:10:21-10:32 */))
+                u128)) } } (), 621 /* terrane-site: tests/integration/nested-view-loops/case.trn:10:21-10:32 */))
             );
         }
     }
@@ -11084,7 +12627,7 @@ fn test_scenario_terrane_nested_view_ref_value_loop() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            532 /* terrane-site: tests/integration/nested-view-ref-value-loop/case.trn:6:14-6:26 */,
+            622 /* terrane-site: tests/integration/nested-view-ref-value-loop/case.trn:6:14-6:26 */,
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::CopyView<'_>>,
@@ -11098,7 +12641,7 @@ fn test_scenario_terrane_nested_view_ref_value_loop() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 533 /* terrane-site: tests/integration/nested-view-ref-value-loop/case.trn:7:28-7:45 */); value
+            ::TerraneForeignError > (value) } } (), 623 /* terrane-site: tests/integration/nested-view-ref-value-loop/case.trn:7:28-7:45 */); value
             }])
         ],
     );
@@ -11125,7 +12668,7 @@ fn test_scenario_terrane_nested_view_ref_value_loop() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 534 /* terrane-site: tests/integration/nested-view-ref-value-loop/case.trn:10:21-10:32 */))
+                u128)) } } (), 624 /* terrane-site: tests/integration/nested-view-ref-value-loop/case.trn:10:21-10:32 */))
             );
         }
     }
@@ -11142,7 +12685,7 @@ fn test_scenario_terrane_nested_view_value_ref_loop() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            535 /* terrane-site: tests/integration/nested-view-value-ref-loop/case.trn:6:14-6:26 */,
+            625 /* terrane-site: tests/integration/nested-view-value-ref-loop/case.trn:6:14-6:26 */,
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::CopyView<'_>>,
@@ -11156,7 +12699,7 @@ fn test_scenario_terrane_nested_view_value_ref_loop() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 536 /* terrane-site: tests/integration/nested-view-value-ref-loop/case.trn:7:28-7:45 */); value
+            ::TerraneForeignError > (value) } } (), 626 /* terrane-site: tests/integration/nested-view-value-ref-loop/case.trn:7:28-7:45 */); value
             }])
         ],
     );
@@ -11185,7 +12728,7 @@ fn test_scenario_terrane_nested_view_value_ref_loop() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 537 /* terrane-site: tests/integration/nested-view-value-ref-loop/case.trn:10:21-10:32 */))
+                u128)) } } (), 627 /* terrane-site: tests/integration/nested-view-value-ref-loop/case.trn:10:21-10:32 */))
             );
         }
     }
@@ -11202,7 +12745,7 @@ fn test_scenario_terrane_nested_view_value_value_loop() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            538 /* terrane-site: tests/integration/nested-view-value-value-loop/case.trn:6:14-6:26 */,
+            628 /* terrane-site: tests/integration/nested-view-value-value-loop/case.trn:6:14-6:26 */,
     );
     nested = terrane_collection_support::List::<
         terrane_collection_support::List<terrane_query_witness::CopyView<'_>>,
@@ -11216,7 +12759,7 @@ fn test_scenario_terrane_nested_view_value_value_loop() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 539 /* terrane-site: tests/integration/nested-view-value-value-loop/case.trn:7:28-7:45 */); value
+            ::TerraneForeignError > (value) } } (), 629 /* terrane-site: tests/integration/nested-view-value-value-loop/case.trn:7:28-7:45 */); value
             }])
         ],
     );
@@ -11247,7 +12790,7 @@ fn test_scenario_terrane_nested_view_value_value_loop() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 540 /* terrane-site: tests/integration/nested-view-value-value-loop/case.trn:10:21-10:32 */))
+                u128)) } } (), 630 /* terrane-site: tests/integration/nested-view-value-value-loop/case.trn:10:21-10:32 */))
             );
         }
     }
@@ -11258,7 +12801,7 @@ fn read_again(value: &terrane_query_witness::Deep) -> terrane_int_support::Int {
     return __terrane_raised(
         read_deep(&*value),
 
-            541 /* terrane-site: tests/integration/projected-deep-rustdoc/case.trn:6:12-6:28 */,
+            631 /* terrane-site: tests/integration/projected-deep-rustdoc/case.trn:6:12-6:28 */,
     );
 }
 fn test_scenario_terrane_projected_deep_rustdoc() {
@@ -11266,12 +12809,12 @@ fn test_scenario_terrane_projected_deep_rustdoc() {
     value = __terrane_raised(
         make_deep(),
 
-            542 /* terrane-site: tests/integration/projected-deep-rustdoc/case.trn:9:18-9:28 */,
+            632 /* terrane-site: tests/integration/projected-deep-rustdoc/case.trn:9:18-9:28 */,
     );
     println!("{}", terrane_scalar_support::scalar_text(&read_again(&value)));
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(read_deep(&value),
-        543 /* terrane-site: tests/integration/projected-deep-rustdoc/case.trn:11:13-11:29 */))
+        633 /* terrane-site: tests/integration/projected-deep-rustdoc/case.trn:11:13-11:29 */))
     );
 }
 // Source: tests/integration/sequential-pipeline-native-copy/case.trn
@@ -11280,35 +12823,26 @@ fn identity_probe(value: CopyProbe) -> CopyProbe {
     return value;
 }
 fn positive(value: CopyProbe) -> bool {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&value).value()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+    return {
+        terrane_int_support::Int::from(
+            match &value {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-query-witness",
                                 "terrane_query_witness::CopyProbe::value",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from(i128::from(value)))
-            }
-        }(),
+                            )),
 
-            544 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:11:13-11:25 */,
-    ) > terrane_int_support::Int::from(0_i128);
+                            634 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:11:13-11:25 */,
+                    )
+                }
+            } as i128,
+        )
+    } > terrane_int_support::Int::from(0_i128);
 }
 fn test_scenario_terrane_sequential_pipeline_native_copy() {
     let values: terrane_collection_support::List<CopyProbe>;
@@ -11320,16 +12854,16 @@ fn test_scenario_terrane_sequential_pipeline_native_copy() {
         vec![
             { let __terrane_conversion_input_0 = terrane_int_support::Int::from(1_i128);
             __terrane_raised(terrane_static_trn_436f707950726f6265_new(__terrane_conversion_input_0),
-            545 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:14:21-14:38 */) },
+            635 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:14:21-14:38 */) },
             { let __terrane_conversion_input_0 = terrane_int_support::Int::from(2_i128);
             __terrane_raised(terrane_static_trn_436f707950726f6265_new(__terrane_conversion_input_0),
-            546 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:14:42-14:59 */) }
+            636 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:14:42-14:59 */) }
         ],
     );
     __terrane_raised(
         terrane_static_trn_436f707950726f6265_reset_clones(),
 
-            547 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:15:5-15:29 */,
+            637 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:15:5-15:29 */,
     );
     collected = {
         let __terrane_pipeline_source = &values;
@@ -11363,7 +12897,7 @@ fn test_scenario_terrane_sequential_pipeline_native_copy() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_436f707950726f6265_clones(),
-        548 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:19:13-19:31 */))
+        638 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:19:13-19:31 */))
     );
     mapped = {
         let __terrane_pipeline_source = &values;
@@ -11390,7 +12924,7 @@ fn test_scenario_terrane_sequential_pipeline_native_copy() {
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_436f707950726f6265_clones(),
-        549 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:25:13-25:31 */))
+        639 /* terrane-site: tests/integration/sequential-pipeline-native-copy/case.trn:25:13-25:31 */))
     );
     println!(
         "{}{}{}{}{}",
@@ -11467,7 +13001,7 @@ fn test_scenario_terrane_shared_loop_read_control() {
     holder = __terrane_raised(
         terrane_static_trn_486f6c646572_new(),
 
-            550 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:18:14-18:26 */,
+            640 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:18:14-18:26 */,
     );
     views = terrane_collection_support::List::<
         terrane_query_witness::CopyView<'_>,
@@ -11480,7 +13014,7 @@ fn test_scenario_terrane_shared_loop_read_control() {
             result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::Holder::copy_view")) }; Ok:: < _, crate
-            ::TerraneForeignError > (value) } } (), 551 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:19:20-19:37 */); value }
+            ::TerraneForeignError > (value) } } (), 641 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:19:20-19:37 */); value }
         ],
     );
     let __terrane_iterable_3 = &views;
@@ -11499,7 +13033,7 @@ fn test_scenario_terrane_shared_loop_read_control() {
             ::__terrane_dependency_panic(payload, "terrane-query-witness",
             "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
             ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 552 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:21:17-21:27 */))
+            } } (), 642 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:21:17-21:27 */))
         );
         println!(
             "{}",
@@ -11522,7 +13056,7 @@ fn test_scenario_terrane_shared_loop_read_control() {
                 ::__terrane_dependency_panic(payload, "terrane-query-witness",
                 "terrane_query_witness::CopyView::size")) }; Ok:: < _, crate
                 ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 553 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:24:21-24:33 */))
+                u128)) } } (), 643 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:24:21-24:33 */))
             );
         }
     }
@@ -11551,7 +13085,7 @@ fn test_scenario_terrane_shared_loop_read_control() {
                 }
             }(),
 
-                554 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:25:20-25:37 */,
+                644 /* terrane-site: tests/integration/shared-loop-read-control/case.trn:25:20-25:37 */,
         );
         views.push_unique(__terrane_collection_argument_0);
     };
@@ -11603,9 +13137,39 @@ fn main() {
             test_scenario_terrane_completion_native_post_read();
         }
         "3" => {
-            test_scenario_terrane_native_borrowed_byte_ranges();
+            test_scenario_terrane_generic_method_native_explicit();
         }
         "4" => {
+            test_scenario_terrane_generic_method_native_inferred();
+        }
+        "5" => {
+            test_scenario_terrane_generic_method_native_inline();
+        }
+        "6" => {
+            test_scenario_terrane_generic_method_native_typed();
+        }
+        "7" => {
+            test_scenario_terrane_native_alias_branch_rebind();
+        }
+        "8" => {
+            test_scenario_terrane_native_alias_helper_rebind();
+        }
+        "9" => {
+            test_scenario_terrane_native_alias_local_rebind();
+        }
+        "10" => {
+            test_scenario_terrane_native_alias_opposite_branch_helper();
+        }
+        "11" => {
+            test_scenario_terrane_native_alias_opposite_branch_ordinary();
+        }
+        "12" => {
+            test_scenario_terrane_native_alias_transitive_rebind();
+        }
+        "13" => {
+            test_scenario_terrane_native_borrowed_byte_ranges();
+        }
+        "14" => {
             if let Err(error) = test_scenario_terrane_native_borrowed_bytes() {
                 let skipped = error.descriptor_name() == "/core/testing::test-skip";
                 __terrane_test_record(
@@ -11615,16 +13179,16 @@ fn main() {
                 std::process::exit(if skipped { 102 } else { 101 });
             }
         }
-        "5" => {
+        "15" => {
             test_scenario_terrane_native_borrowed_iterator();
         }
-        "6" => {
+        "16" => {
             test_scenario_terrane_native_borrowed_slice();
         }
-        "7" => {
+        "17" => {
             test_scenario_terrane_native_borrowed_sum();
         }
-        "8" => {
+        "18" => {
             if let Err(error) = test_scenario_terrane_native_checked_ordinal() {
                 let skipped = error.descriptor_name() == "/core/testing::test-skip";
                 __terrane_test_record(
@@ -11634,13 +13198,13 @@ fn main() {
                 std::process::exit(if skipped { 102 } else { 101 });
             }
         }
-        "9" => {
+        "19" => {
             test_scenario_terrane_native_copy_view_list_lender();
         }
-        "10" => {
+        "20" => {
             test_scenario_terrane_native_copy_view_reassignment_snapshot();
         }
-        "11" => {
+        "21" => {
             if let Err(error) = test_scenario_terrane_native_field_copy_clone_conversion() {
                 let skipped = error.descriptor_name() == "/core/testing::test-skip";
                 __terrane_test_record(
@@ -11650,97 +13214,115 @@ fn main() {
                 std::process::exit(if skipped { 102 } else { 101 });
             }
         }
-        "12" => {
+        "22" => {
             test_scenario_terrane_native_field_text();
         }
-        "13" => {
+        "23" => {
             test_scenario_terrane_native_finally_only_rewrite();
         }
-        "14" => {
+        "24" => {
             test_scenario_terrane_native_from_conversion();
         }
-        "15" => {
+        "25" => {
             test_scenario_terrane_native_inferred_copy_view();
         }
-        "16" => {
+        "26" => {
             test_scenario_terrane_native_loan_append_transfer();
         }
-        "17" => {
+        "27" => {
             test_scenario_terrane_native_loan_chain_rebind_receiver();
         }
-        "18" => {
+        "28" => {
             test_scenario_terrane_native_loan_exclusive_branch();
         }
-        "19" => {
+        "29" => {
             test_scenario_terrane_native_loan_finally_copy_rebind();
         }
-        "20" => {
+        "30" => {
             test_scenario_terrane_native_loan_fluent_nested_rebind();
         }
-        "21" => {
+        "31" => {
             test_scenario_terrane_native_loan_helper_view_origin();
         }
-        "22" => {
+        "32" => {
             test_scenario_terrane_native_loan_last_use_control();
         }
-        "23" => {
+        "33" => {
             test_scenario_terrane_native_loan_loop_live_lender();
         }
-        "24" => {
+        "34" => {
             test_scenario_terrane_native_loan_loop_refreshed();
         }
-        "25" => {
+        "35" => {
             test_scenario_terrane_native_loan_map_set_lender();
         }
-        "26" => {
+        "36" => {
             test_scenario_terrane_native_loan_owned_observation();
         }
-        "27" => {
+        "37" => {
             test_scenario_terrane_native_loan_predicate_last_use();
         }
-        "28" => {
+        "38" => {
             test_scenario_terrane_native_loan_predicate_switch();
         }
-        "29" => {
+        "39" => {
             test_scenario_terrane_native_loan_predicate_three_arms();
         }
-        "30" => {
+        "40" => {
             test_scenario_terrane_native_loan_rebound_alias_chain();
         }
-        "31" => {
+        "41" => {
             test_scenario_terrane_native_loan_rebound_other();
         }
-        "32" => {
+        "42" => {
             test_scenario_terrane_native_loan_rebound_same();
         }
-        "33" => {
+        "43" => {
             test_scenario_terrane_native_loan_return_branch();
         }
-        "34" => {
+        "44" => {
             test_scenario_terrane_native_loan_storage_alias_last_use();
         }
-        "35" => {
+        "45" => {
             test_scenario_terrane_native_loan_try_finally_last_use();
         }
-        "36" => {
+        "46" => {
             test_scenario_terrane_native_loan_try_local();
         }
-        "37" => {
+        "47" => {
             test_scenario_terrane_native_loan_whole_last_use();
         }
-        "38" => {
+        "48" => {
             test_scenario_terrane_native_loan_whole_move_last_use();
         }
-        "39" => {
+        "49" => {
             test_scenario_terrane_native_loan_whole_mutate_last_use();
         }
-        "40" => {
+        "50" => {
             test_scenario_terrane_native_loop_consuming_condition_break();
         }
-        "41" => {
+        "51" => {
+            test_scenario_terrane_native_loop_exit_conditional_break();
+        }
+        "52" => {
+            test_scenario_terrane_native_loop_exit_for_break();
+        }
+        "53" => {
+            test_scenario_terrane_native_loop_exit_nested_break();
+        }
+        "54" => {
+            test_scenario_terrane_native_loop_exit_object_break();
+        }
+        "55" => {
+            test_scenario_terrane_native_loop_exit_return();
+        }
+        "56" => {
+            test_scenario_terrane_native_loop_exit_while_break();
+        }
+        "57" => {
             test_scenario_terrane_native_noncopy_view_loop_append();
         }
-        "42" => {
+        "58" => {
             if let Err(error) = test_scenario_terrane_native_optional_text() {
                 let skipped = error.descriptor_name() == "/core/testing::test-skip";
                 __terrane_test_record(
@@ -11750,7 +13332,7 @@ fn main() {
                 std::process::exit(if skipped { 102 } else { 101 });
             }
         }
-        "43" => {
+        "59" => {
             if let Err(error) = test_scenario_terrane_native_ref_clone_repeat() {
                 let skipped = error.descriptor_name() == "/core/testing::test-skip";
                 __terrane_test_record(
@@ -11760,7 +13342,7 @@ fn main() {
                 std::process::exit(if skipped { 102 } else { 101 });
             }
         }
-        "44" => {
+        "60" => {
             if let Err(error) = test_scenario_terrane_native_required_enum_field() {
                 let skipped = error.descriptor_name() == "/core/testing::test-skip";
                 __terrane_test_record(
@@ -11770,79 +13352,91 @@ fn main() {
                 std::process::exit(if skipped { 102 } else { 101 });
             }
         }
-        "45" => {
+        "61" => {
             test_scenario_terrane_native_return_parameter_single();
         }
-        "46" => {
+        "62" => {
             test_scenario_terrane_native_scoped_text();
         }
-        "47" => {
+        "63" => {
             test_scenario_terrane_native_try_body_rewrite_control();
         }
-        "48" => {
+        "64" => {
             test_scenario_terrane_native_try_catch_dominating_rewrite();
         }
-        "49" => {
-            test_scenario_terrane_native_try_copy_finally_control();
-        }
-        "50" => {
-            test_scenario_terrane_native_try_finally_dominating_rewrite();
-        }
-        "51" => {
-            test_scenario_terrane_native_try_finally_rewrite_control();
-        }
-        "52" => {
-            test_scenario_terrane_native_try_local_consume();
-        }
-        "53" => {
-            test_scenario_terrane_native_try_unconditional_rewrite_control();
-        }
-        "54" => {
-            test_scenario_terrane_native_typed_metadata();
-        }
-        "55" => {
-            test_scenario_terrane_native_unordered_map_dead_lender_control();
-        }
-        "56" => {
-            test_scenario_terrane_native_view_list_rebind();
-        }
-        "57" => {
-            test_scenario_terrane_native_view_local_map_storage();
-        }
-        "58" => {
-            test_scenario_terrane_native_view_loop_binders();
-        }
-        "59" => {
-            test_scenario_terrane_native_view_map_entry_iteration();
-        }
-        "60" => {
-            test_scenario_terrane_native_view_tuple_iteration();
-        }
-        "61" => {
-            test_scenario_terrane_native_view_value_iteration();
-        }
-        "62" => {
-            test_scenario_terrane_nested_noncopy_view_loops();
-        }
-        "63" => {
-            test_scenario_terrane_nested_view_loops();
-        }
-        "64" => {
-            test_scenario_terrane_nested_view_ref_value_loop();
-        }
         "65" => {
-            test_scenario_terrane_nested_view_value_ref_loop();
+            test_scenario_terrane_native_try_conditional_rewrite();
         }
         "66" => {
-            test_scenario_terrane_nested_view_value_value_loop();
+            test_scenario_terrane_native_try_copy_finally_control();
         }
         "67" => {
-            test_scenario_terrane_projected_deep_rustdoc();
+            test_scenario_terrane_native_try_finally_dominating_rewrite();
         }
         "68" => {
-            test_scenario_terrane_sequential_pipeline_native_copy();
+            test_scenario_terrane_native_try_finally_rewrite_control();
         }
         "69" => {
+            test_scenario_terrane_native_try_local_consume();
+        }
+        "70" => {
+            test_scenario_terrane_native_try_outer_holder_argument();
+        }
+        "71" => {
+            test_scenario_terrane_native_try_outer_holder_loop();
+        }
+        "72" => {
+            test_scenario_terrane_native_try_outer_holder_once();
+        }
+        "73" => {
+            test_scenario_terrane_native_try_unconditional_rewrite_control();
+        }
+        "74" => {
+            test_scenario_terrane_native_typed_metadata();
+        }
+        "75" => {
+            test_scenario_terrane_native_unordered_map_dead_lender_control();
+        }
+        "76" => {
+            test_scenario_terrane_native_view_list_rebind();
+        }
+        "77" => {
+            test_scenario_terrane_native_view_local_map_storage();
+        }
+        "78" => {
+            test_scenario_terrane_native_view_loop_binders();
+        }
+        "79" => {
+            test_scenario_terrane_native_view_map_entry_iteration();
+        }
+        "80" => {
+            test_scenario_terrane_native_view_tuple_iteration();
+        }
+        "81" => {
+            test_scenario_terrane_native_view_value_iteration();
+        }
+        "82" => {
+            test_scenario_terrane_nested_noncopy_view_loops();
+        }
+        "83" => {
+            test_scenario_terrane_nested_view_loops();
+        }
+        "84" => {
+            test_scenario_terrane_nested_view_ref_value_loop();
+        }
+        "85" => {
+            test_scenario_terrane_nested_view_value_ref_loop();
+        }
+        "86" => {
+            test_scenario_terrane_nested_view_value_value_loop();
+        }
+        "87" => {
+            test_scenario_terrane_projected_deep_rustdoc();
+        }
+        "88" => {
+            test_scenario_terrane_sequential_pipeline_native_copy();
+        }
+        "89" => {
             test_scenario_terrane_shared_loop_read_control();
         }
         _ => {

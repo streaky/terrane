@@ -2,9 +2,12 @@
 use std::collections::BTreeMap;
 
 use super::super::{
-    diagnostics::{failure, unary_operator_text},
+    bindings::projected_receiver_chain_role,
+    diagnostics::failure,
     expressions::infer_value_type,
     model::{SemanticFailure, SemanticPackage, SemanticUnit, ValueType},
+    ownership::immediate_await,
+    scoped_regions::contains_loan,
     ungrouped_expression,
 };
 use super::{
@@ -15,7 +18,9 @@ use super::{
     },
     oracle_diagnostic_summary, projected_call_owner_identity,
 };
-use crate::rust_interop::projection::{ProjectedFunction, ProjectedParameter, ProjectedType};
+use crate::rust_interop::projection::{
+    ChainRole, NativeOperation, ProjectedParameter, ProjectedType,
+};
 use crate::rust_interop::{CallQuestion, ProbeAnswer, ProjectionOracle};
 use crate::{
     Span,
@@ -38,24 +43,6 @@ pub(super) fn proof_failure(unit: &SemanticUnit, span: Span, reason: &str) -> Se
     )
 }
 
-fn immediate_await(unit: &SemanticUnit, ancestor: &SyntaxNode, call: Span) -> bool {
-    if ancestor.kind == SyntaxKind::UnaryExpression
-        && unary_operator_text(unit, ancestor).as_deref() == Some("await")
-        && ancestor
-            .children
-            .last()
-            .is_some_and(|operand| ungrouped_expression(operand).span == call)
-    {
-        return true;
-    }
-    ancestor.children.iter().any(|child| {
-        child.span.start <= call.start
-            && call.end <= child.span.end
-            && child.span != call
-            && immediate_await(unit, child, call)
-    })
-}
-
 pub(super) fn questions(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -63,9 +50,9 @@ pub(super) fn questions(
     callee: &SyntaxNode,
     parameters: &[ProjectedParameter],
     substitutions: &BTreeMap<String, ProjectedType>,
-    operation: &ProjectedFunction,
+    operation: &NativeOperation,
 ) -> Result<(Questions, String), SemanticFailure> {
-    if !immediate_await(unit, &unit.tree.root, call.span) {
+    if immediate_await(unit, &unit.tree.root, call.span).is_none() {
         return Err(failure(
             &unit.source,
             "T0106",
@@ -78,12 +65,26 @@ pub(super) fn questions(
         .and_then(|callee| callee.children.first())
         .map(ungrouped_expression)
         .expect("projected scoped await is an instance method");
-    if receiver.kind != SyntaxKind::Name
-        || matches!(
-            infer_value_type(unit, receiver, &unit.typed_bindings)?,
+    let ty = infer_value_type(unit, receiver, &unit.typed_bindings)?;
+    let valid_receiver = match receiver.kind {
+        // Local provenance and storage are checked after binding analysis.
+        SyntaxKind::Name => !matches!(
+            ty,
             Some(ValueType::SharedReference(_) | ValueType::InvocationScopedNative { .. })
-        )
-    {
+        ),
+        // A completed call can supply its own owner. A chain producer can
+        // still have a nominal facade while borrowing another value.
+        SyntaxKind::CallExpression => {
+            matches!(&ty, Some(value @ ValueType::Object(_)) if !contains_loan(value))
+                && !matches!(
+                    projected_receiver_chain_role(package, unit, receiver),
+                    Some(ChainRole::Root | ChainRole::Continue)
+                )
+                && !crate::syntax::contains_await(receiver, unit.source.text())
+        }
+        _ => false,
+    };
+    if !valid_receiver {
         return Err(failure(
             &unit.source,
             "T0106",

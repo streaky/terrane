@@ -1,10 +1,10 @@
 //! In-memory projection reuse after each root has resolved and fingerprinted its inputs.
 use std::collections::VecDeque;
 use std::io;
-use std::path::Path;
 use std::rc::Rc;
 
 use serde_json::Value;
+use terrane_rust_analysis::cargo_graph::Metadata;
 
 use super::Projection;
 use super::artifacts::{ARTIFACT_URL_ENV, ProjectionCacheIdentity};
@@ -51,7 +51,7 @@ impl PreparedProjection {
 /// been fingerprinted at their actual paths. Do not turn mutable vendored/git
 /// sources or workspace-sensitive Cargo code into a new root's exact artifact.
 pub(super) fn can_share_generated(
-    metadata: &Value,
+    metadata: &Metadata,
     local: &crate::cache_identity::LocalRustInputs,
 ) -> bool {
     can_share_generated_with_env(metadata, local, |key| {
@@ -60,7 +60,7 @@ pub(super) fn can_share_generated(
 }
 
 fn can_share_generated_with_env(
-    metadata: &Value,
+    metadata: &Metadata,
     local: &crate::cache_identity::LocalRustInputs,
     env_is_set: impl FnMut(&str) -> bool,
 ) -> bool {
@@ -95,40 +95,23 @@ fn can_share_generated_with_env(
     {
         return false;
     }
-    let Some(workspace_manifest) = metadata["workspace_root"]
-        .as_str()
-        .map(|root| Path::new(root).join("Cargo.toml"))
-    else {
-        return false;
-    };
-    metadata["packages"].as_array().is_some_and(|packages| {
-        packages.iter().all(|package| {
-            let Some(manifest) = package["manifest_path"].as_str().map(Path::new) else {
-                return false;
-            };
-            let source = &package["source"];
-            let pinned_source = if source.is_null() {
-                // Includes the synthetic workspace itself, whose manifest was
-                // generated from the already hashed dependency declarations.
-                manifest == workspace_manifest.as_path() || local.covers_manifest(manifest)
-            } else {
-                source.as_str().is_some_and(|source| {
-                    source.starts_with("registry+") || source.starts_with("sparse+")
-                }) && manifest
-                    .parent()
-                    .is_some_and(|root| root.join(".cargo-ok").is_file())
-            };
-            pinned_source
-                && package["targets"].as_array().is_some_and(|targets| {
-                    targets.iter().all(|target| {
-                        target["kind"].as_array().is_some_and(|kinds| {
-                            !kinds.iter().any(|kind| {
-                                matches!(kind.as_str(), Some("custom-build" | "proc-macro"))
-                            })
-                        })
-                    })
-                })
-        })
+    let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
+    metadata.packages.iter().all(|package| {
+        let pinned_source = if package.source.is_none() {
+            // Includes the synthetic workspace itself, whose manifest was
+            // generated from the already hashed dependency declarations.
+            package.manifest_path == workspace_manifest
+                || local.covers_manifest(&package.manifest_path)
+        } else {
+            package.is_registry_archive()
+        };
+        pinned_source
+            && !package.targets.iter().any(|target| {
+                target
+                    .kind
+                    .iter()
+                    .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
+            })
     })
 }
 
@@ -210,14 +193,17 @@ mod tests {
 
     #[test]
     fn batch_rejects_host_overrides() {
-        let metadata = json!({
+        let metadata: Metadata = serde_json::from_value(json!({
             "workspace_root": "/workspace",
+            "resolve": {"root": "workspace", "nodes": []},
             "packages": [{
+                "id": "workspace", "name": "workspace", "version": "0.1.0", "metadata": null,
                 "manifest_path": "/workspace/Cargo.toml",
                 "source": null,
-                "targets": [{"kind": ["lib"]}]
+                "targets": [{"name": "workspace", "kind": ["lib"]}]
             }]
-        });
+        }))
+        .unwrap();
         let mut local = LocalRustInputs::default();
         local.configuration.extend_from_slice(b"{}");
         let no_overrides = |_: &str| false;
@@ -258,7 +244,7 @@ mod tests {
         }
         local.configuration = b"{}".to_vec();
         let mut proc_macro = metadata;
-        proc_macro["packages"][0]["targets"][0]["kind"] = json!(["proc-macro"]);
+        proc_macro.packages[0].targets[0].kind = vec!["proc-macro".to_owned()];
         assert!(!can_share_generated_with_env(
             &proc_macro,
             &local,

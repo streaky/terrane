@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0106"
+contains = "requires a stable, guard-free receiver across await"
+line = "5"

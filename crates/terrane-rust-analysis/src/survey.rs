@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use terrane_ir_interop::public_bindings::is_doc_hidden;
 
+use crate::cargo_graph::{CargoLock, Graph, LockPackage, Metadata, MetadataPackage};
 use crate::{
     AnalysisError, BUILD_TOOLCHAIN, BoundQuestion, CallProbeEvidence, CallQuestion, Containment,
     ImplProbeEvidence, ImplQuestion, ProbeEvidence, ProjectionOracle, RUSTDOC_JSON_ARGS,
@@ -110,63 +111,6 @@ pub struct StableProbeReport<E> {
     pub compiled_probe_count: usize,
 }
 
-#[derive(Deserialize)]
-struct Metadata {
-    packages: Vec<MetadataPackage>,
-    resolve: MetadataResolve,
-}
-
-#[derive(Deserialize)]
-struct MetadataResolve {
-    root: Option<String>,
-    nodes: Vec<MetadataNode>,
-}
-
-#[derive(Deserialize)]
-struct MetadataNode {
-    id: String,
-    dependencies: Vec<String>,
-    features: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct MetadataPackage {
-    id: String,
-    name: String,
-    version: String,
-    source: Option<String>,
-    manifest_path: PathBuf,
-    targets: Vec<MetadataTarget>,
-}
-
-#[derive(Debug, Deserialize)]
-struct MetadataTarget {
-    name: String,
-    kind: Vec<String>,
-}
-
-fn is_library_target(target: &MetadataTarget) -> bool {
-    const LIBRARY_KINDS: [&str; 6] = ["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
-    target
-        .kind
-        .iter()
-        .any(|kind| LIBRARY_KINDS.contains(&kind.as_str()))
-}
-
-#[derive(Deserialize)]
-struct CargoLock {
-    #[serde(default)]
-    package: Vec<LockPackage>,
-}
-
-#[derive(Deserialize)]
-struct LockPackage {
-    name: String,
-    version: String,
-    source: Option<String>,
-    checksum: Option<String>,
-}
-
 /// Resolves a locked Cargo graph for the host target and reports one library package.
 ///
 /// # Errors
@@ -261,18 +205,13 @@ fn survey_package_surface_with_policy(
     })?;
     let metadata = cargo_metadata(&manifest, target)?;
     let selected = select_package(&metadata, package)?;
-    let target_name = selected
-        .targets
-        .iter()
-        .find(|candidate| is_library_target(candidate))
-        .ok_or_else(|| AnalysisError {
-            message: format!("selected package `{}` has no library target", selected.name),
-        })?
-        .name
-        .clone();
-    let closure = selected_closure(&metadata, &selected.id);
+    let target_name = selected.library_name().ok_or_else(|| AnalysisError {
+        message: format!("selected package `{}` has no library target", selected.name),
+    })?;
+    let graph = metadata.graph();
+    let closure = graph.closure(&selected.id);
     let lock = cargo_lock(workspace)?;
-    let packages = package_records(&metadata, &closure, workspace, &lock)?;
+    let packages = package_records(&graph, &closure, workspace, &lock)?;
     let target_directory = workspace.join(".trn/dependencies/rust-survey/target");
     run_rustdoc(&manifest, selected, target, &target_directory, containment)?;
     let rustdoc_path = target_directory
@@ -728,53 +667,22 @@ fn cargo_metadata(manifest: &Path, target: &str) -> Result<Metadata, AnalysisErr
     })
 }
 
-fn selected_closure(metadata: &Metadata, root: &str) -> BTreeSet<String> {
-    let nodes = metadata
-        .resolve
-        .nodes
-        .iter()
-        .map(|node| (node.id.as_str(), node))
-        .collect::<BTreeMap<_, _>>();
-    let mut selected = BTreeSet::new();
-    let mut pending = vec![root.to_owned()];
-    while let Some(id) = pending.pop() {
-        if !selected.insert(id.clone()) {
-            continue;
-        }
-        if let Some(node) = nodes.get(id.as_str()) {
-            pending.extend(node.dependencies.iter().cloned());
-        }
-    }
-    selected
-}
-
 fn package_records(
-    metadata: &Metadata,
-    closure: &BTreeSet<String>,
+    graph: &Graph<'_>,
+    closure: &BTreeSet<&str>,
     workspace: &Path,
     lock: &[LockPackage],
 ) -> Result<Vec<SurveyPackage>, AnalysisError> {
-    let packages = metadata
-        .packages
-        .iter()
-        .map(|package| (package.id.as_str(), package))
-        .collect::<BTreeMap<_, _>>();
-    let nodes = metadata
-        .resolve
-        .nodes
-        .iter()
-        .map(|node| (node.id.as_str(), node))
-        .collect::<BTreeMap<_, _>>();
-    let mut records = Vec::new();
+    let mut records = Vec::with_capacity(closure.len());
     for id in closure {
-        let Some(package) = packages.get(id.as_str()) else {
+        let Some(package) = graph.packages.get(id) else {
             continue;
         };
-        let node = nodes.get(id.as_str());
+        let node = graph.nodes.get(id);
         let mut dependencies = node
             .into_iter()
             .flat_map(|node| &node.dependencies)
-            .filter_map(|dependency| packages.get(dependency.as_str()))
+            .filter_map(|dependency| graph.packages.get(dependency.as_str()))
             .map(|dependency| package_identity(dependency))
             .collect::<Vec<_>>();
         dependencies.sort();
@@ -1028,6 +936,7 @@ fn io_error(action: &'static str) -> impl FnOnce(std::io::Error) -> AnalysisErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cargo_graph::{MetadataNode, MetadataResolve, MetadataTarget};
 
     fn package(id: &str, name: &str, version: &str) -> MetadataPackage {
         MetadataPackage {
@@ -1037,12 +946,14 @@ mod tests {
             source: Some("registry+test".to_owned()),
             manifest_path: PathBuf::from("unused"),
             targets: Vec::new(),
+            metadata: serde_json::Value::Null,
         }
     }
 
     fn metadata(packages: Vec<MetadataPackage>, root: Option<&str>) -> Metadata {
         Metadata {
             packages,
+            workspace_root: PathBuf::new(),
             resolve: MetadataResolve {
                 root: root.map(ToOwned::to_owned),
                 nodes: Vec::new(),
@@ -1188,45 +1099,51 @@ mod tests {
     fn selected_closure_excludes_unrelated_workspace_packages() {
         let metadata = Metadata {
             packages: Vec::new(),
+            workspace_root: PathBuf::new(),
             resolve: MetadataResolve {
                 root: Some("root".to_owned()),
                 nodes: vec![
                     MetadataNode {
                         id: "root".to_owned(),
                         dependencies: vec!["used".to_owned()],
-                        features: Vec::new(),
+                        ..MetadataNode::default()
                     },
                     MetadataNode {
                         id: "used".to_owned(),
-                        dependencies: Vec::new(),
-                        features: Vec::new(),
+                        dependencies: vec!["root".to_owned()],
+                        ..MetadataNode::default()
                     },
                     MetadataNode {
                         id: "unrelated".to_owned(),
-                        dependencies: Vec::new(),
-                        features: Vec::new(),
+                        ..MetadataNode::default()
                     },
                 ],
             },
         };
         assert_eq!(
-            selected_closure(&metadata, "root"),
-            BTreeSet::from(["root".to_owned(), "used".to_owned()])
+            metadata.graph().closure("root"),
+            BTreeSet::from(["root", "used"])
         );
     }
 
     #[test]
     fn cargo_library_target_kinds_include_explicit_crate_types() {
         for kind in ["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"] {
-            assert!(is_library_target(&MetadataTarget {
-                name: "sample".to_owned(),
-                kind: vec![kind.to_owned()],
-            }));
+            assert!(
+                MetadataTarget {
+                    name: "api".to_owned(),
+                    kind: vec![kind.to_owned()],
+                }
+                .is_library()
+            );
         }
-        assert!(!is_library_target(&MetadataTarget {
-            name: "sample".to_owned(),
-            kind: vec!["bin".to_owned()],
-        }));
+        assert!(
+            !MetadataTarget {
+                name: "example".to_owned(),
+                kind: vec!["example".to_owned()],
+            }
+            .is_library()
+        );
     }
 
     #[test]
@@ -1295,6 +1212,7 @@ mod tests {
         let dependency = package("dep-id", "dep", "2.0.0");
         let metadata = Metadata {
             packages: vec![root, dependency],
+            workspace_root: PathBuf::new(),
             resolve: MetadataResolve {
                 root: Some("root-id".to_owned()),
                 nodes: vec![
@@ -1302,11 +1220,11 @@ mod tests {
                         id: "root-id".to_owned(),
                         dependencies: vec!["dep-id".to_owned()],
                         features: vec!["z".to_owned(), "a".to_owned(), "a".to_owned()],
+                        ..MetadataNode::default()
                     },
                     MetadataNode {
                         id: "dep-id".to_owned(),
-                        dependencies: Vec::new(),
-                        features: Vec::new(),
+                        ..MetadataNode::default()
                     },
                 ],
             },
@@ -1317,9 +1235,10 @@ mod tests {
             source: Some("registry+test".to_owned()),
             checksum: Some("checksum".to_owned()),
         }];
+        let graph = metadata.graph();
         let records = package_records(
-            &metadata,
-            &BTreeSet::from(["root-id".to_owned(), "dep-id".to_owned()]),
+            &graph,
+            &graph.closure("root-id"),
             Path::new("/workspace"),
             &lock,
         )

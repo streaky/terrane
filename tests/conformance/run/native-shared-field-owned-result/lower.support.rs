@@ -509,11 +509,15 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::go", "/app::main"];
-    pub static SITES: [Site; 2] = [
+    pub static SITES: [Site; 4] = [
         /* terrane-site-row: site 0: /app::go (src/main.trn:12:13-12:31) */
         { Site { function: 0, file: 0, line: 12, column: 13, end_line: 12, end_column: 31 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:15:28-15:40) */
-        { Site { function: 1, file: 0, line: 15, column: 28, end_line: 15, end_column: 40 } },
+        /* terrane-site-row: site 1: /app::go (src/main.trn:13:5-13:18) */
+        { Site { function: 0, file: 0, line: 13, column: 5, end_line: 13, end_column: 18 } },
+        /* terrane-site-row: site 2: /app::go (src/main.trn:14:13-14:31) */
+        { Site { function: 0, file: 0, line: 14, column: 13, end_line: 14, end_column: 31 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:17:28-17:40) */
+        { Site { function: 1, file: 0, line: 17, column: 28, end_line: 17, end_column: 40 } },
     ];
     #[cold]
     #[inline(never)]
@@ -694,7 +698,6 @@ for TerraneSharedProjection<H, U, T> {
 // Source: <terrane>/projected/deps/terrane-query-witness.trn
 // Namespace: deps/terrane-query-witness
 pub use terrane_query_witness::Holder;
-pub type View<'a> = terrane_query_witness::View<'a>;
 pub fn terrane_static_trn_486f6c646572_new() -> Result<
     Holder,
     crate::TerraneForeignError,
@@ -709,24 +712,6 @@ pub fn terrane_static_trn_486f6c646572_new() -> Result<
                     payload,
                     "terrane-query-witness",
                     "terrane_query_witness::Holder",
-                ),
-            )
-        }
-    }
-}
-pub fn query<'view>(
-    sql: &'view str,
-) -> Result<terrane_query_witness::View<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_query_witness::query(sql)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-query-witness",
-                    "terrane_query_witness::query",
                 ),
             )
         }

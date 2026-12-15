@@ -4,37 +4,24 @@ include!("lower.support.rs");
 // Namespace: app
 fn mark(header: &mut HeaderValue) {
     {
-        let __terrane_conversion_input_0 = true;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = (*header)
-                                    .set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            0 /* terrane-site: src/main.trn:5:5-5:31 */,
-        )
+        let __terrane_arg_0 = true;
+        match &mut *header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    0 /* terrane-site: src/main.trn:5:5-5:31 */,
+                )
+            }
+        }
     };
 }
 fn forward(header: &mut HeaderValue) {
@@ -48,66 +35,47 @@ fn change(header: &mut HeaderValue) -> bool {
 }
 fn clear(header: &mut HeaderValue) -> Option<bool> {
     {
-        let __terrane_conversion_input_0 = false;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = (*header)
-                                    .set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            1 /* terrane-site: src/main.trn:16:5-16:32 */,
-        )
+        let __terrane_arg_0 = false;
+        match &mut *header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    1 /* terrane-site: src/main.trn:16:5-16:32 */,
+                )
+            }
+        }
     };
     return Some(true);
 }
 fn read(header: &HeaderValue) -> bool {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*header).is_sensitive()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "http",
-                                "http::HeaderValue::is_sensitive",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
+    return {
+        match &*header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.is_sensitive()
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::is_sensitive",
+                        )),
+                    2 /* terrane-site: src/main.trn:20:12-20:32 */,
+                )
             }
-        }(),
-        2 /* terrane-site: src/main.trn:20:12-20:32 */,
-    );
+        }
+    };
 }
 fn walk_left(header: &mut HeaderValue, count: terrane_int_support::Int) {
     if count > terrane_int_support::Int::from(0_i128) {
@@ -135,36 +103,24 @@ fn main() {
     forward(&mut plain);
     println!("{}", terrane_scalar_support::scalar_text(&read(&plain)));
     {
-        let __terrane_conversion_input_0 = false;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = plain.set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            4 /* terrane-site: src/main.trn:35:5-35:31 */,
-        )
+        let __terrane_arg_0 = false;
+        match &mut plain {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    4 /* terrane-site: src/main.trn:35:5-35:31 */,
+                )
+            }
+        }
     };
     walk_left(&mut plain, terrane_int_support::Int::from(2_i128));
     println!("{}", terrane_scalar_support::scalar_text(&read(&plain)));
@@ -229,15 +185,7 @@ fn main() {
                             headers
                                 .get_mut(String::from("x-test"))
                                 .map({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = change(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { change(borrowed_argument_0) }
                                 }),
                         )
                     }),
@@ -276,15 +224,7 @@ fn main() {
                             (&headers)
                                 .get(String::from("x-test"))
                                 .map({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { read(borrowed_argument_0) }
                                 }),
                         )
                     }),
@@ -323,15 +263,7 @@ fn main() {
                             headers
                                 .get_mut(String::from("x-test"))
                                 .and_then({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = clear(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { clear(borrowed_argument_0) }
                                 }),
                         )
                     }),
@@ -370,15 +302,7 @@ fn main() {
                             (&headers)
                                 .get(String::from("x-test"))
                                 .map({
-                                    move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
-                                            let callback_value = read(borrowed_argument_0);
-                                            Ok(callback_value)
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
-                                        }
-                                    }
+                                    move |borrowed_argument_0| { read(borrowed_argument_0) }
                                 }),
                         )
                     }),

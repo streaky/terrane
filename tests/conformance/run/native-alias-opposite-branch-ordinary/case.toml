@@ -1,3 +1,4 @@
 phase = "run"
 status = "accept"
-entrypoint = "package.toml"
+suite = "native-lifetimes"
+test = "/native-alias-opposite-branch-ordinary::test-scenario"

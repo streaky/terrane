@@ -39,16 +39,21 @@ impl From<SourceCounter> for Advance {
 }
 impl witness::Advance for SourceCounter {
     fn advance(&mut self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <SourceCounter>::advance(&mut *self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <SourceCounter>::advance(&mut *self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 #[derive(Clone)]
@@ -711,16 +716,13 @@ fn main() {
             connection), 37 /* terrane-site: src/main.trn:78:13-78:49 */))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&connection).executions()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from(match &connection { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.executions())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload,
             "terrane-native-generic-executor-witness",
-            "witness::Connection::executions")) }; Ok:: < _, crate ::TerraneForeignError
-            > (terrane_int_support::Int::from(i128::from(value))) } } (),
-            38 /* terrane-site: src/main.trn:79:13-79:35 */))
+            "witness::Connection::executions")), 38 /* terrane-site: src/main.trn:79:13-79:35 */) } as i128) })
         );
         println!(
             "{}",

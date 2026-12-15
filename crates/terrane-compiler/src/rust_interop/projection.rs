@@ -103,6 +103,8 @@ pub(crate) mod work;
 pub use super::generated_projection::{GeneratedProjectionUnit, generated_projection_units};
 pub use crate::RUSTDOC_TOOLCHAIN;
 pub(crate) use call_bindings::{BoundOperation, bound_operation};
+pub use callback_inputs::ProjectedCallbackInput;
+pub(crate) use checked_calls::{NativeDispatch, NativeInvocation, NativeOperation};
 pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
 pub(crate) use resolution_batch::ProjectionBatch;
@@ -172,12 +174,12 @@ use rustdoc_support::{
 #[cfg(test)]
 use source_rendering::collect_source_foreign;
 pub(crate) use source_rendering::{
-    BindingNominals, ProjectedNamespace, binding_namespace, binding_nominal_namespace,
-    projected_member_is_demanded,
+    BindingNominals, NamespaceCallable, ProjectedNamespace, binding_namespace,
+    binding_nominal_namespace, projected_member_filter,
 };
 use source_rendering::{
     append_required_nominal_units, collect_foreign_function, foreign_aliases,
-    inventory_member_syntax_gap, projected_item_for_foreign, projected_item_functions,
+    inventory_member_syntax_gap, projected_item_for_foreign,
     propagate_partial_contract_requirements, render_demand_sites, render_foreign_declaration,
     render_required_projected_declarations, render_unavailable_projection, unavailable_member_map,
     write_inventory_comment,
@@ -193,7 +195,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "415";
+const PROJECTION_SCHEMA: &str = "423";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -1020,7 +1022,7 @@ pub enum ProjectedType {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         carrier: Option<OwningCarrier>,
         rust_name: String,
-        parameters: Vec<ProjectedType>,
+        parameters: Vec<ProjectedCallbackInput>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         native_bound: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1029,18 +1031,18 @@ pub enum ProjectedType {
         native_result: Option<String>,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         native_substitutions: BTreeMap<String, ProjectedType>,
-        #[serde(default)]
-        parameter_rust_types: Vec<String>,
-        #[serde(default)]
-        parameter_borrows: Vec<bool>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        admitted_shapes: Vec<Vec<ProjectedType>>,
+        admitted_shapes: Vec<Vec<ProjectedCallbackInput>>,
         #[serde(default)]
         parameters_destination_selected: bool,
         result: Box<ProjectedType>,
         invocation_mode: InvocationMode,
         is_async: bool,
         retained: bool,
+        /// Positive isolation evidence for a direct shared callback. Absence
+        /// of `'static` alone does not rule out retention.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        invocation_local: bool,
         send: bool,
         sync: bool,
     },
@@ -1049,6 +1051,13 @@ pub enum ProjectedType {
 pub use associated_types::normalize_associated_result;
 
 impl ProjectedType {
+    fn vector(item: Self) -> Self {
+        Self::Sequence {
+            rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
+            item: Box::new(item),
+        }
+    }
+
     fn is_terrane_scalar(&self) -> bool {
         matches!(
             self,
@@ -1215,8 +1224,10 @@ impl ProjectedType {
                 result,
                 ..
             } => {
-                parameters.iter().any(Self::contains_opaque)
-                    || admitted_shapes.iter().flatten().any(Self::contains_opaque)
+                parameters
+                    .iter()
+                    .chain(admitted_shapes.iter().flatten())
+                    .any(|input| input.ty.contains_opaque())
                     || result.contains_opaque()
             }
             _ => false,
@@ -1251,11 +1262,8 @@ impl ProjectedType {
             } => {
                 parameters
                     .iter()
-                    .any(|parameter| parameter.contains_generic(generic))
-                    || admitted_shapes
-                        .iter()
-                        .flatten()
-                        .any(|parameter| parameter.contains_generic(generic))
+                    .chain(admitted_shapes.iter().flatten())
+                    .any(|input| input.ty.contains_generic(generic))
                     || result.contains_generic(generic)
             }
             _ => false,
@@ -1286,11 +1294,10 @@ impl ProjectedType {
                 result,
                 ..
             } => {
-                parameters.iter().any(Self::contains_open_generic)
-                    || admitted_shapes
-                        .iter()
-                        .flatten()
-                        .any(Self::contains_open_generic)
+                parameters
+                    .iter()
+                    .chain(admitted_shapes.iter().flatten())
+                    .any(|input| input.ty.contains_open_generic())
                     || result.contains_open_generic()
             }
             _ => false,
@@ -1358,7 +1365,7 @@ impl ProjectedType {
                         " from {}",
                         parameters
                             .iter()
-                            .map(Self::terrane_name)
+                            .map(|input| input.ty.terrane_name())
                             .collect::<Vec<_>>()
                             .join(", ")
                     )
@@ -1391,45 +1398,6 @@ impl ProjectedType {
             | Self::Foreign { .. } => true,
             _ => false,
         }
-    }
-
-    pub(crate) fn has_identity_callback_borrow(&self, reference: &syn::TypeReference) -> bool {
-        // `str` and slices project to owned source containers, unlike borrows of
-        // String/Vec themselves. They need a bounded read snapshot, not aliasing.
-        match self {
-            Self::String | Self::Bytes => {
-                let syn::Type::Path(path) = reference.elem.as_ref() else {
-                    return false;
-                };
-                path.path.segments.last().is_some_and(|segment| {
-                    segment.ident
-                        == if matches!(self, Self::String) {
-                            "String"
-                        } else {
-                            "Vec"
-                        }
-                })
-            }
-            Self::Generic { .. } => true,
-            _ => self.has_identity_representation(),
-        }
-    }
-
-    pub(crate) fn has_unsupported_mutable_callback_borrow(&self) -> bool {
-        let Self::Callback {
-            parameters,
-            parameter_rust_types,
-            parameter_borrows,
-            ..
-        } = self
-        else {
-            return false;
-        };
-        parameters.iter().zip(parameter_rust_types).enumerate().any(|(index, (parameter, native))| {
-            parameter_borrows.get(index) == Some(&true)
-                && matches!(syn::parse_str::<syn::Type>(native), Ok(syn::Type::Reference(reference))
-                    if reference.mutability.is_some() && !parameter.has_identity_callback_borrow(&reference))
-        })
     }
 
     pub(crate) fn needs_borrowed_leaf_conversion(&self) -> bool {
@@ -1491,10 +1459,10 @@ impl UnavailableProjection {
     }
 }
 
-fn collect_nested_projected_types(
-    ty: &ProjectedType,
+fn collect_nested_projected_types<'a>(
+    ty: &'a ProjectedType,
     name: &str,
-    candidates: &mut Vec<ProjectedType>,
+    candidates: &mut Vec<&'a ProjectedType>,
 ) {
     if matches!(
         ty,
@@ -1506,7 +1474,7 @@ fn collect_nested_projected_types(
             ..
         } if candidate == name
     ) {
-        candidates.push(ty.clone());
+        candidates.push(ty);
     }
     match ty {
         ProjectedType::Sequence { item, .. }
@@ -1541,23 +1509,12 @@ fn collect_nested_projected_types(
             parameters, result, ..
         } => {
             for parameter in parameters {
-                collect_nested_projected_types(parameter, name, candidates);
+                collect_nested_projected_types(&parameter.ty, name, candidates);
             }
             collect_nested_projected_types(result, name, candidates);
         }
         _ => {}
     }
-}
-
-fn collect_function_projected_types(
-    function: &ProjectedFunction,
-    name: &str,
-    candidates: &mut Vec<ProjectedType>,
-) {
-    for parameter in &function.parameters {
-        collect_nested_projected_types(&parameter.ty, name, candidates);
-    }
-    collect_nested_projected_types(&function.result, name, candidates);
 }
 
 fn projected_type_owner(ty: &ProjectedType) -> Option<&str> {
@@ -1611,12 +1568,12 @@ impl Projection {
     /// or unsupported associated references.
     pub fn normalize_associated_result(
         &self,
-        operation: &ProjectedFunction,
+        result: &ProjectedType,
         substitutions: &BTreeMap<String, ProjectedType>,
         oracle: Option<&crate::rust_interop::ProjectionOracle<'_>>,
     ) -> Result<ProjectedType, AssociatedNormalizationError> {
         normalize_associated_result(
-            operation,
+            result,
             substitutions,
             self.dependencies
                 .iter()
@@ -1632,11 +1589,11 @@ impl Projection {
     /// cyclic, or otherwise unsupported.
     pub fn associated_equality_obligations(
         &self,
-        operation: &ProjectedFunction,
+        result: &ProjectedType,
         substitutions: &BTreeMap<String, ProjectedType>,
         oracle: Option<&crate::rust_interop::ProjectionOracle<'_>>,
     ) -> Result<Vec<ProjectedAssociatedEqualityObligation>, AssociatedNormalizationError> {
-        associated_types::associated_equality_obligations(self, operation, substitutions, oracle)
+        associated_types::associated_equality_obligations(self, result, substitutions, oracle)
     }
 
     pub(crate) fn declaration_namespaces(
@@ -1644,7 +1601,12 @@ impl Projection {
         imports: &BTreeMap<String, BTreeSet<String>>,
         demands: &ProjectedMemberDemands,
     ) -> Result<(Vec<ProjectedNamespace<'_>>, ProjectedMemberDemands), String> {
-        let (units, demands) = source_rendering::projected_namespaces(self, imports, demands)?;
+        let (units, demands) = source_rendering::projected_namespaces(
+            self,
+            imports,
+            demands,
+            source_rendering::NamespaceView::Declarations,
+        )?;
         let nodes = units
             .into_iter()
             .map(|unit| {
@@ -1686,8 +1648,12 @@ impl Projection {
         allow_namespace_cycles: bool,
         unavailable_members: Option<&UnavailableMemberMap<'_>>,
     ) -> Result<Vec<(String, String)>, String> {
-        let (units, demands) =
-            source_rendering::projected_namespaces(self, imports, demanded_members)?;
+        let (units, demands) = source_rendering::projected_namespaces(
+            self,
+            imports,
+            demanded_members,
+            source_rendering::NamespaceView::Inventory,
+        )?;
         let sources = units
             .into_iter()
             .map(|unit| {
@@ -1722,7 +1688,10 @@ impl Projection {
                         name,
                     );
                 }
-                for item in unit.callables {
+                for callable in unit.callables {
+                    let NamespaceCallable::Inventory(item) = callable else {
+                        unreachable!("inventory view selects discovery records")
+                    };
                     source_rendering::render_callable_declaration(&mut text, item, &types);
                 }
                 (unit.namespace, text, dependencies)
@@ -1807,8 +1776,7 @@ impl Projection {
                         .iter()
                         .chain(static_methods)
                         .filter(|function| {
-                            crate::rust_interop::projection::conversions::from_destination(function)
-                                .is_none()
+                            !conversions::is_from_conversion(function)
                                 && inventory_member_syntax_gap(function).is_none()
                         })
                         .map(|function| function.name.clone())
@@ -2177,14 +2145,15 @@ impl Projection {
             .iter()
             .flat_map(|dependency| &dependency.items)
         {
-            let (methods, fields) = match &item.kind {
-                ProjectedKind::ForeignType {
-                    methods, fields, ..
-                } => (methods, fields.as_slice()),
-                ProjectedKind::Enum { methods, .. } => (methods, &[][..]),
+            let fields = match &item.kind {
+                ProjectedKind::ForeignType { fields, .. } => fields.as_slice(),
+                ProjectedKind::Enum { .. } => &[],
                 _ => continue,
             };
-            if methods.is_empty() && fields.is_empty() {
+            let Some(slots) = self.checked_calls.nominal_slots(item) else {
+                continue;
+            };
+            if slots.members.is_empty() && fields.is_empty() {
                 continue;
             }
             let names = members
@@ -2192,7 +2161,13 @@ impl Projection {
                 .or_default()
                 .entry(item.name.clone())
                 .or_default();
-            names.extend(methods.iter().map(|method| method.name.clone()));
+            names.extend(
+                slots
+                    .members
+                    .iter()
+                    .filter(|(_, slots)| slots.iter().any(|slot| !slot.is_static))
+                    .map(|(name, _)| name.clone()),
+            );
             names.extend(fields.iter().map(|field| field.name.clone()));
         }
         members
@@ -2265,11 +2240,8 @@ impl Projection {
         &self,
         namespace: &str,
         name: &str,
-    ) -> Option<&ProjectedFunction> {
-        match &self.item(namespace, name)?.kind {
-            ProjectedKind::ForeignType { constructor, .. } => constructor.as_ref(),
-            _ => None,
-        }
+    ) -> Option<&NativeOperation> {
+        bound_operation(self.bind_native_constructor(namespace, name))
     }
 
     pub(crate) fn projected_payload_selector<'a>(
@@ -2278,35 +2250,59 @@ impl Projection {
         owner: &str,
         member: &str,
     ) -> Option<&'a str> {
-        let ProjectedKind::ForeignType {
-            fields,
-            methods,
-            static_methods,
-            ..
-        } = &self.item(namespace, owner)?.kind
-        else {
+        let item = self.item(namespace, owner)?;
+        let ProjectedKind::ForeignType { fields, .. } = &item.kind else {
             return None;
         };
-        let ty = fields
-            .iter()
-            .find(|field| field.name == member)
-            .map(|field| &field.ty)
-            .or_else(|| {
-                methods
-                    .iter()
-                    .chain(static_methods)
-                    .find(|method| method.name == member)
-                    .map(|method| &method.result)
-            })?;
-        Self::payload_selector(ty)
+        if let Some(field) = fields.iter().find(|field| field.name == member) {
+            return Self::payload_selector(&field.ty);
+        }
+        Self::declared_payload_selector(self.member_contract(item, member)?.return_type.as_ref()?)
     }
 
-    pub(crate) fn payload_selector(ty: &ProjectedType) -> Option<&str> {
+    fn payload_selector(ty: &ProjectedType) -> Option<&str> {
         match ty {
             ProjectedType::Generic(name) => Some(name),
             ProjectedType::Optional(inner)
             | ProjectedType::InvocationScoped { owned: inner, .. } => Self::payload_selector(inner),
             _ => None,
+        }
+    }
+
+    pub(crate) fn declared_payload_selector(ty: &crate::semantics::ValueType) -> Option<&str> {
+        use crate::semantics::ValueType;
+        match ty {
+            ValueType::ProjectedGeneric(name) => Some(name),
+            ValueType::Optional(inner) => Self::declared_payload_selector(inner),
+            ValueType::Reference(inner) | ValueType::MutableReference(inner) => {
+                Self::declared_payload_selector(inner.value_type_ref())
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn constructor_declaration(
+        &self,
+        namespace: &str,
+        owner: &str,
+    ) -> Option<&crate::semantics::FunctionContract> {
+        self.member_contract(self.item(namespace, owner)?, "construct")
+    }
+
+    fn member_contract(
+        &self,
+        item: &ProjectedItem,
+        member: &str,
+    ) -> Option<&crate::semantics::FunctionContract> {
+        let slots = self.checked_calls.nominal_slots(item)?;
+        let slot = if member == "construct" {
+            slots.constructor.as_ref()?
+        } else {
+            slots.members.get(member)?.first()?
+        };
+        match self.checked_calls.member_signature(item, member, slot)? {
+            checked_calls::PublishedSignature::Contract(source, _) => Some(source),
+            checked_calls::PublishedSignature::Scalar(_) => None,
         }
     }
 
@@ -2316,40 +2312,30 @@ impl Projection {
         namespace: &str,
         name: &str,
     ) -> Option<(String, String)> {
-        let item = self.item(namespace, name)?;
-        let (owner_path, owner_name) = match &item.kind {
-            ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. } => {
-                return Some((item.namespace.clone(), item.name.clone()));
-            }
-            ProjectedKind::Function(function) => match &function.result {
-                ProjectedType::InvocationScoped { owned, .. } => {
-                    return self.borrowed_scope_owner(owned);
-                }
-                ProjectedType::Foreign {
-                    rust_path,
-                    base_rust_path,
-                    name,
-                    ..
-                } => (
-                    if base_rust_path.is_empty() {
-                        rust_path
-                    } else {
-                        base_rust_path
-                    },
-                    name,
-                ),
-                _ => return None,
-            },
-            ProjectedKind::Interface(_) | ProjectedKind::Macro(_) => return None,
+        if let Some(item) = self.item(namespace, name)
+            && matches!(
+                item.kind,
+                ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. }
+            )
+        {
+            return Some((item.namespace.clone(), item.name.clone()));
+        }
+        // Member demand belongs to the published declaration. A missing
+        // implementation must not hide the result's members during inference.
+        Self::declared_result_owner(self.checked_calls.free_declaration(namespace, name)?)
+    }
+
+    fn declared_result_owner(
+        contract: &crate::semantics::FunctionContract,
+    ) -> Option<(String, String)> {
+        use crate::semantics::ValueType;
+        let result = contract.return_type.as_ref()?;
+        let (ValueType::Object(owner) | ValueType::InvocationScopedNative { family: owner, .. }) =
+            result
+        else {
+            return None;
         };
-        projected_item_for_native_owner(
-            self.dependencies
-                .iter()
-                .flat_map(|dependency| &dependency.items),
-            owner_name,
-            owner_path,
-        )
-        .map(|candidate| (candidate.namespace.clone(), candidate.name.clone()))
+        Some((owner.namespace.clone(), owner.name.clone()))
     }
 
     pub(crate) fn projected_member_result_owner(
@@ -2360,38 +2346,15 @@ impl Projection {
     ) -> Option<(String, String)> {
         let item = self.item(namespace, owner)?;
         let result = match &item.kind {
-            ProjectedKind::ForeignType {
-                methods,
-                static_methods,
-                constants,
-                ..
-            }
-            | ProjectedKind::Enum {
-                methods,
-                static_methods,
-                constants,
-                ..
-            } => {
-                if let Some(constant) = constants.iter().find(|constant| constant.name == member) {
-                    &constant.ty
-                } else {
-                    &methods
-                        .iter()
-                        .chain(static_methods)
-                        .find(|function| function.name == member)?
-                        .result
-                }
-            }
+            ProjectedKind::ForeignType { constants, .. }
+            | ProjectedKind::Enum { constants, .. } => constants
+                .iter()
+                .find(|constant| constant.name == member)
+                .map(|constant| &constant.ty),
             _ => return None,
         };
-        let result = match result {
-            ProjectedType::InvocationScoped { owned, .. } => {
-                if matches!(owned.as_ref(), ProjectedType::Optional(_)) {
-                    return self.borrowed_scope_owner(owned);
-                }
-                owned.as_ref()
-            }
-            result => result,
+        let Some(result) = result else {
+            return Self::declared_result_owner(self.member_contract(item, member)?);
         };
         let ProjectedType::Foreign {
             rust_path,
@@ -2418,38 +2381,6 @@ impl Projection {
             .map(|candidate| (candidate.namespace.clone(), candidate.name.clone()))
     }
 
-    pub(crate) fn projected_member_scoped_family_owner(
-        &self,
-        namespace: &str,
-        owner: &str,
-        member: &str,
-    ) -> Option<(String, String)> {
-        let item = self.item(namespace, owner)?;
-        let result = match &item.kind {
-            ProjectedKind::ForeignType {
-                methods,
-                static_methods,
-                ..
-            }
-            | ProjectedKind::Enum {
-                methods,
-                static_methods,
-                ..
-            } => {
-                &methods
-                    .iter()
-                    .chain(static_methods)
-                    .find(|function| function.name == member)?
-                    .result
-            }
-            _ => return None,
-        };
-        let ProjectedType::InvocationScoped { owned, .. } = result else {
-            return None;
-        };
-        self.borrowed_scope_owner(owned)
-    }
-
     pub(crate) fn item_ambiguity(&self, namespace: &str, name: &str) -> Option<String> {
         let mut paths = self
             .dependencies
@@ -2473,60 +2404,39 @@ impl Projection {
     #[must_use]
     pub(crate) fn projected_type(&self, namespace: &str, name: &str) -> Option<ProjectedType> {
         let mut candidates = Vec::new();
-        let mut declaration = None;
-        for item in self
+        let mut declarations = self
             .dependencies
             .iter()
             .flat_map(|dependency| &dependency.items)
-            .filter(|item| item.namespace == namespace)
-        {
-            match &item.kind {
-                ProjectedKind::Function(projected) => {
-                    collect_function_projected_types(projected, name, &mut candidates);
-                }
-                ProjectedKind::Macro(_) => {}
-                ProjectedKind::ForeignType {
-                    methods,
-                    static_methods,
-                    ..
-                }
-                | ProjectedKind::Enum {
-                    methods,
-                    static_methods,
-                    ..
-                } => {
-                    if item.name == name {
-                        if declaration.is_some() {
-                            return None;
-                        }
-                        declaration = Some(
-                            if let ProjectedKind::ForeignType {
-                                constructor: Some(constructor),
-                                ..
-                            } = &item.kind
-                            {
-                                constructor.result.clone()
-                            } else {
-                                ProjectedType::Foreign {
-                                    rust_path: item.rust_path.clone(),
-                                    name: item.name.clone(),
-                                    base_rust_path: item.rust_path.clone(),
-                                    arguments: Vec::new(),
-                                }
-                            },
-                        );
-                    }
-                    for method in methods.iter().chain(static_methods) {
-                        collect_function_projected_types(method, name, &mut candidates);
-                    }
-                }
-                ProjectedKind::Interface(interface) => {
-                    for method in &interface.methods {
-                        collect_function_projected_types(&method.function, name, &mut candidates);
-                    }
-                }
-            }
+            .filter(|item| {
+                item.namespace == namespace
+                    && item.name == name
+                    && matches!(
+                        item.kind,
+                        ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. }
+                    )
+            });
+        let first = declarations.next();
+        if declarations.next().is_some() {
+            return None;
         }
+        let declaration = first.map(|item| {
+            self.projected_constructor(namespace, name).map_or_else(
+                || ProjectedType::Foreign {
+                    rust_path: item.rust_path.clone(),
+                    name: item.name.clone(),
+                    base_rust_path: item.rust_path.clone(),
+                    arguments: Vec::new(),
+                },
+                |constructor| constructor.result.clone(),
+            )
+        });
+        self.checked_calls.collect_signature_types(
+            self.resolved_build_id(),
+            namespace,
+            name,
+            &mut candidates,
+        );
         // A signature can use the same source spelling for an unrelated Rust
         // owner. Only an exact path or a proven nominal re-export identifies
         // the same owner; a type alias can change the generic arguments.
@@ -2545,7 +2455,7 @@ impl Projection {
                 return None;
             }
         }
-        let mut instantiated = declaration.iter().chain(&candidates).filter(
+        let mut instantiated = declaration.iter().chain(candidates.iter().copied()).filter(
             |ty| matches!(ty, ProjectedType::Foreign { arguments, .. } if !arguments.is_empty()),
         );
         if let Some(first) = instantiated.next()
@@ -2553,7 +2463,7 @@ impl Projection {
         {
             return Some(first.clone());
         }
-        declaration.or_else(|| candidates.into_iter().next())
+        declaration.or_else(|| candidates.first().copied().cloned())
     }
 
     #[must_use]
@@ -2642,128 +2552,6 @@ impl Projection {
             .map(|item| item.rust_path.as_str())
     }
 
-    #[must_use]
-    pub fn method(
-        &self,
-        namespace: &str,
-        type_name: &str,
-        method_name: &str,
-        is_static: bool,
-    ) -> Option<&ProjectedFunction> {
-        self.method_for_native(namespace, type_name, None, method_name, is_static, false)
-    }
-
-    pub(crate) fn method_for_native(
-        &self,
-        namespace: &str,
-        type_name: &str,
-        native_projection: Option<&str>,
-        method_name: &str,
-        is_static: bool,
-        is_unsafe: bool,
-    ) -> Option<&ProjectedFunction> {
-        self.native_method_slot(
-            namespace,
-            type_name,
-            native_projection,
-            method_name,
-            is_static,
-            is_unsafe,
-        )
-        .map(|(function, _)| function)
-    }
-
-    // Select the caller-visible declaration slot, not its executable ABI.
-    // Protocol slots also identify whether Rust supplies the default body.
-    fn native_method_slot(
-        &self,
-        namespace: &str,
-        type_name: &str,
-        native_projection: Option<&str>,
-        method_name: &str,
-        is_static: bool,
-        is_unsafe: bool,
-    ) -> Option<(&ProjectedFunction, Option<bool>)> {
-        let rust_path =
-            native_projection.or_else(|| self.foreign_rust_path(namespace, type_name))?;
-        let base_rust_path = rust_path
-            .split_once('<')
-            .map_or(rust_path, |(base, _)| base);
-        self.dependencies
-            .iter()
-            .flat_map(|dependency| &dependency.items)
-            .find(|item| {
-                item.namespace == namespace
-                    && item.name == type_name
-                    && (item
-                        .rust_path
-                        .split_once('<')
-                        .map_or(item.rust_path.as_str(), |(base, _)| base)
-                        == base_rust_path
-                        || Self::unqualified_rust_type(&item.rust_path)
-                            == Self::unqualified_rust_type(rust_path)
-                        || projected_owner_path_matches(
-                            &self.canonical_native_type(&item.rust_path),
-                            &self.canonical_native_type(base_rust_path),
-                        )
-                        || self.native_alias_constructor_matches(&item.rust_path, rust_path))
-            })
-            .and_then(|item| match &item.kind {
-                ProjectedKind::ForeignType {
-                    methods,
-                    static_methods,
-                    ..
-                }
-                | ProjectedKind::Enum {
-                    methods,
-                    static_methods,
-                    ..
-                } => {
-                    let candidates = if is_static { static_methods } else { methods };
-                    candidates
-                        .iter()
-                        .find(|method| {
-                            method.name == method_name
-                                && method.is_unsafe == is_unsafe
-                                && native_projection.is_none_or(|owner| {
-                                    method.native_owner.as_deref().is_none_or(|native| {
-                                        let native =
-                                            native.split_once('<').map_or(native, |(base, _)| base);
-                                        let owner =
-                                            owner.split_once('<').map_or(owner, |(base, _)| base);
-                                        Self::unqualified_rust_type(native)
-                                        == Self::unqualified_rust_type(owner)
-                                        || crate::rust_ir::rust_type_constructors_match(
-                                            &self.canonical_native_type(native),
-                                            &self.canonical_native_type(owner),
-                                        )
-                                        || self.native_alias_constructor_matches(native, owner)
-                                        // A fixed native path can target a different
-                                        // constructor after proven receiver forwarding.
-                                        // Same-constructor specializations still need
-                                        // the owner match above.
-                                        || (method.native_path.is_some()
-                                            && !crate::rust_ir::rust_type_constructors_match(
-                                                &self.canonical_native_type(native),
-                                                &self.canonical_native_type(&item.rust_path),
-                                            ))
-                                    })
-                                })
-                        })
-                        .map(|method| (method, None))
-                }
-                ProjectedKind::Interface(interface) if !is_static => interface
-                    .methods
-                    .iter()
-                    .find(|method| {
-                        method.function.name == method_name
-                            && method.function.is_unsafe == is_unsafe
-                    })
-                    .map(|method| (&method.function, Some(method.provided))),
-                _ => None,
-            })
-    }
-
     pub(crate) fn constant_for_native(
         &self,
         namespace: &str,
@@ -2831,19 +2619,16 @@ impl Projection {
     /// Native error identities are effect/catch descriptors, not value conformance.
     pub(crate) fn error_type_identities(&self) -> impl Iterator<Item = (&str, &str)> {
         let paths = self
-            .dependencies
-            .iter()
-            .flat_map(|dependency| &dependency.items)
-            .flat_map(projected_item_functions)
-            .flat_map(|function| {
-                function.error.as_deref().into_iter().chain(
-                    function
-                        .conditional_factory
-                        .iter()
-                        .flat_map(|factory| &factory.awaitability)
-                        .filter_map(|candidate| candidate.error.as_deref()),
-                )
-            })
+            .checked_calls
+            .declared_errors()
+            .filter_map(|(namespace, name)| self.item(namespace, name))
+            .map(|item| item.rust_path.as_str())
+            .chain(
+                self.checked_calls
+                    .factories(self.resolved_build_id())
+                    .flat_map(|(_, factory)| &factory.awaitability)
+                    .filter_map(|candidate| candidate.error.as_deref()),
+            )
             .collect::<BTreeSet<_>>();
         self.dependencies
             .iter()
@@ -2951,23 +2736,7 @@ impl Projection {
     }
 
     #[must_use]
-    pub(crate) fn has_borrowed_async_method_named(&self, name: &str) -> bool {
-        self.dependencies.iter().any(|dependency| {
-            dependency.items.iter().any(|item| {
-                matches!(&item.kind, ProjectedKind::ForeignType { methods, .. } if methods.iter().any(|method| {
-                    method.name == name
-                        && method.is_async
-                        && matches!(
-                            method.receiver,
-                            Some(Receiver::Borrow | Receiver::MutableBorrow)
-                        )
-                }))
-            })
-        })
-    }
-
-    #[must_use]
-    pub(crate) fn is_unit_variant(&self, item: &ProjectedItem) -> bool {
+    pub(crate) fn is_unit_variant(&self, path: &str) -> bool {
         self.dependencies
             .iter()
             .flat_map(|dependency| &dependency.items)
@@ -2978,9 +2747,9 @@ impl Projection {
                         data_carrying: false,
                         ..
                     }
-                ) && item
-                    .rust_path
-                    .starts_with(&format!("{}::", candidate.rust_path))
+                ) && path
+                    .strip_prefix(&candidate.rust_path)
+                    .is_some_and(|suffix| suffix.starts_with("::"))
             })
     }
 }

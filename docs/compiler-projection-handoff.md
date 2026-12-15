@@ -5,7 +5,7 @@ record](../manual/reference/records/internals/interface-ir.yaml) and [projection
 record](../manual/reference/records/internals/projection-resolution.yaml). This note tracks the
 evidence for retiring legacy discovery, not a second statement of compiler guarantees.
 
-## Evidence and remaining gate
+## Evidence for scalar methods
 
 The checked-integer crossing is `HeaderMap.reserve`. The [executable
 caller](../tests/conformance/run/shared-native-call-arguments/src/main.trn) passes the length of
@@ -15,17 +15,23 @@ whether failed narrowing enters native code at all. These witnesses exercise the
 executable path. Separately, [interface IR tests](../crates/terrane-interface-ir/src/native/tests.rs)
 assert the declaration and binding independently, and [semantic
 tests](../crates/terrane-compiler/src/semantics/tests.rs) reject a missing binding, an absent
-free-function slot, and a different build with the same public signature. A checker test replaces
-the legacy operand spelling to verify that the published conversion wins. The closed-owner index
-test selects bindings with the legacy inventory cleared and rejects a swap between two closed
-owners with identical public signatures. It does not execute a caller.
+free-function slot, and a different build with the same public signature. The checker replays
+the published declaration and conversion without the original method. The closed-owner test
+also rejects a swap between two owners with identical public signatures.
 
-Together these checks establish more than a generated-Rust snapshot, but they do not run a
-single executable caller with legacy discovery unavailable for that crossing. Retain that
-stronger proof as a retirement criterion: execute the crossing with legacy discovery disabled,
-preserve source evaluation order, evaluate each operand once, and finish narrowing before the
-mutable guard. Keep independent expectations for the declaration and binding and retain the
-absent-slot, swapped-owner, missing-binding and wrong-build controls above.
+The stronger check is a cold caller against a previously published interface. In an isolated
+copy of the counter package, remove **all** `ReserveCounter` instance methods from the
+discovery inventory after publication. Preserve the declaration index, native bindings and
+build identity. Recompute the artifact content hash, install it without caller caches or
+prior projection history, then build and run. Require an exact projection cache hit and
+unchanged artifact bytes so rediscovery cannot turn a failed experiment into a pass.
+
+With those records absent, the counter still produces the [expected
+trace](../tests/conformance/run/shared-native-call-arguments-counter/stdout.txt). A negative
+reserve leaves the count at zero; reserving zero increments it once. The first failed `record`
+operand skips the next argument. On success, `low` runs before `high`, each once, while Rust
+receives `high` first and records `304`. Both conversions precede the mutable guard. This
+establishes the crossing, not independence from discovery for arbitrary dependency graphs.
 
 ## Criteria for retiring the old path
 
@@ -34,10 +40,12 @@ absent-slot, swapped-owner, missing-binding and wrong-build controls above.
   literal-only edit, which should repeat neither producer work nor an established proof, from a
   new generic type argument, which may require a new proof in the unchanged resolved graph
   without republishing its declarations or bindings.
-- Move free-function chain roles to a checked call-site fact before removing the remaining
-  parallel lookup. The [native result emitter](../crates/terrane-compiler/src/lowering/emitter/native_bridge/result.rs)
-  currently resolves the callee by name and reads its role from the in-memory projection
-  inventory. It does not reopen Rustdoc.
+- Keep free-function chain roles on the selected checked operation. The [native result
+  emitter](../crates/terrane-compiler/src/lowering/emitter/native_bridge/result.rs) uses that
+  role for the scoped expression. Scalar methods use the verified argument and result
+  conversions. Other calls share a `NativeInvocation`, not a `ProjectedFunction`. Receiver
+  requirements, destination templates and conditional completion proofs stay in selection.
+  Keep the written operand order separate from the native slot order in both paths.
 - Extend the binding vocabulary from [frozen surface witnesses](../crates/terrane-interface-ir/CORPUS.md)
   and the [ownership ledger](../crates/terrane-interface-ir/EXTRACTION.md), not from package-specific
   lowering branches. Existing supported calls must work through validated handoffs with executable

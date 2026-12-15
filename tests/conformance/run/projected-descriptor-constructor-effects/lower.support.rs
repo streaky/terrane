@@ -624,7 +624,7 @@ impl Marked {
 }
 pub struct Rows {
     text: String,
-    rows: Vec<(u32, u32)>,
+    rows: std::vec::Vec<(u32, u32)>,
 }
 impl Rows {
     pub fn terrane_construct(
@@ -634,6 +634,7 @@ impl Rows {
         Ok(Self {
             text: text,
             rows: rows
+                .into_vec()
                 .into_iter()
                 .map(|item| -> Result<_, crate::TerraneForeignError> {
                     Ok({
@@ -661,7 +662,7 @@ impl Rows {
                         )
                     })
                 })
-                .collect::<Result<Vec<(u32, u32)>, _>>()?,
+                .collect::<Result<std::vec::Vec<(u32, u32)>, _>>()?,
         })
     }
 }

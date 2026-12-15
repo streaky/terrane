@@ -25,11 +25,11 @@ impl Counter {
     }
 }
 impl BoxedCounterProtocol for Counter {
-    fn read(self: Box<Self>) -> terrane_int_support::Int {
-        Counter::read(&*self)
-    }
     fn increment(mut self: Box<Self>) -> terrane_int_support::Int {
         Counter::increment(&mut *self)
+    }
+    fn read(self: Box<Self>) -> terrane_int_support::Int {
+        Counter::read(&*self)
     }
 }
 impl From<Counter> for BoxedCounter {
@@ -39,28 +39,38 @@ impl From<Counter> for BoxedCounter {
 }
 impl witness::BoxedCounter for Counter {
     fn read(self: Box<Self>) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Counter>::read(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Counter>::read(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn increment(mut self: Box<Self>) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Counter>::increment(&mut *self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Counter>::increment(&mut *self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 fn rust_read(value: Counter) -> i64 {

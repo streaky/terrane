@@ -94,10 +94,7 @@ pub(super) fn invocation_scoped_sequence_impl_trait_input(
         super::rustdoc_support::rewrite_facade_projection_path(summary, public_path);
     }
     let item = project_invocation_scoped_type(item_type, index, &rendering_paths, generics, None)?;
-    Ok(Some(ProjectedType::Sequence {
-        rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
-        item: Box::new(item),
-    }))
+    Ok(Some(ProjectedType::vector(item)))
 }
 
 pub(super) fn structural_impl_trait_input(
@@ -669,7 +666,7 @@ pub(super) fn project_native_callback_input(
             ..AssociatedTypeContext::default()
         },
     )?;
-    super::callback_inputs::require_direct_interface_input(&input)?;
+    super::callback_inputs::validate_native_input(&input)?;
     Ok(input)
 }
 
@@ -1205,13 +1202,7 @@ fn project_resolved_type(
         return match collection.value_payload(&arguments)? {
             Payload::List(item) => {
                 let item = project_type_with_context(item, index, paths, generics, active)?;
-                let primitive = match &item {
-                    ProjectedType::RustInt(name) => Some(name.as_str()),
-                    _ => None,
-                };
-                if terrane_ir_interop::VectorSurface::from_primitive(primitive)
-                    == terrane_ir_interop::VectorSurface::Bytes
-                {
+                if is_byte_vector_item(&item) {
                     return Ok(ProjectedType::Bytes);
                 }
                 let rust_path = render_collection_path(
@@ -1336,6 +1327,15 @@ pub(super) fn immediate_generic_input(ty: &Type, generic: &str) -> bool {
         }
         _ => false,
     }
+}
+
+pub(super) fn is_byte_vector_item(item: &ProjectedType) -> bool {
+    let primitive = match item {
+        ProjectedType::RustInt(name) => Some(name.as_str()),
+        _ => None,
+    };
+    terrane_ir_interop::VectorSurface::from_primitive(primitive)
+        == terrane_ir_interop::VectorSurface::Bytes
 }
 
 pub(super) fn type_contains_borrowed_ref_after_aliases(

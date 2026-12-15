@@ -64,11 +64,10 @@ fn main() {
             {
                 let __terrane_owner_2 = state.clone();
                 let __terrane_shared_argument_0 = terrane_int_support::Int::from(3_i128);
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
                 let __terrane_call_result = __terrane_owner_2
                     .lock()
                     .expect("shared reference lock poisoned")
-                    .add(__terrane_shared_argument_1);
+                    .add(__terrane_shared_argument_0);
                 __terrane_call_result
             };
             return {

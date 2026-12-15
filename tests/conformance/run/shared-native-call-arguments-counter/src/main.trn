@@ -2,6 +2,10 @@ namespace app
 from /core/errors import integer-conversion-overflow
 from /deps/terrane-reserve-counter-witness import ReserveCounter as reserve-counter
 
+function traced int; value int
+    print; 'argument: ', value
+    return value
+
 function main;
     counter reserve-counter = rust
         ::terrane_reserve_counter_witness::ReserveCounter::default()
@@ -14,3 +18,9 @@ function main;
     print; 'after rejected reserve: ', (held.invocations;)
     alias.reserve; (held.invocations;)
     print; 'after reserving zero: ', (held.invocations;)
+    try
+        alias.record; low = (traced; -1), high = (traced; 9), enabled = true
+    catch integer-conversion-overflow
+        print; 'after rejected first operand: ', (held.invocations;)
+    alias.record; low = (traced; 4), high = (traced; 3), enabled = true
+    print; 'reordered result: ', (held.invocations;)

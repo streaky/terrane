@@ -3,6 +3,9 @@ alpha
 keep
 discard
 keep
+keep
+keep
 ignored
+keep
 replacement
 replacement

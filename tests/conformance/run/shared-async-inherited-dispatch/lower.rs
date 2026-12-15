@@ -378,12 +378,11 @@ fn main() {
         plain = std::sync::Arc::new(TerraneSharedCell::new(Base::terrane_construct()));
         plain_owner = plain.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = plain_owner.clone(); let
-            __terrane_shared_argument_0 = terrane_int_support::Int::from(2_i128); let
-            __terrane_shared_argument_1 = __terrane_shared_argument_0;
-            Base::__terrane_shared_async_accumulate(__terrane_shared_call_handle,
-            __terrane_shared_argument_1) }). await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = plain_owner.clone(); let __terrane_shared_argument_0 =
+            terrane_int_support::Int::from(2_i128);
+            __terrane_await(Base::__terrane_shared_async_accumulate(__terrane_shared_call_handle,
+            __terrane_shared_argument_0)). await })
         );
         value = std::sync::Arc::new(
             TerraneSharedCell::new(Base::Leaf(Leaf::terrane_construct())),
@@ -391,12 +390,11 @@ fn main() {
         owner = value.clone();
         alias = owner.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = owner.clone(); let __terrane_shared_argument_0
-            = terrane_int_support::Int::from(5_i128); let __terrane_shared_argument_1 =
-            __terrane_shared_argument_0;
-            Base::__terrane_shared_async_accumulate(__terrane_shared_call_handle,
-            __terrane_shared_argument_1) }). await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = owner.clone(); let __terrane_shared_argument_0 =
+            terrane_int_support::Int::from(5_i128);
+            __terrane_await(Base::__terrane_shared_async_accumulate(__terrane_shared_call_handle,
+            __terrane_shared_argument_0)). await })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = alias

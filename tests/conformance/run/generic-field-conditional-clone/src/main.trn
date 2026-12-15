@@ -1,12 +1,75 @@
 namespace app
-from /deps/terrane-query-witness import Holder, View
+from /core/collections import list, map, unordered-map
+from /core/errors import index-error, missing-key
+from /deps/terrane-query-witness import Holder
+
 class F of (T)
     number int = 3
+    values list of int = list; 5, 8
+
 class G
     value F of Holder
     function construct; value F of Holder
         this.value = move value
+
+class Item of (T)
+    value T
+    n int = 7
+    function construct; value T
+        this.value = move value
+
+enum result
+    found; number int
+
+function read of (T) int; items list of Item of T
+    print; items[0].n
+    return items[0].n
+
+function next-number int; items ref list of F of Holder
+    return items[0].number + 1
+
+function select-key string; name string
+    print; name
+    return 'key'
+
 function main;
     g = instance G; (instance (F of Holder);)
     f = move g.value
     print; f.number
+
+    items list of F of Holder = list; f
+    if items[0].number > 0
+        print; items[0].number + 2
+    print; (next-number; items)
+    numbers = list; items[0].number, 10, 20, 30
+    print; numbers[0], ':', numbers[items[0].number]
+    selected = instance result::found; number = items[0].number
+    match selected
+        case result::found; number
+            print; number
+    switch items[0].number
+        case 3
+            print; 'three'
+        case else
+            print; 'unexpected'
+    print; (items[0].number is a int)
+    for value in items[0].values
+        print; value
+
+    wrapped list of Item of F of Holder = list; (instance Item of F of Holder; (instance F of Holder;))
+    print; ((wrapped[0]).value).number
+    print; (read; wrapped)
+
+    ordered map of string, F of Holder = map; key=(instance F of Holder;)
+    unordered unordered-map of string, F of Holder = unordered-map; key=(instance F of Holder;)
+    held = shared ref unordered
+    selected-key = select-key; 'shared-key'
+    print; ordered[(select-key; 'ordered-key')].number, ':', held[selected-key].number
+    try
+        print; items[1].number
+    catch index-error
+        print; 'bad-index'
+    try
+        print; ordered['absent'].number
+    catch missing-key
+        print; 'bad-key'

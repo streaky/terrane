@@ -1,0 +1,26 @@
+namespace app
+from /core/concurrency import channel, channel-block
+from /deps/terrane-borrowed-future-witness import Builder
+
+async function narrowed; value Builder|none
+    if value != none
+        print; 'narrowed ', (await value.advance;)
+        print; await value.serve;
+
+async function main;
+    counter = Builder::new;
+    gate = channel; int, 0, channel-block
+    select
+        case result = await (counter.advance;)
+            print; result
+        case await gate.receiver.receive;
+            print; 'unexpected receive'
+    print; await counter.serve;
+    try
+        local = Builder::new;
+        print; 'protected ', (await (local).advance;)
+        print; await local.serve;
+        print; await (Builder::new;).advance;
+        await narrowed; (Builder::new;)
+    finally
+        print; 'finished'

@@ -1,5 +1,5 @@
 use super::super::prelude::*;
-use super::native_bridge::{InvocationSite, NativeBridgeCall};
+use super::native_bridge::InvocationSite;
 use crate::checked_program::expr::{
     CheckedCall, CheckedCallTarget, NamedOperation, TemporalOperation,
 };
@@ -182,7 +182,7 @@ impl Emitter<'_> {
     }
 
     pub(super) fn interpolation_renderer_call(&mut self, node: &SyntaxNode) -> String {
-        self.lower_bridge_call(CheckedCall::new(node, self.unit), true)
+        self.call_with_order(CheckedCall::new(node, self.unit, self.package), true)
     }
 
     #[expect(
@@ -193,7 +193,6 @@ impl Emitter<'_> {
         &mut self,
         call: CheckedCall<'_, '_>,
         argument_first: bool,
-        bridge: &NativeBridgeCall<'_>,
     ) -> String {
         let CheckedCall {
             node,
@@ -208,7 +207,11 @@ impl Emitter<'_> {
             source_method_application,
             named,
             temporal,
-        } = call.target(bridge.operation.is_some(), self.unit, self.package);
+        } = call.target(self.unit, self.package);
+        if let Some(crate::semantics::CheckedNativeCall::Scalar { binding, operands }) = call.native
+        {
+            return self.scalar_method(node, callee, arguments, binding, operands);
+        }
         if callee.kind == SyntaxKind::ConstructionExpression
             && let Some(designator) = callee.children.first()
             && let Some(value) = self.source_enum_construction(designator, arguments, node)
@@ -1880,7 +1883,23 @@ impl Emitter<'_> {
                 "{{ let mut bytes = {receiver}; {bindings} let additional = match [{part_lengths}].into_iter().try_fold(0usize, usize::checked_add) {{ Some(length) => length, None => std::process::abort() }}; if bytes.try_reserve(additional).is_err() {{ std::process::abort(); }} {extensions} bytes }}"
             );
         }
-        self.emit_invocation(
+        // Source calls and builtins never enter native region planning.
+        let mut region = false;
+        if let Some(operation) = call.native.and_then(|native| native.invocation()) {
+            if let Some(producer) = self
+                .native_regions
+                .last()
+                .and_then(|r| r.producer(node.span))
+            {
+                if let Some(staged) = &producer.staged {
+                    return staged.clone();
+                }
+            } else if let Some(plan) = self.plan_native_region(callee, operation) {
+                self.native_regions.push(plan);
+                region = true;
+            }
+        }
+        let result = self.emit_invocation(
             &InvocationSite {
                 node,
                 source_callee,
@@ -1888,9 +1907,14 @@ impl Emitter<'_> {
                 arguments,
                 source_method_application,
             },
-            bridge,
+            call,
             argument_values,
             argument_first,
-        )
+        );
+        if region {
+            self.finish_native_region(result)
+        } else {
+            result
+        }
     }
 }

@@ -2,7 +2,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
+use terrane_rust_analysis::cargo_graph::MetadataPackage;
 
+use super::package_identities::Packages;
 use super::{ProjectedDependency, ProjectionError, RustDependency};
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -20,50 +22,51 @@ pub(super) struct NamespaceOverlay {
     pub(super) target_namespace: String,
 }
 pub(super) fn namespace_overlays_from_metadata(
-    metadata: &serde_json::Value,
+    packages: &Packages<'_>,
     dependencies: &[RustDependency],
 ) -> Result<Vec<NamespaceOverlay>, ProjectionError> {
-    let packages = metadata
-        .get("packages")
-        .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| ProjectionError {
-            message: "Cargo dependency metadata has no package list".to_owned(),
-        })?;
-    let root = metadata
-        .pointer("/resolve/root")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| ProjectionError {
-            message: "Cargo dependency metadata has no resolved root package".to_owned(),
-        })?;
-    let nodes = metadata
-        .pointer("/resolve/nodes")
-        .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| ProjectionError {
-            message: "Cargo dependency metadata has no resolved dependency graph".to_owned(),
-        })?;
-    let direct = nodes
-        .iter()
-        .find(|node| node.get("id").and_then(serde_json::Value::as_str) == Some(root))
-        .and_then(|node| node.get("deps"))
-        .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| ProjectionError {
+    let graph = packages.graph;
+    let root = graph.root.ok_or_else(|| ProjectionError {
+        message: "Cargo dependency metadata has no resolved root package".to_owned(),
+    })?;
+    if !graph.nodes.contains_key(root) {
+        return Err(ProjectionError {
             message: "Cargo dependency metadata has no direct dependency graph".to_owned(),
-        })?;
+        });
+    }
     let mut overlays = Vec::new();
     for provider in dependencies {
-        let (package, node) = direct_metadata_package(packages, nodes, direct, provider)?;
-        let enabled_features = node
-            .get("features")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(serde_json::Value::as_str)
-            .collect::<BTreeSet<_>>();
+        let package_id = packages.direct(&provider.name).ok_or_else(|| ProjectionError {
+            message: format!(
+                "Cargo dependency metadata has no unambiguous resolved package for direct dependency `{}`",
+                provider.name
+            ),
+        })?;
+        let package = packages.package(package_id).ok_or_else(|| ProjectionError {
+            message: format!(
+                "Cargo dependency metadata is missing package `{package_id}` for direct dependency `{}`",
+                provider.name
+            ),
+        })?;
+        if package.name != provider.package {
+            return Err(ProjectionError {
+                message: format!(
+                    "Cargo dependency metadata resolved `{}` to unexpected package `{}`",
+                    provider.name, package.name
+                ),
+            });
+        }
+        let node = graph.nodes.get(package_id).ok_or_else(|| ProjectionError {
+            message: format!(
+                "Cargo dependency metadata has no resolved feature set for direct dependency `{}`",
+                provider.name
+            ),
+        })?;
         overlays.extend(package_namespace_overlays(
             package,
             provider,
             dependencies,
-            &enabled_features,
+            &node.features,
         )?);
     }
     overlays.sort_by(|left, right| {
@@ -88,93 +91,21 @@ pub(super) fn namespace_overlays_from_metadata(
     Ok(overlays)
 }
 
-fn direct_metadata_package<'a>(
-    packages: &'a [serde_json::Value],
-    nodes: &'a [serde_json::Value],
-    direct: &[serde_json::Value],
-    dependency: &RustDependency,
-) -> Result<(&'a serde_json::Value, &'a serde_json::Value), ProjectionError> {
-    let cargo_name = dependency.name.replace('-', "_");
-    let by_alias = direct.iter().find(|candidate| {
-        candidate
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|name| name.replace('-', "_") == cargo_name)
-    });
-    let by_package = direct
-        .iter()
-        .filter(|candidate| {
-            let package_id = candidate.get("pkg").and_then(serde_json::Value::as_str);
-            packages.iter().any(|package| {
-                package.get("id").and_then(serde_json::Value::as_str) == package_id
-                    && package.get("name").and_then(serde_json::Value::as_str)
-                        == Some(dependency.package.as_str())
-            })
-        })
-        .collect::<Vec<_>>();
-    let resolved = by_alias.or_else(|| {
-        let [candidate] = by_package.as_slice() else {
-            return None;
-        };
-        Some(*candidate)
-    });
-    let package_id = resolved
-        .and_then(|candidate| candidate.get("pkg"))
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| ProjectionError {
-            message: format!(
-                "Cargo dependency metadata has no unambiguous resolved package for direct dependency `{}`",
-                dependency.name
-            ),
-        })?;
-    let package = packages
-        .iter()
-        .find(|package| package.get("id").and_then(serde_json::Value::as_str) == Some(package_id))
-        .ok_or_else(|| ProjectionError {
-            message: format!(
-                "Cargo dependency metadata is missing package `{package_id}` for direct dependency `{}`",
-                dependency.name
-            ),
-        })?;
-    if package.get("name").and_then(serde_json::Value::as_str) != Some(dependency.package.as_str())
-    {
-        return Err(ProjectionError {
-            message: format!(
-                "Cargo dependency metadata resolved `{}` to unexpected package `{}`",
-                dependency.name,
-                package
-                    .get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("<unknown>")
-            ),
-        });
-    }
-    let node = nodes
-        .iter()
-        .find(|node| node.get("id").and_then(serde_json::Value::as_str) == Some(package_id))
-        .ok_or_else(|| ProjectionError {
-            message: format!(
-                "Cargo dependency metadata has no resolved feature set for direct dependency `{}`",
-                dependency.name
-            ),
-        })?;
-    Ok((package, node))
-}
-
 fn package_namespace_overlays(
-    package: &serde_json::Value,
+    package: &MetadataPackage,
     provider: &RustDependency,
     dependencies: &[RustDependency],
-    enabled_features: &BTreeSet<&str>,
+    enabled_features: &[String],
 ) -> Result<Vec<NamespaceOverlay>, ProjectionError> {
     let Some(declarations) = package
-        .pointer("/metadata/terrane/namespace-overlays")
+        .metadata
+        .pointer("/terrane/namespace-overlays")
         .filter(|value| !value.is_null())
     else {
         return Ok(Vec::new());
     };
     let declarations =
-        serde_json::from_value::<Vec<NamespaceOverlayMetadata>>(declarations.clone()).map_err(
+        Vec::<NamespaceOverlayMetadata>::deserialize(declarations).map_err(
             |error| ProjectionError {
                 message: format!(
                     "Rust dependency `{}` has invalid `package.metadata.terrane.namespace-overlays`: {error}",
@@ -184,7 +115,7 @@ fn package_namespace_overlays(
         )?;
     let mut overlays = Vec::new();
     for declaration in declarations {
-        if !enabled_features.contains(declaration.feature.as_str()) {
+        if !enabled_features.contains(&declaration.feature) {
             continue;
         }
         let source_module =
@@ -194,25 +125,23 @@ fn package_namespace_overlays(
                     provider.name, declaration.module
                 ),
             })?;
-        let targets = dependencies
+        let mut targets = dependencies
             .iter()
-            .filter(|dependency| dependency.package == declaration.target_package)
-            .collect::<Vec<_>>();
-        let [target] = targets.as_slice() else {
+            .filter(|dependency| dependency.package == declaration.target_package);
+        let target = targets.next().ok_or_else(|| ProjectionError {
+            message: format!(
+                "Rust dependency `{}` namespace overlay targets undeclared package `{}`",
+                provider.name, declaration.target_package
+            ),
+        })?;
+        if targets.next().is_some() {
             return Err(ProjectionError {
-                message: if targets.is_empty() {
-                    format!(
-                        "Rust dependency `{}` namespace overlay targets undeclared package `{}`",
-                        provider.name, declaration.target_package
-                    )
-                } else {
-                    format!(
-                        "Rust dependency `{}` namespace overlay target package `{}` has multiple direct aliases",
-                        provider.name, declaration.target_package
-                    )
-                },
+                message: format!(
+                    "Rust dependency `{}` namespace overlay target package `{}` has multiple direct aliases",
+                    provider.name, declaration.target_package
+                ),
             });
-        };
+        }
         if provider.name == target.name {
             return Err(ProjectionError {
                 message: format!(

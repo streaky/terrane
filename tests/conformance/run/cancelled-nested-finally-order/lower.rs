@@ -52,15 +52,16 @@ async fn blocked() -> String {
                         .unwrap_or(TerraneCompletion::Normal);
                     let __terrane_finally_1: TerraneCompletion<String> = async {
                         let _ = inner
-                            .insert(
+                            .insert({
+                                let __terrane_shared_argument_0 = String::from("inner");
                                 __terrane_traced_completion!(
                                     __terrane_await({ let __terrane_future =
-                                    echo_after_yield(String::from("inner")); async move {
+                                    echo_after_yield(__terrane_shared_argument_0); async move {
                                     __terrane_raised_err(__terrane_future. await,
                                     1 /* terrane-site: src/main.trn:10:28-10:52 */) } }).
                                     await, 1 /* terrane-site: src/main.trn:10:28-10:52 */
-                                ),
-                            );
+                                )
+                            });
                         println!(
                             "{}", terrane_scalar_support::scalar_text(&inner.as_ref()
                             .expect("flow-proven available binding"))
@@ -123,13 +124,14 @@ async fn blocked() -> String {
         .unwrap_or(TerraneCompletion::Normal);
     let __terrane_finally_0: TerraneCompletion<String> = async {
         let _ = outer
-            .insert(
+            .insert({
+                let __terrane_shared_argument_0 = String::from("outer");
                 __terrane_traced_completion!(
                     __terrane_await({ let __terrane_future =
-                    echo_after_yield(String::from("outer")); async move {
+                    echo_after_yield(__terrane_shared_argument_0); async move {
                     __terrane_raised_err(__terrane_future. await, 2 /* terrane-site: src/main.trn:13:26-13:50 */) } }). await, 2 /* terrane-site: src/main.trn:13:26-13:50 */
-                ),
-            );
+                )
+            });
         println!(
             "{}", terrane_scalar_support::scalar_text(&outer.as_ref()
             .expect("flow-proven available binding"))

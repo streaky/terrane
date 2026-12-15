@@ -31,17 +31,20 @@ fn main() {
                                 .get()
                                 .map({
                                     move |borrowed_argument_0| {
-                                        match || -> Result<_, crate::TerraneForeignError> {
+                                        {
                                             let callback_value = payload_value(borrowed_argument_0);
-                                            Ok(
+                                            (|| Ok::<
+                                                _,
+                                                crate::TerraneForeignError,
+                                            >(
                                                 terrane_int_support::coerce::<i64>(&callback_value)
                                                     .map_err(|error| crate::TerraneForeignError(
                                                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                     ))?,
-                                            )
-                                        }() {
-                                            Ok(value) => value,
-                                            Err(error) => std::panic::panic_any(error.0),
+                                            ))()
+                                                .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                    std::boxed::Box::new(error.render()),
+                                                ))
                                         }
                                     }
                                 }),

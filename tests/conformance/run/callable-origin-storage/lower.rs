@@ -110,7 +110,7 @@ fn choose(
                 &'run String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -125,7 +125,7 @@ fn choose(
                 &'run String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -142,7 +142,7 @@ fn choose(
                 &'run String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -163,7 +163,7 @@ fn choose(
                     &'run String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -192,7 +192,7 @@ fn choose(
                             &'run String,
                             &'loan String,
                             &'run String,
-                            Option<&'run &'loan ()>,
+                            std::marker::PhantomData<(&'run &'loan (),)>,
                         ) -> std::pin::Pin<
                                 Box<
                                     dyn Future<
@@ -206,7 +206,15 @@ fn choose(
                         argument_2,
                         argument_3,
                         _|
-                    { callable(argument_0, argument_1, argument_2, argument_3, None) });
+                    {
+                        callable(
+                            argument_0,
+                            argument_1,
+                            argument_2,
+                            argument_3,
+                            std::marker::PhantomData,
+                        )
+                    });
                     __terrane_callable
                 }
             }
@@ -219,7 +227,7 @@ fn choose(
                             &'run String,
                             &'loan String,
                             &'run String,
-                            Option<&'run &'loan ()>,
+                            std::marker::PhantomData<(&'run &'loan (),)>,
                         ) -> std::pin::Pin<
                                 Box<
                                     dyn Future<
@@ -233,7 +241,15 @@ fn choose(
                         argument_2,
                         argument_3,
                         _|
-                    { callable(argument_0, argument_1, argument_2, argument_3, None) });
+                    {
+                        callable(
+                            argument_0,
+                            argument_1,
+                            argument_2,
+                            argument_3,
+                            std::marker::PhantomData,
+                        )
+                    });
                     __terrane_callable
                 }
             }
@@ -257,7 +273,15 @@ fn choose(
                 argument_1,
                 argument_2,
                 argument_3|
-            { callable(argument_0, argument_1, argument_2, argument_3, None) });
+            {
+                callable(
+                    argument_0,
+                    argument_1,
+                    argument_2,
+                    argument_3,
+                    std::marker::PhantomData,
+                )
+            });
             __terrane_callable
         }
     };
@@ -302,7 +326,7 @@ async fn sequences(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -318,7 +342,7 @@ async fn sequences(index: terrane_int_support::Int) {
             &'loan String,
             &'loan String,
             &'run String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -333,7 +357,7 @@ async fn sequences(index: terrane_int_support::Int) {
             &'loan String,
             &'loan String,
             &'run String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -348,7 +372,7 @@ async fn sequences(index: terrane_int_support::Int) {
             &'loan String,
             &'loan String,
             &'run String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -372,7 +396,7 @@ async fn sequences(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -384,18 +408,18 @@ async fn sequences(index: terrane_int_support::Int) {
     >::new(
         vec![
             { let __terrane_callable : std::sync::Arc < dyn for <'run, 'loan > Fn(&'loan
-            String, &'loan String, &'loan String, &'run String, Option <&'run &'loan() >)
-            -> std::pin::Pin < Box < dyn Future < Output =
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List <&'loan String >> + 'run >> + Send + Sync >
             = std::sync::Arc::new(move | argument_0, argument_1, argument_2, argument_3,
             _ | { Box::pin(left(argument_0, argument_1, argument_2, argument_3)) as _ });
             __terrane_callable }, { let __terrane_callable : std::sync::Arc < dyn for
             <'run, 'loan > Fn(&'loan String, &'loan String, &'loan String, &'run String,
-            Option <&'run &'loan() >) -> std::pin::Pin < Box < dyn Future < Output =
-            terrane_collection_support::List <&'loan String >> + 'run >> + Send + Sync >
-            = std::sync::Arc::new(move | argument_0, argument_1, argument_2, argument_3,
-            _ | { Box::pin(middle(argument_0, argument_1, argument_2, argument_3)) as _
-            }); __terrane_callable }
+            std::marker::PhantomData < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn
+            Future < Output = terrane_collection_support::List <&'loan String >> + 'run
+            >> + Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
+            argument_2, argument_3, _ | { Box::pin(middle(argument_0, argument_1,
+            argument_2, argument_3)) as _ }); __terrane_callable }
         ],
     );
     {
@@ -406,7 +430,7 @@ async fn sequences(index: terrane_int_support::Int) {
                     &'loan String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -462,7 +486,7 @@ async fn sequences(index: terrane_int_support::Int) {
                     &'loan String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -499,7 +523,7 @@ async fn sequences(index: terrane_int_support::Int) {
                     &'loan String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -536,9 +560,11 @@ async fn sequences(index: terrane_int_support::Int) {
         };
         __terrane_result
     };
-    from_get = __terrane_await(get(&a, &b, &c, &spare, None)).await;
-    from_index = __terrane_await(indexed(&a, &b, &c, &spare, None)).await;
-    from_remove = __terrane_await(removed(&a, &b, &c, &spare, None)).await;
+    from_get = __terrane_await(get(&a, &b, &c, &spare, std::marker::PhantomData)).await;
+    from_index = __terrane_await(indexed(&a, &b, &c, &spare, std::marker::PhantomData))
+        .await;
+    from_remove = __terrane_await(removed(&a, &b, &c, &spare, std::marker::PhantomData))
+        .await;
     moved = spare;
     println!(
         "{}{}{}{}{}", terrane_scalar_support::scalar_text(&moved), String::from(":"),
@@ -569,7 +595,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'run String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -584,7 +610,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -599,7 +625,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'run String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -615,7 +641,7 @@ async fn stored_join(index: terrane_int_support::Int) {
             &'loan String,
             &'loan String,
             &'run String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -631,7 +657,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -648,7 +674,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -666,7 +692,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -684,7 +710,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -710,7 +736,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'run String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -731,7 +757,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                     &'loan String,
                     &'run String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -757,7 +783,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                     &'run String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -785,7 +811,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                         &'loan String,
                         &'loan String,
                         &'run String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -799,7 +825,15 @@ async fn stored_join(index: terrane_int_support::Int) {
                     argument_2,
                     argument_3,
                     _|
-                { callable(argument_0, argument_1, argument_2, argument_3, None) });
+                {
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        argument_3,
+                        std::marker::PhantomData,
+                    )
+                });
                 __terrane_callable
             }
         }
@@ -812,7 +846,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                         &'loan String,
                         &'loan String,
                         &'run String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -826,7 +860,15 @@ async fn stored_join(index: terrane_int_support::Int) {
                     argument_2,
                     argument_3,
                     _|
-                { callable(argument_0, argument_1, argument_2, argument_3, None) });
+                {
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        argument_3,
+                        std::marker::PhantomData,
+                    )
+                });
                 __terrane_callable
             }
         }
@@ -839,7 +881,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                         &'loan String,
                         &'loan String,
                         &'run String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -853,7 +895,15 @@ async fn stored_join(index: terrane_int_support::Int) {
                     argument_2,
                     argument_3,
                     _|
-                { callable(argument_0, argument_1, argument_2, argument_3, None) });
+                {
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        argument_3,
+                        std::marker::PhantomData,
+                    )
+                });
                 __terrane_callable
             }
         }
@@ -865,7 +915,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -882,7 +932,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -895,33 +945,35 @@ async fn stored_join(index: terrane_int_support::Int) {
         vec![
             match &callback { TerraneUnionF0S1642::Arm0(callable) => { let callable =
             callable.clone(); { let __terrane_callable : std::sync::Arc < dyn for < 'run,
-            'loan > Fn(&'loan String, &'loan String, &'loan String, &'run String, Option
-            < &'run &'loan() >) -> std::pin::Pin < Box < dyn Future < Output =
+            'loan > Fn(&'loan String, &'loan String, &'loan String, &'run String,
+            std::marker::PhantomData < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn
+            Future < Output = terrane_collection_support::List < &'loan String > > + 'run
+            > > + Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
+            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
+            argument_3, std::marker::PhantomData) }); __terrane_callable } },
+            TerraneUnionF0S1642::Arm1(callable) => { let callable = callable.clone(); {
+            let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
             > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
             argument_3, _ | { callable(argument_0, argument_1, argument_2, argument_3,
-            None) }); __terrane_callable } }, TerraneUnionF0S1642::Arm1(callable) => {
-            let callable = callable.clone(); { let __terrane_callable : std::sync::Arc <
-            dyn for < 'run, 'loan > Fn(&'loan String, &'loan String, &'loan String, &'run
-            String, Option < &'run &'loan() >) -> std::pin::Pin < Box < dyn Future <
-            Output = terrane_collection_support::List < &'loan String > > + 'run > > +
-            Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
-            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
-            argument_3, None) }); __terrane_callable } },
+            std::marker::PhantomData) }); __terrane_callable } },
             TerraneUnionF0S1642::Arm2(callable) => { let callable = callable.clone(); {
             let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
-            String, &'loan String, &'loan String, &'run String, Option < &'run &'loan()
-            >) -> std::pin::Pin < Box < dyn Future < Output =
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
             > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
             argument_3, _ | { callable(argument_0, argument_1, argument_2, argument_3,
-            None) }); __terrane_callable } }, }, { let __terrane_callable :
-            std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan String, &'loan String,
-            &'loan String, &'run String, Option < &'run &'loan() >) -> std::pin::Pin <
-            Box < dyn Future < Output = terrane_collection_support::List < &'loan String
-            > > + 'run > > + Send + Sync > = std::sync::Arc::new(move | argument_0,
-            argument_1, argument_2, argument_3, _ | { Box::pin(left(argument_0,
-            argument_1, argument_2, argument_3)) as _ }); __terrane_callable }
+            std::marker::PhantomData) }); __terrane_callable } }, }, { let
+            __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
+            terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
+            > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
+            argument_3, _ | { Box::pin(left(argument_0, argument_1, argument_2,
+            argument_3)) as _ }); __terrane_callable }
         ],
     );
     mapped = terrane_collection_support::Map::<
@@ -932,7 +984,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -946,27 +998,28 @@ async fn stored_join(index: terrane_int_support::Int) {
             terrane_collection_support::Entry::new(String::from("current"), match
             &callback { TerraneUnionF0S1642::Arm0(callable) => { let callable = callable
             .clone(); { let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan >
-            Fn(&'loan String, &'loan String, &'loan String, &'run String, Option < &'run
-            &'loan() >) -> std::pin::Pin < Box < dyn Future < Output =
+            Fn(&'loan String, &'loan String, &'loan String, &'run String,
+            std::marker::PhantomData < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn
+            Future < Output = terrane_collection_support::List < &'loan String > > + 'run
+            > > + Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
+            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
+            argument_3, std::marker::PhantomData) }); __terrane_callable } },
+            TerraneUnionF0S1642::Arm1(callable) => { let callable = callable.clone(); {
+            let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
             > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
             argument_3, _ | { callable(argument_0, argument_1, argument_2, argument_3,
-            None) }); __terrane_callable } }, TerraneUnionF0S1642::Arm1(callable) => {
-            let callable = callable.clone(); { let __terrane_callable : std::sync::Arc <
-            dyn for < 'run, 'loan > Fn(&'loan String, &'loan String, &'loan String, &'run
-            String, Option < &'run &'loan() >) -> std::pin::Pin < Box < dyn Future <
-            Output = terrane_collection_support::List < &'loan String > > + 'run > > +
-            Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
-            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
-            argument_3, None) }); __terrane_callable } },
+            std::marker::PhantomData) }); __terrane_callable } },
             TerraneUnionF0S1642::Arm2(callable) => { let callable = callable.clone(); {
             let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
-            String, &'loan String, &'loan String, &'run String, Option < &'run &'loan()
-            >) -> std::pin::Pin < Box < dyn Future < Output =
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
             > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
             argument_3, _ | { callable(argument_0, argument_1, argument_2, argument_3,
-            None) }); __terrane_callable } }, })
+            std::marker::PhantomData) }); __terrane_callable } }, })
         ],
     );
     unordered = terrane_collection_support::UnorderedMap::<
@@ -977,7 +1030,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -991,27 +1044,28 @@ async fn stored_join(index: terrane_int_support::Int) {
             terrane_collection_support::Entry::new(String::from("current"), match
             &callback { TerraneUnionF0S1642::Arm0(callable) => { let callable = callable
             .clone(); { let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan >
-            Fn(&'loan String, &'loan String, &'loan String, &'run String, Option < &'run
-            &'loan() >) -> std::pin::Pin < Box < dyn Future < Output =
+            Fn(&'loan String, &'loan String, &'loan String, &'run String,
+            std::marker::PhantomData < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn
+            Future < Output = terrane_collection_support::List < &'loan String > > + 'run
+            > > + Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
+            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
+            argument_3, std::marker::PhantomData) }); __terrane_callable } },
+            TerraneUnionF0S1642::Arm1(callable) => { let callable = callable.clone(); {
+            let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
             > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
             argument_3, _ | { callable(argument_0, argument_1, argument_2, argument_3,
-            None) }); __terrane_callable } }, TerraneUnionF0S1642::Arm1(callable) => {
-            let callable = callable.clone(); { let __terrane_callable : std::sync::Arc <
-            dyn for < 'run, 'loan > Fn(&'loan String, &'loan String, &'loan String, &'run
-            String, Option < &'run &'loan() >) -> std::pin::Pin < Box < dyn Future <
-            Output = terrane_collection_support::List < &'loan String > > + 'run > > +
-            Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
-            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
-            argument_3, None) }); __terrane_callable } },
+            std::marker::PhantomData) }); __terrane_callable } },
             TerraneUnionF0S1642::Arm2(callable) => { let callable = callable.clone(); {
             let __terrane_callable : std::sync::Arc < dyn for < 'run, 'loan > Fn(&'loan
-            String, &'loan String, &'loan String, &'run String, Option < &'run &'loan()
-            >) -> std::pin::Pin < Box < dyn Future < Output =
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List < &'loan String > > + 'run > > + Send + Sync
             > = std::sync::Arc::new(move | argument_0, argument_1, argument_2,
             argument_3, _ | { callable(argument_0, argument_1, argument_2, argument_3,
-            None) }); __terrane_callable } }, })
+            std::marker::PhantomData) }); __terrane_callable } }, })
         ],
     );
     from_list = __terrane_await(
@@ -1026,7 +1080,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                     callbacks.get_or_error(__terrane_index),
                     13 /* terrane-site: case.trn:59:24-59:36 */,
                 )
-            }(&a, &b, &c, &spare, None),
+            }(&a, &b, &c, &spare, std::marker::PhantomData),
         )
         .await;
     from_tuple = __terrane_await(
@@ -1041,7 +1095,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                     pair.get_or_error(__terrane_index),
                     15 /* terrane-site: case.trn:60:25-60:32 */,
                 )
-            }(&a, &b, &c, &spare, None),
+            }(&a, &b, &c, &spare, std::marker::PhantomData),
         )
         .await;
     from_map = __terrane_await(
@@ -1051,7 +1105,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                     mapped.get_or_error(__terrane_key),
                     16 /* terrane-site: case.trn:61:23-61:40 */,
                 )
-            }(&a, &b, &c, &spare, None),
+            }(&a, &b, &c, &spare, std::marker::PhantomData),
         )
         .await;
     from_unordered = __terrane_await(
@@ -1061,7 +1115,7 @@ async fn stored_join(index: terrane_int_support::Int) {
                     unordered.get_or_error(__terrane_key),
                     17 /* terrane-site: case.trn:62:29-62:49 */,
                 )
-            }(&a, &b, &c, &spare, None),
+            }(&a, &b, &c, &spare, std::marker::PhantomData),
         )
         .await;
     moved = spare;
@@ -1099,7 +1153,7 @@ async fn keyed() {
                 &'run String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1117,7 +1171,7 @@ async fn keyed() {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1135,7 +1189,7 @@ async fn keyed() {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1151,7 +1205,7 @@ async fn keyed() {
             &'loan String,
             &'run String,
             &'run String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -1174,7 +1228,7 @@ async fn keyed() {
                 &'run String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1192,7 +1246,7 @@ async fn keyed() {
                     &'run String,
                     &'run String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -1218,7 +1272,7 @@ async fn keyed() {
                 &'loan String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1232,15 +1286,16 @@ async fn keyed() {
             { let entry = first_entry; let callable = entry.value;
             terrane_collection_support::Entry::new(entry.key, { let __terrane_callable :
             std::sync::Arc < dyn for <'run, 'loan > Fn(&'loan String, &'loan String,
-            &'loan String, &'run String, Option <&'run &'loan() >) -> std::pin::Pin < Box
-            < dyn Future < Output = terrane_collection_support::List <&'loan String >> +
-            'run >> + Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
-            argument_2, argument_3, _ | { callable(argument_0, argument_1, argument_2,
-            argument_3, None) }); __terrane_callable }) },
+            &'loan String, &'run String, std::marker::PhantomData < (&'run &'loan(),) >)
+            -> std::pin::Pin < Box < dyn Future < Output =
+            terrane_collection_support::List <&'loan String >> + 'run >> + Send + Sync >
+            = std::sync::Arc::new(move | argument_0, argument_1, argument_2, argument_3,
+            _ | { callable(argument_0, argument_1, argument_2, argument_3,
+            std::marker::PhantomData) }); __terrane_callable }) },
             terrane_collection_support::Entry::new(String::from("two"), { let
             __terrane_callable : std::sync::Arc < dyn for <'run, 'loan > Fn(&'loan
-            String, &'loan String, &'loan String, &'run String, Option <&'run &'loan() >)
-            -> std::pin::Pin < Box < dyn Future < Output =
+            String, &'loan String, &'loan String, &'run String, std::marker::PhantomData
+            < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List <&'loan String >> + 'run >> + Send + Sync >
             = std::sync::Arc::new(move | argument_0, argument_1, argument_2, argument_3,
             _ | { Box::pin(middle(argument_0, argument_1, argument_2, argument_3)) as _
@@ -1256,7 +1311,7 @@ async fn keyed() {
                     &'loan String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -1284,7 +1339,7 @@ async fn keyed() {
                     &'loan String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -1310,7 +1365,7 @@ async fn keyed() {
                     callbacks.get_or_error(__terrane_key),
                     26 /* terrane-site: case.trn:75:23-75:39 */,
                 )
-            }(&a, &b, &c, &spare, None),
+            }(&a, &b, &c, &spare, std::marker::PhantomData),
         )
         .await;
     both = terrane_collection_support::Tuple::<
@@ -1320,7 +1375,7 @@ async fn keyed() {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1332,18 +1387,18 @@ async fn keyed() {
     >::new(
         vec![
             { let __terrane_callable : std::sync::Arc < dyn for <'run, 'loan > Fn(&'loan
-            String, &'loan String, &'run String, &'run String, Option <&'run &'loan() >)
-            -> std::pin::Pin < Box < dyn Future < Output =
+            String, &'loan String, &'run String, &'run String, std::marker::PhantomData <
+            (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn Future < Output =
             terrane_collection_support::List <&'loan String >> + 'run >> + Send + Sync >
             = std::sync::Arc::new(move | argument_0, argument_1, argument_2, argument_3,
             _ | { Box::pin(middle(argument_0, argument_1, argument_2, argument_3)) as _
             }); __terrane_callable }, { let __terrane_callable : std::sync::Arc < dyn for
             <'run, 'loan > Fn(&'loan String, &'loan String, &'run String, &'run String,
-            Option <&'run &'loan() >) -> std::pin::Pin < Box < dyn Future < Output =
-            terrane_collection_support::List <&'loan String >> + 'run >> + Send + Sync >
-            = std::sync::Arc::new(move | argument_0, argument_1, argument_2, argument_3,
-            _ | { Box::pin(left(argument_0, argument_1, argument_2, argument_3)) as _ });
-            __terrane_callable }
+            std::marker::PhantomData < (&'run &'loan(),) >) -> std::pin::Pin < Box < dyn
+            Future < Output = terrane_collection_support::List <&'loan String >> + 'run
+            >> + Send + Sync > = std::sync::Arc::new(move | argument_0, argument_1,
+            argument_2, argument_3, _ | { Box::pin(left(argument_0, argument_1,
+            argument_2, argument_3)) as _ }); __terrane_callable }
         ],
     );
     picked = {
@@ -1361,7 +1416,8 @@ async fn keyed() {
         };
         __terrane_result
     };
-    from_tuple = __terrane_await(picked(&a, &b, &c, &spare, None)).await;
+    from_tuple = __terrane_await(picked(&a, &b, &c, &spare, std::marker::PhantomData))
+        .await;
     moved = spare;
     println!(
         "{}{}{}{}", terrane_scalar_support::scalar_text(&moved), String::from(":"),

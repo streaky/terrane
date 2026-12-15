@@ -35,6 +35,12 @@ impl From<Socket> for i64 {
     }
 }
 
+impl From<&Socket> for i64 {
+    fn from(socket: &Socket) -> Self {
+        socket.0
+    }
+}
+
 pub trait Dispatch {
     fn offset(&self) -> i64;
 }

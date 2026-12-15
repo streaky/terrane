@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0149"
+contains = "overlapping places while one requires an exclusive mutable reference"

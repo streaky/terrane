@@ -887,7 +887,6 @@ pub use http::Response as TerraneNsDepsHttpResponseIdentity2F646570732F687474700
 pub use witness::Extensions as TerraneNsDepsWitnessExtensionsIdentity2F646570732F7769746E65737300457874656E73696F6E73;
 pub use witness::Request as TerraneNsDepsWitnessRequestIdentity2F646570732F7769746E6573730052657175657374;
 pub use witness::RootAlias as TerraneNsDepsWitnessRootAliasIdentity2F646570732F7769746E65737300526F6F74416C696173;
-pub type View<'view> = witness::View<'view>;
 pub fn terrane_static_trn_426f6479_empty() -> Result<Body, crate::TerraneForeignError> {
     match std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| axum_core::body::Body::empty()),
@@ -1087,24 +1086,6 @@ pub fn consume(
                     payload,
                     "terrane-borrowed-interior-witness",
                     "witness::consume",
-                ),
-            )
-        }
-    }
-}
-pub fn make_view<'view>(
-    entry: &'view Entry,
-) -> Result<witness::View<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::make_view(entry)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-borrowed-interior-witness",
-                    "witness::make_view",
                 ),
             )
         }

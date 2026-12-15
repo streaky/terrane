@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use rustdoc_types::{Crate as RustdocCrate, ExternalCrate, Id, ItemKind, ItemSummary, Target};
-use serde_json::json;
 
 use super::super::future_probes::MissingExports;
-use super::super::test_support::dependency;
+use super::super::test_support::{cargo_metadata, dependency};
 use super::*;
 
 fn host_target() -> String {
@@ -22,15 +21,13 @@ fn host_target() -> String {
         .to_owned()
 }
 
-fn package_id<'a>(metadata: &'a Value, name: &str) -> &'a str {
-    metadata["packages"]
-        .as_array()
-        .unwrap()
+fn package_id<'a>(metadata: &'a Metadata, name: &str) -> &'a str {
+    &metadata
+        .packages
         .iter()
-        .find(|package| package["name"].as_str() == Some(name))
-        .unwrap()["id"]
-        .as_str()
+        .find(|package| package.name == name)
         .unwrap()
+        .id
 }
 
 struct Scratch(PathBuf);
@@ -74,7 +71,7 @@ impl Drop for Scratch {
 
 struct RustdocFixture {
     scratch: Scratch,
-    metadata: Value,
+    metadata: Metadata,
     host: String,
 }
 
@@ -157,7 +154,7 @@ fn host_target_rustdoc() {
         let local_inputs = crate::cache_identity::local_rust_inputs(&root).unwrap();
         let metadata = super::super::cargo_workspace::resolved_dependency_metadata(&root).unwrap();
         let inputs = RustdocInputs::new(&root, &metadata, &local_inputs);
-        let identity = metadata["resolve"]["root"].as_str().unwrap();
+        let identity = metadata.resolve.root.as_deref().unwrap();
         let document = terrane_rust_analysis::with_cargo_target(&host, || {
             cached_rustdoc(
                 &inputs,
@@ -215,18 +212,16 @@ fn facade_keeps_unrelated_fragments() {
 
 #[test]
 fn ambiguous_library_owners_decline() {
-    let metadata = json!({
-        "packages": [
-            {"id": "consumer", "name": "consumer", "version": "1.0.0", "targets": [{"name": "consumer", "kind": ["lib"]}]},
-            {"id": "old", "name": "owner", "version": "1.0.0", "targets": [{"name": "shared_owner", "kind": ["lib"]}]},
-            {"id": "new", "name": "owner", "version": "2.0.0", "targets": [{"name": "shared_owner", "kind": ["lib"]}]}
+    let metadata = cargo_metadata(
+        &[
+            ("consumer", "consumer", "1.0.0", "consumer"),
+            ("old", "owner", "1.0.0", "shared_owner"),
+            ("new", "owner", "2.0.0", "shared_owner"),
         ],
-        "resolve": {"nodes": [
-            {"id": "consumer", "deps": [{"name": "old", "pkg": "old"}, {"name": "new", "pkg": "new"}]},
-            {"id": "old", "deps": []}, {"id": "new", "deps": []}
-        ]}
-    });
-    let packages = super::super::package_identities::Packages::new(&metadata, BTreeMap::new());
+        &[("consumer", "old", "old"), ("consumer", "new", "new")],
+    );
+    let graph = metadata.graph();
+    let packages = super::super::package_identities::Packages::new(&graph, BTreeMap::new());
     assert!(
         packages
             .external(
@@ -240,6 +235,36 @@ fn ambiguous_library_owners_decline() {
             .is_none()
     );
 }
+
+#[test]
+fn artifact_must_be_reachable() {
+    let metadata = cargo_metadata(
+        &[
+            ("root", "app", "1.0.0", "app"),
+            ("consumer", "consumer", "1.0.0", "consumer"),
+            ("old", "owner", "1.0.0", "shared_owner"),
+            ("new", "owner", "2.0.0", "shared_owner"),
+        ],
+        &[
+            ("root", "consumer", "consumer"),
+            ("root", "new", "new"),
+            ("consumer", "old", "old"),
+        ],
+    );
+    let graph = metadata.graph();
+    let external = ExternalCrate {
+        name: "shared_owner".to_owned(),
+        html_root_url: None,
+        path: "/new.rlib".into(),
+    };
+    let packages = super::super::package_identities::Packages::new(
+        &graph,
+        BTreeMap::from([(external.path.clone(), "new".to_owned())]),
+    );
+    assert_eq!(packages.external("root", &external), Some("new"));
+    assert_eq!(packages.external("consumer", &external), None);
+}
+
 #[test]
 fn io_error_reexport_ignores_owner() {
     for (owner, path, admitted) in [
@@ -300,7 +325,7 @@ fn io_error_reexport_ignores_owner() {
             path.last().unwrap()
         ));
 
-        let metadata = json!({"packages": []});
+        let metadata = Metadata::default();
         let supplemental = external_reexport_rustdocs(
             &RustdocInputs::new(
                 &workspace,
@@ -308,6 +333,7 @@ fn io_error_reexport_ignores_owner() {
                 &crate::cache_identity::LocalRustInputs::default(),
             ),
             &rustdocs,
+            &[Vec::new()],
             &[],
             "x86_64-unknown-linux-gnu",
             Containment::Unavailable,
@@ -489,6 +515,55 @@ fn public_dependency_cache_reuses() {
     for loaded in [&document, &cached] {
         assert!(has_item(loaded, "PublicDependencyType"));
     }
+}
+
+#[test]
+fn target_and_host_cache_edges() {
+    let scratch = dependency_workspace(
+        "\"dependency\", \"leaf\"",
+        "[target.'cfg(unix)'.dependencies]\nrenamed = { path = \"../leaf\", package = \"leaf\" }\n",
+        "pub struct Api;\n",
+    );
+    scratch.library("leaf", "leaf", "", "pub struct Leaf;\n");
+    let mut fixture = RustdocFixture::new(scratch);
+    let workspace = &fixture.scratch.0;
+    let local =
+        crate::cache_identity::local_rust_inputs_from_metadata(workspace, &fixture.metadata)
+            .unwrap();
+    let identity = package_id(&fixture.metadata, "dependency-fixture").to_owned();
+    let fingerprint = |metadata: &Metadata| {
+        rustdoc_fingerprint(
+            &RustdocInputs::new(workspace, metadata, &local),
+            &identity,
+            "dependency_fixture",
+            "dependency-fixture",
+            Some(&fixture.host),
+            Containment::Unavailable,
+            false,
+        )
+        .unwrap()
+    };
+    let before = fingerprint(&fixture.metadata);
+    let node = fixture
+        .metadata
+        .resolve
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == identity)
+        .unwrap();
+    let kind = &mut node.deps[0].dep_kinds[0];
+    kind.target = Some("cfg(windows)".to_owned());
+    let changed_target = fingerprint(&fixture.metadata);
+    assert_ne!(before, changed_target);
+    let node = fixture
+        .metadata
+        .resolve
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == identity)
+        .unwrap();
+    node.deps[0].dep_kinds[0].kind = Some("build".to_owned());
+    assert_ne!(changed_target, fingerprint(&fixture.metadata));
 }
 
 #[test]

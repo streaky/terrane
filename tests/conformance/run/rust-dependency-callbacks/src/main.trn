@@ -104,6 +104,11 @@ class projected-counter-holder
 
 async function main;
     print; (apply_shared; 40, add-two)
+    try
+        print; (apply_shared; 9223372036854775807, add-two)
+    catch dependency-panic as failure
+        detail = failure.message
+        print; 'callback overflow: ', (detail.contains; 'integer-conversion-overflow')
     print; (apply_mutable; 10, add-two)
     print; (apply_once; 'HELLO', keep-string)
     changed string = await apply_async; 'hello', keep-string-async
@@ -135,6 +140,14 @@ async function main;
     print; (render_impl; impl-message, 'opaque')
     counter = instance projected-counter;
     print; (adjust_value; counter, 7)
+    overflow-counter = instance projected-counter;
+    print; (adjust_value; overflow-counter, 9223372036854775807)
+    try
+        print; (adjust_value; overflow-counter, 1)
+    catch dependency-panic as failure
+        detail = failure.message
+        print; 'adjust overflow: ', (detail.contains; 'integer-conversion-overflow')
+    print; (overflow-counter.current;)
     holder = instance projected-counter-holder;
     print; (adjust_value; holder.inner, 9)
     retained-counter = retain_adjustable; counter

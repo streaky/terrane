@@ -1,6 +1,8 @@
 use super::prelude::*;
 
-fn await_expression(case: &SyntaxNode) -> Option<(&SyntaxNode, Span, Option<Span>, &SyntaxNode)> {
+pub(crate) fn await_expression(
+    case: &SyntaxNode,
+) -> Option<(&SyntaxNode, Span, Option<Span>, &SyntaxNode)> {
     let [header, body] = case.children.as_slice() else {
         return None;
     };

@@ -235,9 +235,7 @@ async fn trial(receiver: Parent) {
     pending = {
         let __terrane_shared_argument_0 = &source;
         let __terrane_shared_argument_1 = &ignored;
-        let __terrane_shared_argument_2 = __terrane_shared_argument_0;
-        let __terrane_shared_argument_3 = __terrane_shared_argument_1;
-        receiver.pick(__terrane_shared_argument_2, __terrane_shared_argument_3)
+        receiver.pick(__terrane_shared_argument_0, __terrane_shared_argument_1)
     };
     picked = __terrane_await(pending).await;
     println!("{}", terrane_scalar_support::scalar_text(&ignored));
@@ -249,8 +247,7 @@ async fn trial(receiver: Parent) {
     observed = String::from("observed while polling");
     empty_task = {
         let __terrane_shared_argument_0 = &observed;
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-        receiver.empty(__terrane_shared_argument_1)
+        receiver.empty(__terrane_shared_argument_0)
     };
     empty = __terrane_await(empty_task).await;
     println!("{}", terrane_scalar_support::scalar_text(&observed));

@@ -1,0 +1,20 @@
+namespace completion-select-loser-move
+from /core/errors import coercion-error
+
+async function fail string;
+    throw coercion-error
+
+async function identity string; item string
+    return item
+
+async function main;
+    item = 'original'
+    try
+        select
+            case first = await (fail;)
+                item = first
+            case second = await (identity; move item)
+                item = second
+        print; item
+    catch coercion-error
+        print; item

@@ -20,13 +20,12 @@ fn main() {
         )
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&response).status()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-response-client", "client::Response::status")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 2 /* terrane-site: src/main.trn:11:13-11:29 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &response { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.status())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-response-client",
+        "client::Response::status")), 2 /* terrane-site: src/main.trn:11:13-11:29 */)
+        } as i128) })
     );
 }

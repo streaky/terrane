@@ -75,10 +75,13 @@ impl From<Ints> for Sequence<terrane_int_support::Int> {
 impl terrane_associated_witness::Sequence for Ints {
     type Item = i64;
     fn first(&self) -> Option<i64> {
-        let __terrane_boundary: Result<Option<i64>, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Ints>::first(&*self);
-            Ok(
-                __terrane_value
+        {
+            let callback_value = <Ints>::first(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                callback_value
                     .map(|value| -> Result<i64, crate::TerraneForeignError> {
                         Ok(
                             terrane_int_support::coerce::<i64>(&value)
@@ -88,21 +91,28 @@ impl terrane_associated_witness::Sequence for Ints {
                         )
                     })
                     .transpose()?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn length(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Ints>::length(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Ints>::length(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 #[derive(Clone)]
@@ -144,10 +154,13 @@ impl From<MoreInts> for Sequence<terrane_int_support::Int> {
 impl terrane_associated_witness::Sequence for MoreInts {
     type Item = i64;
     fn first(&self) -> Option<i64> {
-        let __terrane_boundary: Result<Option<i64>, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <MoreInts>::first(&*self);
-            Ok(
-                __terrane_value
+        {
+            let callback_value = <MoreInts>::first(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                callback_value
                     .map(|value| -> Result<i64, crate::TerraneForeignError> {
                         Ok(
                             terrane_int_support::coerce::<i64>(&value)
@@ -157,21 +170,28 @@ impl terrane_associated_witness::Sequence for MoreInts {
                         )
                     })
                     .transpose()?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn length(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <MoreInts>::length(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <MoreInts>::length(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 #[derive(Clone)]
@@ -209,26 +229,24 @@ impl From<NestedValues> for Sequence<Nested> {
 impl terrane_associated_witness::Sequence for NestedValues {
     type Item = terrane_associated_witness::Nested;
     fn first(&self) -> Option<terrane_associated_witness::Nested> {
-        let __terrane_boundary: Result<
-            Option<terrane_associated_witness::Nested>,
-            crate::TerraneForeignError,
-        > = (|| {
-            let __terrane_value = <NestedValues>::first(&*self);
-            Ok(__terrane_value)
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+        <NestedValues>::first(&*self)
     }
     fn length(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <NestedValues>::length(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <NestedValues>::length(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 #[derive(Clone)]
@@ -261,11 +279,11 @@ impl NamedSequenceProtocol<terrane_int_support::Int> for NamedInts {
     fn first(&self) -> Option<terrane_int_support::Int> {
         NamedInts::first(&*self)
     }
-    fn length(&self) -> terrane_int_support::Int {
-        NamedInts::length(&*self)
-    }
     fn label(&self) -> String {
         NamedInts::label(&*self)
+    }
+    fn length(&self) -> terrane_int_support::Int {
+        NamedInts::length(&*self)
     }
 }
 impl From<NamedInts> for NamedSequence<terrane_int_support::Int> {
@@ -275,11 +293,7 @@ impl From<NamedInts> for NamedSequence<terrane_int_support::Int> {
 }
 impl terrane_associated_witness::NamedSequence for NamedInts {
     fn label(&self) -> String {
-        let __terrane_boundary: Result<String, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <NamedInts>::label(&*self);
-            Ok(__terrane_value)
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+        <NamedInts>::label(&*self)
     }
 }
 impl SequenceProtocol<terrane_int_support::Int> for NamedInts {
@@ -304,10 +318,13 @@ impl From<NamedInts> for Sequence<terrane_int_support::Int> {
 impl terrane_associated_witness::Sequence for NamedInts {
     type Item = i64;
     fn first(&self) -> Option<i64> {
-        let __terrane_boundary: Result<Option<i64>, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <NamedInts>::first(&*self);
-            Ok(
-                __terrane_value
+        {
+            let callback_value = <NamedInts>::first(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                callback_value
                     .map(|value| -> Result<i64, crate::TerraneForeignError> {
                         Ok(
                             terrane_int_support::coerce::<i64>(&value)
@@ -317,21 +334,28 @@ impl terrane_associated_witness::Sequence for NamedInts {
                         )
                     })
                     .transpose()?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn length(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <NamedInts>::length(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <NamedInts>::length(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 #[derive(Clone)]
@@ -392,13 +416,13 @@ for Sequence<terrane_collection_support::List<terrane_int_support::Int>> {
 impl terrane_associated_witness::Sequence for Lists {
     type Item = std::vec::Vec<i64>;
     fn first(&self) -> Option<std::vec::Vec<i64>> {
-        let __terrane_boundary: Result<
-            Option<std::vec::Vec<i64>>,
-            crate::TerraneForeignError,
-        > = (|| {
-            let __terrane_value = <Lists>::first(&*self);
-            Ok(
-                __terrane_value
+        {
+            let callback_value = <Lists>::first(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                callback_value
                     .map(|
                         value,
                     | -> Result<std::vec::Vec<i64>, crate::TerraneForeignError> {
@@ -418,21 +442,28 @@ impl terrane_associated_witness::Sequence for Lists {
                         )
                     })
                     .transpose()?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
     fn length(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Lists>::length(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Lists>::length(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 fn interface_length(

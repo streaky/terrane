@@ -5,10 +5,10 @@ include!("lower.support.rs");
 fn make_mark(text: String) -> Result<Mark, TerraneError> {
     return Ok({
         let __terrane_conversion_input_0 = text;
-        __terrane_raised_err(
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Mark {
-                    mark: __terrane_conversion_input_0
+                Ok(
+                    __terrane_conversion_input_0
                         .parse::<char>()
                         .map_err(|_| crate::TerraneForeignError(
                             crate::TerraneError::raised_with_message(
@@ -17,26 +17,32 @@ fn make_mark(text: String) -> Result<Mark, TerraneError> {
                                 crate::TERRANE_NO_SITE,
                             ),
                         ))?,
-                })
+                )
             }(),
-            0 /* terrane-site: src/main.trn:10:12-10:38 */,
-        )?
+            0 /* terrane-site: src/main.trn:10:34-10:38 */,
+        )?;
+        terrane_recursive_descriptor_witness::Mark {
+            mark: __terrane_checked_native_input_0,
+        }
     });
 }
 fn make_count(value: terrane_int_support::Int) -> Result<Count, TerraneError> {
     return Ok({
         let __terrane_conversion_input_0 = value.clone();
-        __terrane_raised_err(
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Count {
-                    n: terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                })
+                )
             }(),
-            1 /* terrane-site: src/main.trn:12:12-12:37 */,
-        )?
+            1 /* terrane-site: src/main.trn:12:32-12:37 */,
+        )?;
+        terrane_recursive_descriptor_witness::Count {
+            n: __terrane_checked_native_input_0,
+        }
     });
 }
 fn make_nested(
@@ -44,10 +50,11 @@ fn make_nested(
 ) -> Result<Nested, TerraneError> {
     return Ok({
         let __terrane_conversion_input_0 = marks;
-        __terrane_raised_err(
+        let __terrane_checked_native_input_0 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Nested {
-                    marks: __terrane_conversion_input_0
+                Ok(
+                    __terrane_conversion_input_0
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -68,23 +75,23 @@ fn make_nested(
                                     .transpose()?,
                             )
                         })
-                        .collect::<Result<Vec<Option<char>>, _>>()?,
-                })
+                        .collect::<Result<std::vec::Vec<Option<char>>, _>>()?,
+                )
             }(),
-            2 /* terrane-site: src/main.trn:14:12-14:42 */,
-        )?
+            2 /* terrane-site: src/main.trn:14:37-14:42 */,
+        )?;
+        terrane_recursive_descriptor_witness::Nested {
+            marks: __terrane_checked_native_input_0,
+        }
     });
 }
 fn empty_mark() -> OptionalMark {
     return {
-        let __terrane_conversion_input_0 = None;
-        __terrane_raised(
+        let __terrane_conversion_input_0: Option<String> = None;
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::OptionalMark {
-                    mark: {
-                        let __terrane_field_argument: Option<String> = __terrane_conversion_input_0;
-                        __terrane_field_argument
-                    }
+                Ok(
+                    __terrane_conversion_input_0
                         .map(|value| -> Result<char, crate::TerraneForeignError> {
                             Ok(
                                 value
@@ -98,12 +105,14 @@ fn empty_mark() -> OptionalMark {
                                     ))?,
                             )
                         })
-                        .transpose()?
-                        .into(),
-                })
+                        .transpose()?,
+                )
             }(),
-            3 /* terrane-site: src/main.trn:16:12-16:46 */,
-        )
+            3 /* terrane-site: src/main.trn:16:42-16:46 */,
+        );
+        terrane_recursive_descriptor_witness::OptionalMark {
+            mark: __terrane_checked_native_input_0,
+        }
     };
 }
 fn missing_label() -> Result<String, TerraneError> {
@@ -155,26 +164,29 @@ fn macro_value(
 fn literal_count() -> Count {
     return {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Count {
-                    n: terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
+                Ok(
+                    terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                })
+                )
             }(),
-            6 /* terrane-site: src/main.trn:22:12-22:39 */,
-        )
+            6 /* terrane-site: src/main.trn:22:32-22:39 */,
+        );
+        terrane_recursive_descriptor_witness::Count {
+            n: __terrane_checked_native_input_0,
+        }
     };
 }
 fn literal_mark() -> Mark {
     return {
         let __terrane_conversion_input_0 = String::from("A");
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Mark {
-                    mark: __terrane_conversion_input_0
+                Ok(
+                    __terrane_conversion_input_0
                         .parse::<char>()
                         .map_err(|_| crate::TerraneForeignError(
                             crate::TerraneError::raised_with_message(
@@ -183,19 +195,22 @@ fn literal_mark() -> Mark {
                                 crate::TERRANE_NO_SITE,
                             ),
                         ))?,
-                })
+                )
             }(),
-            7 /* terrane-site: src/main.trn:24:12-24:39 */,
-        )
+            7 /* terrane-site: src/main.trn:24:34-24:39 */,
+        );
+        terrane_recursive_descriptor_witness::Mark {
+            mark: __terrane_checked_native_input_0,
+        }
     };
 }
 fn escaped_mark() -> Mark {
     return {
         let __terrane_conversion_input_0 = String::from("\n");
-        __terrane_raised(
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Mark {
-                    mark: __terrane_conversion_input_0
+                Ok(
+                    __terrane_conversion_input_0
                         .parse::<char>()
                         .map_err(|_| crate::TerraneForeignError(
                             crate::TerraneError::raised_with_message(
@@ -204,22 +219,22 @@ fn escaped_mark() -> Mark {
                                 crate::TERRANE_NO_SITE,
                             ),
                         ))?,
-                })
+                )
             }(),
-            8 /* terrane-site: src/main.trn:26:12-26:38 */,
-        )
+            8 /* terrane-site: src/main.trn:26:34-26:38 */,
+        );
+        terrane_recursive_descriptor_witness::Mark {
+            mark: __terrane_checked_native_input_0,
+        }
     };
 }
 fn literal_optional() -> OptionalMark {
     return {
-        let __terrane_conversion_input_0 = Some(String::from("Ω"));
-        __terrane_raised(
+        let __terrane_conversion_input_0: Option<String> = Some(String::from("Ω"));
+        let __terrane_checked_native_input_0 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::OptionalMark {
-                    mark: {
-                        let __terrane_field_argument: Option<String> = __terrane_conversion_input_0;
-                        __terrane_field_argument
-                    }
+                Ok(
+                    __terrane_conversion_input_0
                         .map(|value| -> Result<char, crate::TerraneForeignError> {
                             Ok(
                                 value
@@ -233,12 +248,14 @@ fn literal_optional() -> OptionalMark {
                                     ))?,
                             )
                         })
-                        .transpose()?
-                        .into(),
-                })
+                        .transpose()?,
+                )
             }(),
-            9 /* terrane-site: src/main.trn:28:12-28:45 */,
-        )
+            9 /* terrane-site: src/main.trn:28:42-28:45 */,
+        );
+        terrane_recursive_descriptor_witness::OptionalMark {
+            mark: __terrane_checked_native_input_0,
+        }
     };
 }
 fn main() {
@@ -581,23 +598,17 @@ fn main() {
         let __terrane_completion_6: TerraneCompletion<()> = (|| {
             let __terrane_try_6: TerraneCompletion<()> = (|| {
                 println!(
-                    "{}", terrane_scalar_support::scalar_text(&{ let
-                    __terrane_conversion_input_0 =
-                    terrane_int_support::Int::from(36893488147419103228_i128);
-                    __terrane_raised_completion!(| | -> Result < _, crate
-                    ::TerraneForeignError > { { let value = match
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
-                    _, crate ::TerraneForeignError > { Ok((&owner)
-                    .int_value(terrane_int_support::coerce:: < i64 >
-                    (&__terrane_conversion_input_0).map_err(| error | crate
-                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?)) })) { Ok(result) => result ?, Err(payload)
-                    => return Err(crate ::__terrane_dependency_panic(payload,
+                    "{}", terrane_scalar_support::scalar_text(&{ let __terrane_arg_0 =
+                    __terrane_raised_completion!(terrane_int_support::coerce:: < i64 >
+                    (&terrane_int_support::Int::from(36893488147419103228_i128)),
+                    34 /* terrane-site: src/main.trn:67:34-67:57 */);
+                    terrane_int_support::Int::from(match &owner { __terrane_receiver =>
+                    __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                    __terrane_receiver.int_value(__terrane_arg_0,))).map_err(| payload |
+                    crate ::__terrane_dependency_panic(payload,
                     "terrane-recursive-descriptor-witness",
-                    "terrane_recursive_descriptor_witness::Count::int_value")) }; Ok:: <
-                    _, crate ::TerraneForeignError >
-                    (terrane_int_support::Int::from(i128::from(value))) } } (),
-                    34 /* terrane-site: src/main.trn:67:17-67:57 */) })
+                    "terrane_recursive_descriptor_witness::Count::int_value")),
+                    35 /* terrane-site: src/main.trn:67:17-67:57 */) } as i128) })
                 );
                 TerraneCompletion::Normal
             })();
@@ -635,26 +646,31 @@ fn main() {
         let __terrane_completion_7: TerraneCompletion<()> = async {
             let __terrane_try_7: TerraneCompletion<()> = async {
                 println!(
-                    "{}",
-                    terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
-                    let __terrane_source_input_0 = String::from("ab"); { let
-                    __terrane_future = { let __terrane_call = (&owner)
-                    .async_char(__terrane_raised_completion!(| | -> Result < _, crate
-                    ::TerraneForeignError > { Ok(__terrane_source_input_0.parse:: < char
-                    > ().map_err(| _ | crate ::TerraneForeignError(crate
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_input_0 = &owner; let __terrane_conversion_input_0 =
+                    String::from("ab"); let __terrane_checked_native_input_0 =
+                    __terrane_raised_completion!(| | -> Result < _, crate
+                    ::TerraneForeignError > { Ok(__terrane_conversion_input_0.parse:: <
+                    char > ().map_err(| _ | crate ::TerraneForeignError(crate
                     ::TerraneError::raised_with_message(crate
                     ::TerraneErrorKind::CoercionError,
                     "projected `char` requires exactly one Unicode scalar", crate
-                    ::TERRANE_NO_SITE))) ?) } (), 35 /* terrane-site: src/main.trn:71:41-71:45 */)); Box::pin(async move { { let value =
-                    crate ::__terrane_dependency_await_unwind(__terrane_call). await
-                    .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+                    ::TERRANE_NO_SITE))) ?) } (), 36 /* terrane-site: src/main.trn:71:41-71:45 */); let __terrane_shared_argument_0 =
+                    __terrane_checked_native_input_0;
+                    __terrane_traced_completion!(__terrane_await({ let __terrane_future =
+                    { let __terrane_call = crate ::__terrane_dependency_unwind(| |
+                    __terrane_native_input_0.async_char(__terrane_shared_argument_0));
+                    Box::pin(async move { { let value = crate
+                    ::__terrane_dependency_await_unwind(__terrane_call,
+                    std::convert::identity). await .map_err(| payload | crate
+                    ::__terrane_dependency_panic(payload,
                     "terrane-recursive-descriptor-witness",
                     "terrane_recursive_descriptor_witness::Count::async_char")) ?; Ok:: <
                     _, crate ::TerraneForeignError >
                     (terrane_int_support::Int::from_u128(value as u128)) } }) }; async
                     move { __terrane_raised_err(__terrane_future. await,
-                    36 /* terrane-site: src/main.trn:71:23-71:45 */) } } }). await,
-                    36 /* terrane-site: src/main.trn:71:23-71:45 */))
+                    37 /* terrane-site: src/main.trn:71:23-71:45 */) } }). await,
+                    37 /* terrane-site: src/main.trn:71:23-71:45 */) })
                 );
                 TerraneCompletion::Normal
             }
@@ -693,25 +709,30 @@ fn main() {
         let __terrane_completion_8: TerraneCompletion<()> = async {
             let __terrane_try_8: TerraneCompletion<()> = async {
                 println!(
-                    "{}",
-                    terrane_scalar_support::scalar_text(&__terrane_traced_completion!(__terrane_await({
-                    let __terrane_source_input_0 =
-                    terrane_int_support::Int::from(36893488147419103228_i128); { let
-                    __terrane_future = { let __terrane_call = (&owner)
-                    .async_int(__terrane_raised_completion!(| | -> Result < _, crate
-                    ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < i64 >
-                    (&__terrane_source_input_0).map_err(| error | crate
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_input_0 = &owner; let __terrane_conversion_input_0 =
+                    terrane_int_support::Int::from(36893488147419103228_i128); let
+                    __terrane_checked_native_input_0 = __terrane_raised_completion!(| |
+                    -> Result < _, crate ::TerraneForeignError > {
+                    Ok(terrane_int_support::coerce:: < i64 >
+                    (&__terrane_conversion_input_0).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } (), 37 /* terrane-site: src/main.trn:75:40-75:63 */)); Box::pin(async move { { let value =
-                    crate ::__terrane_dependency_await_unwind(__terrane_call). await
-                    .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+                    ::TERRANE_NO_SITE))) ?) } (), 38 /* terrane-site: src/main.trn:75:40-75:63 */); let __terrane_shared_argument_0 =
+                    __terrane_checked_native_input_0;
+                    __terrane_traced_completion!(__terrane_await({ let __terrane_future =
+                    { let __terrane_call = crate ::__terrane_dependency_unwind(| |
+                    __terrane_native_input_0.async_int(__terrane_shared_argument_0));
+                    Box::pin(async move { { let value = crate
+                    ::__terrane_dependency_await_unwind(__terrane_call,
+                    std::convert::identity). await .map_err(| payload | crate
+                    ::__terrane_dependency_panic(payload,
                     "terrane-recursive-descriptor-witness",
                     "terrane_recursive_descriptor_witness::Count::async_int")) ?; Ok:: <
                     _, crate ::TerraneForeignError >
                     (terrane_int_support::Int::from(i128::from(value))) } }) }; async
                     move { __terrane_raised_err(__terrane_future. await,
-                    38 /* terrane-site: src/main.trn:75:23-75:63 */) } } }). await,
-                    38 /* terrane-site: src/main.trn:75:23-75:63 */))
+                    39 /* terrane-site: src/main.trn:75:23-75:63 */) } }). await,
+                    39 /* terrane-site: src/main.trn:75:23-75:63 */) })
                 );
                 TerraneCompletion::Normal
             }
@@ -768,7 +789,7 @@ fn main() {
                                     | Err(crate ::__terrane_dependency_panic(payload,
                                     "terrane-recursive-descriptor-witness",
                                     "terrane_recursive_descriptor_witness::native_int")
-                                    .into())), 39 /* terrane-site: src/main.trn:79:25-79:60 */
+                                    .into())), 40 /* terrane-site: src/main.trn:79:25-79:60 */
                                 ),
                             ),
                         ),
@@ -815,16 +836,18 @@ fn main() {
                 println!(
                     "{}", terrane_scalar_support::scalar_text(&{ let
                     __terrane_conversion_input_0 = { let __terrane_conversion_input_0 =
-                    __terrane_traced_completion!(missing_label(), 40 /* terrane-site: src/main.trn:84:52-84:66 */); __terrane_raised_completion!(| | ->
-                    Result < _, crate ::TerraneForeignError > {
-                    Ok(terrane_recursive_descriptor_witness::Mark { mark :
-                    __terrane_conversion_input_0.parse:: < char > ().map_err(| _ | crate
-                    ::TerraneForeignError(crate ::TerraneError::raised_with_message(crate
+                    __terrane_traced_completion!(missing_label(), 41 /* terrane-site: src/main.trn:84:52-84:66 */); let __terrane_checked_native_input_0 =
+                    __terrane_raised_completion!(| | -> Result < _, crate
+                    ::TerraneForeignError > { Ok(__terrane_conversion_input_0.parse:: <
+                    char > ().map_err(| _ | crate ::TerraneForeignError(crate
+                    ::TerraneError::raised_with_message(crate
                     ::TerraneErrorKind::CoercionError,
                     "projected `char` requires exactly one Unicode scalar", crate
-                    ::TERRANE_NO_SITE))) ? }) } (), 41 /* terrane-site: src/main.trn:84:29-84:67 */) };
+                    ::TERRANE_NO_SITE))) ?) } (), 42 /* terrane-site: src/main.trn:84:51-84:67 */);
+                    terrane_recursive_descriptor_witness::Mark { mark :
+                    __terrane_checked_native_input_0, } };
                     __terrane_raised_completion!(mark_code(__terrane_conversion_input_0),
-                    42 /* terrane-site: src/main.trn:84:17-84:68 */) })
+                    43 /* terrane-site: src/main.trn:84:17-84:68 */) })
                 );
                 TerraneCompletion::Normal
             })();
@@ -863,7 +886,7 @@ fn main() {
                 println!(
                     "{}",
                     terrane_scalar_support::scalar_text(&__terrane_traced_completion!(macro_value(terrane_int_support::Int::from(36893488147419103228_i128)),
-                    43 /* terrane-site: src/main.trn:88:17-88:53 */))
+                    44 /* terrane-site: src/main.trn:88:17-88:53 */))
                 );
                 TerraneCompletion::Normal
             })();
@@ -900,12 +923,12 @@ fn main() {
         }
         options = __terrane_raised(
             native_options(),
-            44 /* terrane-site: src/main.trn:91:15-91:30 */,
+            45 /* terrane-site: src/main.trn:91:15-91:30 */,
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(native_options_status(&options),
-            45 /* terrane-site: src/main.trn:92:13-92:43 */))
+            46 /* terrane-site: src/main.trn:92:13-92:43 */))
         );
         {
             let __terrane_value: Option<
@@ -931,19 +954,19 @@ fn main() {
                         )
                     }()
                 },
-                46 /* terrane-site: src/main.trn:95:9-95:19 */,
+                47 /* terrane-site: src/main.trn:95:9-95:19 */,
             );
             options.mark = __terrane_value;
         }
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(native_options_status(&options),
-            47 /* terrane-site: src/main.trn:97:13-97:43 */))
+            48 /* terrane-site: src/main.trn:97:13-97:43 */))
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(native_options_mark(&options),
-            48 /* terrane-site: src/main.trn:98:13-98:41 */))
+            49 /* terrane-site: src/main.trn:98:13-98:41 */))
         );
     });
 }

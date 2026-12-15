@@ -294,9 +294,7 @@ impl Emitter<'_> {
                 node.span.start,
                 node.span.end,
             ))
-            && let Some(callee) = node.children.first()
-            && let Some(function) =
-                self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
+            && let Some(function) = self.unit.checked_invocation_at(node.span)
         {
             declarations.extend(
                 function
@@ -1131,12 +1129,12 @@ impl Emitter<'_> {
             };
         let borrowed_environment =
             contract.borrows_environment(self.unit, &self.unit.typed_bindings);
+        let inputs = contract
+            .parameters
+            .iter()
+            .filter_map(ParameterContract::callable_type)
+            .collect::<Vec<_>>();
         if contract.is_async {
-            let inputs = contract
-                .parameters
-                .iter()
-                .filter_map(ParameterContract::callable_type)
-                .collect::<Vec<_>>();
             let effects = crate::semantics::CallableEffects {
                 borrowed_environment,
                 ..crate::semantics::CallableEffects::from_contract(contract)
@@ -1161,47 +1159,11 @@ impl Emitter<'_> {
                 return format!("{{ {captures}{closure} }}");
             }
         }
-        let borrowed_inputs_constructor = if contract.is_async {
-            None
-        } else {
-            let inputs = contract
-                .parameters
-                .iter()
-                .filter_map(crate::semantics::ParameterContract::callable_type)
-                .collect::<Vec<_>>();
-            self.registry.borrowed_input_constructor(
-                &inputs,
-                contract.written_invocation_mode,
-                borrowed_environment,
-            )
-        };
-        let constructor = if let Some(constructor) = borrowed_inputs_constructor.as_deref() {
-            constructor
-        } else if borrowed_environment {
-            match contract.written_invocation_mode {
-                InvocationMode::Shared => "std::boxed::Box::new",
-                InvocationMode::Mutable => {
-                    self.registry.uses_borrowed_mutable_callable.set(true);
-                    "TerraneBorrowedMutableCallable::new"
-                }
-                InvocationMode::Consuming => {
-                    self.registry.uses_borrowed_consuming_callable.set(true);
-                    "TerraneBorrowedConsumingCallable::new"
-                }
-            }
-        } else {
-            match contract.written_invocation_mode {
-                InvocationMode::Shared => "std::sync::Arc::new",
-                InvocationMode::Mutable => {
-                    self.registry.uses_mutable_callable.set(true);
-                    "TerraneMutableCallable::new"
-                }
-                InvocationMode::Consuming => {
-                    self.registry.uses_consuming_callable.set(true);
-                    "TerraneConsumingCallable::new"
-                }
-            }
-        };
+        let constructor = self.registry.callable_constructor(
+            contract.written_invocation_mode,
+            borrowed_environment,
+            (!contract.is_async).then_some(&inputs),
+        );
         let closure_parameters = if contract.written_invocation_mode == InvocationMode::Shared {
             parameters
         } else {

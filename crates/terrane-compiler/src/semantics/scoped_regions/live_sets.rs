@@ -77,6 +77,20 @@ impl LiveSet {
         )
     }
 
+    fn contains_owner(&self, places: &[LenderPlace], owner: crate::Span) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::Full => places
+                .binary_search_by_key(&owner, |place| place.owner)
+                .is_ok(),
+            Self::Split(nodes) => {
+                let (left, right) = places.split_at(places.len() / 2);
+                (owner <= left[left.len() - 1].owner && nodes[0].contains_owner(left, owner))
+                    || (owner >= right[0].owner && nodes[1].contains_owner(right, owner))
+            }
+        }
+    }
+
     fn any(&self, places: &[LenderPlace], pred: &mut impl FnMut(&LenderPlace) -> bool) -> bool {
         match self {
             Self::Empty => false,
@@ -147,6 +161,10 @@ impl LiveSets {
             }
         }
         Self { places, after }
+    }
+
+    pub(super) fn contains_owner(&self, index: usize, owner: crate::Span) -> bool {
+        self.after[index].contains_owner(&self.places, owner)
     }
 
     pub(super) fn any(&self, index: usize, mut matches: impl FnMut(&LenderPlace) -> bool) -> bool {

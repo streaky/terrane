@@ -1,4 +1,4 @@
-use super::super::test_support::{dependency, projected_function_item};
+use super::super::test_support::{cargo_metadata, dependency, projected_function_item};
 use super::*;
 #[test]
 fn resolved_features_and_names() {
@@ -6,52 +6,38 @@ fn resolved_features_and_names() {
         dependency("storage", "data-engine", &[]),
         dependency("overlays", "integration-overlays", &[]),
     ];
-    let metadata = serde_json::json!({
-        "packages": [
-            {
-                "id": "registry+data-engine@1.0.0",
-                "name": "data-engine",
-                "version": "1.0.0",
-                "metadata": {}
-            },
-            {
-                "id": "path+integration-overlays@1.0.0",
-                "name": "integration-overlays",
-                "version": "1.0.0",
-                "metadata": {
-                    "terrane": {
-                        "namespace-overlays": [{
-                            "module": "data_engine",
-                            "target-package": "data-engine",
-                            "feature": "data-engine"
-                        }]
-                    }
-                }
-            }
+    let mut metadata = cargo_metadata(
+        &[
+            ("data", "data-engine", "1.0.0", "data_engine"),
+            (
+                "overlay",
+                "integration-overlays",
+                "1.0.0",
+                "integration_overlays",
+            ),
         ],
-        "resolve": {
-            "root": "path+root@0.1.0",
-            "nodes": [
-                {
-                    "id": "path+root@0.1.0",
-                    "deps": [
-                        {"name": "storage", "pkg": "registry+data-engine@1.0.0"},
-                        {"name": "overlays", "pkg": "path+integration-overlays@1.0.0"}
-                    ]
-                },
-                {
-                    "id": "registry+data-engine@1.0.0",
-                    "features": []
-                },
-                {
-                    "id": "path+integration-overlays@1.0.0",
-                    "features": ["default", "data-engine"]
-                }
-            ]
+        &[("root", "storage", "data"), ("root", "overlays", "overlay")],
+    );
+    metadata.packages[1].metadata = serde_json::json!({
+        "terrane": {
+            "namespace-overlays": [{
+                "module": "data_engine",
+                "target-package": "data-engine",
+                "feature": "data-engine"
+            }]
         }
     });
+    let node = metadata
+        .resolve
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "overlay")
+        .unwrap();
+    node.features = vec!["default".to_owned(), "data-engine".to_owned()];
+    let graph = metadata.graph();
+    let packages = Packages::new(&graph, BTreeMap::new());
     assert_eq!(
-        namespace_overlays_from_metadata(&metadata, &dependencies).unwrap(),
+        namespace_overlays_from_metadata(&packages, &dependencies).unwrap(),
         [NamespaceOverlay {
             provider_name: "overlays".to_owned(),
             provider_package: "integration-overlays".to_owned(),
@@ -60,39 +46,79 @@ fn resolved_features_and_names() {
         }]
     );
 }
+
+#[test]
+fn resolved_version_gate() {
+    let dependencies = [
+        dependency("data", "data", &[]),
+        dependency("selected-adapter", "adapter", &["bridge"]),
+    ];
+    let mut metadata = cargo_metadata(
+        &[
+            ("data", "data", "1.0.0", "data"),
+            ("other", "adapter", "1.0.0", "adapter"),
+            ("selected", "adapter", "2.0.0", "adapter"),
+        ],
+        &[
+            ("root", "data", "data"),
+            ("root", "selected_adapter", "selected"),
+            ("data", "adapter", "other"),
+        ],
+    );
+    metadata.packages[2].metadata = serde_json::json!({
+        "terrane": {"namespace-overlays": [{
+            "module": "data", "target-package": "data", "feature": "bridge"
+        }]}
+    });
+    let overlays = |metadata: &terrane_rust_analysis::cargo_graph::Metadata| {
+        let graph = metadata.graph();
+        namespace_overlays_from_metadata(&Packages::new(&graph, BTreeMap::new()), &dependencies)
+            .unwrap()
+    };
+    for id in ["other", "selected"] {
+        metadata
+            .resolve
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .unwrap()
+            .features
+            .push("bridge".to_owned());
+        let actual = overlays(&metadata);
+        if id == "other" {
+            assert_eq!(actual, []);
+        } else {
+            assert_eq!(actual[0].source_namespace, "/deps/selected-adapter/data");
+        }
+    }
+}
+
 #[test]
 fn direct_target_no_collision() {
-    let metadata = serde_json::json!({
-        "packages": [{
-            "id": "path+adapter@1.0.0",
-            "name": "adapter",
-            "version": "1.0.0",
-            "metadata": {
-                "terrane": {
-                    "namespace-overlays": [{
-                        "module": "upstream",
-                        "target-package": "upstream",
-                        "feature": "bridge"
-                    }]
-                }
-            }
-        }],
-        "resolve": {
-            "root": "path+root@0.1.0",
-            "nodes": [
-                {
-                    "id": "path+root@0.1.0",
-                    "deps": [{"name": "adapter", "pkg": "path+adapter@1.0.0"}]
-                },
-                {
-                    "id": "path+adapter@1.0.0",
-                    "features": ["bridge"]
-                }
-            ]
+    let mut metadata = cargo_metadata(
+        &[("adapter", "adapter", "1.0.0", "custom_library")],
+        &[("root", "custom_library", "adapter")],
+    );
+    metadata.packages[0].metadata = serde_json::json!({
+        "terrane": {
+            "namespace-overlays": [{
+                "module": "upstream",
+                "target-package": "upstream",
+                "feature": "bridge"
+            }]
         }
     });
+    let node = metadata
+        .resolve
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "adapter")
+        .unwrap();
+    node.features.push("bridge".to_owned());
+    let graph = metadata.graph();
+    let packages = Packages::new(&graph, BTreeMap::new());
     let undeclared = namespace_overlays_from_metadata(
-        &metadata,
+        &packages,
         &[dependency("adapter", "adapter", &["bridge"])],
     )
     .unwrap_err();

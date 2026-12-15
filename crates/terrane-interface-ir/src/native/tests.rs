@@ -144,8 +144,9 @@ fn checked_arguments_keep_native_slot_order() {
     rust.sig.inputs = [("signed", "isize"), ("enabled", "bool"), ("count", "u16")]
         .map(|(name, ty)| (name.into(), RustType::Primitive(ty.into())))
         .into();
+    rust.sig.output = Some(RustType::Primitive("usize".into()));
     let oracle = read_terrane(
-        "namespace surface\npublic function adjust; signed int, enabled bool, count int\n",
+        "namespace surface\npublic function adjust int; signed int, enabled bool, count int\n",
     )
     .unwrap();
     let Kind::Function(function) = &oracle.namespaces["surface"].declarations["adjust"].kind else {
@@ -168,6 +169,21 @@ fn checked_arguments_keep_native_slot_order() {
             ArgumentConversion::CheckedInteger(NativeScalar::U16),
         ]
     );
+    assert_eq!(
+        binding.result(),
+        ResultConversion::WidenInteger(NativeScalar::Usize)
+    );
+    rust.sig.output = Some(RustType::Primitive("bool".into()));
+    assert_eq!(
+        CheckedCallableSurface::from_rust(&rust, &HashMap::new(), false)
+            .unwrap()
+            .bind_to(
+                &public,
+                build(),
+                NativeTarget::Function("surface::adjust".into())
+            ),
+        Err(BindingError::SignatureMismatch)
+    );
 }
 
 #[test]
@@ -177,9 +193,13 @@ fn checked_surface_does_not_erase_effects_or_loans() {
     asynchronous.header.is_async = true;
     assert!(CheckedCallableSurface::from_rust(&asynchronous, &paths, true).is_none());
 
-    let mut nonunit = rust_reserve();
-    nonunit.sig.output = Some(RustType::Primitive("usize".into()));
-    assert!(CheckedCallableSurface::from_rust(&nonunit, &paths, true).is_none());
+    let mut borrowed_result = rust_reserve();
+    borrowed_result.sig.output = Some(RustType::BorrowedRef {
+        lifetime: None,
+        is_mutable: false,
+        type_: Box::new(RustType::Primitive("usize".into())),
+    });
+    assert!(CheckedCallableSurface::from_rust(&borrowed_result, &paths, true).is_none());
 
     let mut loan = rust_reserve();
     loan.sig.inputs[1].1 = RustType::BorrowedRef {
@@ -203,6 +223,7 @@ fn pairing_rejects_malformed_serialized_call_plans() {
         ("arguments", json!([])),
         ("arguments", json!(["identity"])),
         ("arguments", json!([{"checked-integer": "f64"}])),
+        ("result", json!({"widen-integer": "u64"})),
         ("target", json!({"function": "surface::reserve"})),
     ] {
         let mut corrupt = encode.clone();

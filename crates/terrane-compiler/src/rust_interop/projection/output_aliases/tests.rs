@@ -144,19 +144,20 @@ fn copies_do_not_conflict() {
             kind: ItemKind::TypeAlias,
         },
     );
-    let metadata = serde_json::json!({
-        "packages": [
-            {"id": "owner", "name": "owner", "version": "1.0.0", "targets": [{"name": "owner", "kind": ["lib"]}]},
-            {"id": "new-owner", "name": "owner", "version": "2.0.0", "targets": [{"name": "owner", "kind": ["lib"]}]},
-            {"id": "consumer", "name": "consumer", "version": "1.0.0", "targets": [{"name": "consumer", "kind": ["lib"]}]}
+    let metadata = super::super::test_support::cargo_metadata(
+        &[
+            ("owner", "owner", "1.0.0", "owner"),
+            ("new-owner", "owner", "2.0.0", "owner"),
+            ("consumer", "consumer", "1.0.0", "consumer"),
         ],
-        "resolve": {"nodes": [
-            {"id": "consumer", "deps": [{"name": "owner", "pkg": "owner"}, {"name": "newer", "pkg": "new-owner"}]},
-            {"id": "owner", "deps": []}, {"id": "new-owner", "deps": []}
-        ]}
-    });
+        &[
+            ("consumer", "owner", "owner"),
+            ("consumer", "newer", "new-owner"),
+        ],
+    );
+    let graph = metadata.graph();
     let packages = super::super::package_identities::Packages::new(
-        &metadata,
+        &graph,
         BTreeMap::from([(std::path::PathBuf::from("/owner.rlib"), "owner".to_owned())]),
     );
     let imports = plan(

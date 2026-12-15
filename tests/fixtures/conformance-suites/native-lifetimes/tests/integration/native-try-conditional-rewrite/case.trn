@@ -1,0 +1,16 @@
+namespace native-try-conditional-rewrite
+from /deps/terrane-query-witness import Holder
+function exercise; flag bool
+    h = Holder::new;
+    v = h.view;
+    try
+        print; (v.into_size;)
+        v = h.view;
+    finally
+        print; 1
+    if flag
+        v = h.view;
+    print; (v.size;)
+function test-scenario;
+    exercise; false
+    exercise; true

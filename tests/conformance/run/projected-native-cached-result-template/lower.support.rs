@@ -693,38 +693,3 @@ pub fn flag_value(
         }
     }
 }
-pub fn make_lane<S>(
-    handler: TerraneConsumingCallable<(), terrane_int_support::Int>,
-) -> Result<witness::Lane<S, core::convert::Infallible>, crate::TerraneForeignError> {
-    let handler = {
-        let callback = handler;
-        move || {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call(());
-                Ok(
-                    terrane_int_support::coerce::<i64>(&callback_value)
-                        .map_err(|error| crate::TerraneForeignError(
-                            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-                        ))?,
-                )
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
-        }
-    };
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::make_lane::<_, S>(handler)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-native-cached-result-witness",
-                    "witness::make_lane",
-                ),
-            )
-        }
-    }
-}

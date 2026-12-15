@@ -53,39 +53,57 @@ pub(crate) fn descriptor_expression_category(
 }
 
 pub(super) fn collect_type_declarations(
-    package: &str,
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
     functions: &mut Vec<FunctionContract>,
 ) -> Result<(), SemanticFailure> {
     for node in &unit.tree.root.children {
-        collect_type_node(unit, node, aliases, functions, None, Some(package))?;
+        collect_type_node(package, unit, node, aliases, functions, None, true)?;
     }
     Ok(())
 }
 
 fn collect_type_node(
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
     functions: &mut Vec<FunctionContract>,
-    scope: Option<Span>,
-    top_level_package: Option<&str>,
+    scope: Option<usize>,
+    top_level: bool,
 ) -> Result<(), SemanticFailure> {
-    if let Some((name, alias)) = descriptor_alias(unit, node, aliases, scope) {
+    let enclosing_span = scope.map(|index| functions[index].span);
+    if let Some((name, alias)) = descriptor_alias(unit, node, aliases, enclosing_span) {
         aliases.entry(name).or_default().push(alias);
     }
+    let mut child_scope = scope;
     if is_function_node(node) {
         let visible = visible_descriptor_aliases(aliases, unit.source.id(), node.span.start);
-        functions.push(if let Some(package) = top_level_package {
-            super::source_call_interface::check_top_level(package, unit, node, &visible)?
+        functions.push(if top_level {
+            super::source_call_interface::check_top_level(&package.identity, unit, node, &visible)?
         } else {
             analyze_function_contract(unit, node, &visible, scope.is_some())?
         });
+        child_scope = Some(functions.len() - 1);
+    } else if node.kind == SyntaxKind::ReturnStatement
+        && !node.children.is_empty()
+        && !package.projection.dependencies.is_empty()
+        && let Some(index) = scope
+    {
+        let contract = &mut functions[index];
+        // A header cache hit must not decide a body-dependent result. Only
+        // the innermost body's own value returns ask for native inference;
+        // the producer graph must close the result before it can be used.
+        if contract.return_type.is_none()
+            && !contract.is_async
+            && !matches!(contract.name.as_str(), "construct" | "destruct" | "main")
+        {
+            contract.return_type = Some(super::types::unresolved_invocation_result());
+        }
     }
-    let child_scope = is_function_node(node).then_some(node.span).or(scope);
     for child in &node.children {
-        collect_type_node(unit, child, aliases, functions, child_scope, None)?;
+        collect_type_node(package, unit, child, aliases, functions, child_scope, false)?;
     }
     Ok(())
 }
@@ -251,10 +269,11 @@ fn collect_for_bindings(
                     collection.span,
                 )
             })?;
-        let item_type =
-            iterable_item_type(unit, collection_type).map_err(|(code, message, span)| {
+        let item_type = iterable_item_type(matches.package, unit, collection_type).map_err(
+            |(code, message, span)| {
                 failure(&unit.source, code, message, span.unwrap_or(collection.span))
-            })?;
+            },
+        )?;
         let loop_bindings = iteration_target_bindings(
             unit,
             target,
@@ -1204,26 +1223,12 @@ fn call_argument_errors(
         }))
     .then(|| super::calls::selected_callable_contract(package, unit, node, is_unsafe))
     .flatten();
-    let parameters = &specialized.as_ref().unwrap_or(contract).parameters;
-    let mut positional = 0;
-    for argument in &arguments.children {
-        let name = argument
-            .children
-            .first()
-            .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1)
-            .map(|name| node_text(&unit.source, name));
-        let parameter = if let Some(name) = name {
-            parameters.iter().find(|parameter| parameter.name == name)
-        } else {
-            let parameter = parameters
-                .get(positional)
-                .or_else(|| parameters.last().filter(|parameter| parameter.variadic));
-            positional += 1;
-            parameter
-        };
-        let value = argument.children.last().unwrap_or(argument);
-        if let Some(expected) = parameter.and_then(ParameterContract::element_value_type) {
-            destination_conversions(unit, &expected, value, report);
+    for (_, parameter, value) in unit
+        .call_arguments(node, specialized.as_deref().unwrap_or(contract))
+        .flatten()
+    {
+        if let Some(expected) = parameter.element_value_type_ref() {
+            destination_conversions(unit, expected, value, report);
         }
     }
     errors
@@ -2056,7 +2061,7 @@ pub(super) fn precommit_failures(
         })
 }
 
-pub(super) fn direct_callable_contract<'a>(
+pub(crate) fn direct_callable_contract<'a>(
     package: &'a SemanticPackage,
     unit: &'a SemanticUnit,
     head: &SyntaxNode,
@@ -2070,10 +2075,7 @@ pub(super) fn direct_callable_contract<'a>(
     }
     if head.kind == SyntaxKind::Name
         && (unit.flow_binding_ids.contains_key(&span_key(head.span))
-            || !is_unsafe
-                && !package
-                    .resolve_name_at(unit, head.span.start, node_text(&unit.source, head))
-                    .is_some_and(|symbol| symbol.kind == SymbolKind::Function))
+            || super::namespaces::named_function(package, unit, head, is_unsafe).is_none())
     {
         return None;
     }
@@ -2319,76 +2321,74 @@ pub(crate) fn task_transfer_source<'a>(
     }
 }
 
-fn task_expression_throwables_with_inferred(
-    package: &SemanticPackage,
+/// Both effect inference and completion flow need the producing calls, even
+/// when the awaited task was moved through bindings or joined across branches.
+fn visit_task_calls(
     unit: &SemanticUnit,
     expression: &SyntaxNode,
-    inferred: &EffectSources<'_>,
-) -> BTreeSet<String> {
-    fn from_binding(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        binding_span: Span,
-        inferred: &EffectSources<'_>,
-        visited: &mut BTreeSet<Span>,
-    ) -> BTreeSet<String> {
-        if !visited.insert(binding_span) {
-            return BTreeSet::new();
-        }
-        let Some(initializer) = find_binding_initializer(&unit.tree.root, binding_span) else {
-            return BTreeSet::new();
-        };
-        from_value(package, unit, initializer, inferred, visited)
-    }
-
+    visit: &mut impl FnMut(&SyntaxNode),
+) {
     fn from_value(
-        package: &SemanticPackage,
         unit: &SemanticUnit,
         value: &SyntaxNode,
-        inferred: &EffectSources<'_>,
         visited: &mut BTreeSet<Span>,
-    ) -> BTreeSet<String> {
+        visit: &mut impl FnMut(&SyntaxNode),
+    ) {
         let value = task_transfer_source(unit, value);
         if value.kind == SyntaxKind::Name {
+            let mut from_binding = |span| {
+                if visited.insert(span)
+                    && let Some(initializer) = find_binding_initializer(&unit.tree.root, span)
+                {
+                    from_value(unit, initializer, visited, visit);
+                }
+            };
             if let Some(origins) = unit.flow_read_bindings.get(&span_key(value.span)) {
-                return origins
-                    .iter()
-                    .flat_map(|origin| from_binding(package, unit, *origin, inferred, visited))
-                    .collect();
+                for &origin in origins {
+                    from_binding(origin);
+                }
+                return;
             }
             if let Some(identity) = unit.flow_binding_ids.get(&span_key(value.span)).copied() {
-                return from_binding(package, unit, identity, inferred, visited);
+                from_binding(identity);
+                return;
             }
             let name = node_text(&unit.source, value);
             if let Some(binding) = unit.typed_bindings.iter().rev().find(|binding| {
                 binding.name == name && binding.is_visible_at(unit.source.id(), value.span.start)
             }) {
-                return from_binding(package, unit, binding.span, inferred, visited);
+                from_binding(binding.span);
             }
+        } else if value.kind == SyntaxKind::CallExpression {
+            visit(value);
         }
-        if value.kind == SyntaxKind::CallExpression {
-            return invocation_body_errors(package, unit, value, inferred, true);
-        }
-        BTreeSet::new()
     }
 
-    from_value(package, unit, expression, inferred, &mut BTreeSet::new())
+    from_value(unit, expression, &mut BTreeSet::new(), visit);
 }
 
-pub(crate) fn task_expression_throwables(
+/// Unlike a public `throws` effect, a contained dependency panic reaches a
+/// local handler even when the native result has no error channel.
+pub(crate) fn task_completion_may_fail(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     expression: &SyntaxNode,
-) -> BTreeSet<String> {
-    task_expression_throwables_with_inferred(
-        package,
-        unit,
-        expression,
-        &EffectSources {
-            bodies: &BTreeMap::new(),
-            trait_slots: None,
-        },
-    )
+) -> bool {
+    let inferred = EffectSources {
+        bodies: &BTreeMap::new(),
+        trait_slots: None,
+    };
+    let unwind = package.profile.panic != crate::package::PanicProfile::Abort;
+    let mut may_fail = false;
+    visit_task_calls(unit, expression, &mut |call| {
+        may_fail = may_fail
+            || matches!(
+                unit.checked_native_call_at(call.span),
+                Some(CheckedNativeCall::Invocation(op)) if !op.immediate() && (unwind || op.fallible())
+            )
+            || !invocation_body_errors(package, unit, call, &inferred, true).is_empty();
+    });
+    may_fail
 }
 
 #[derive(Default)]
@@ -2570,9 +2570,9 @@ fn escaping_node_errors(
     {
         // The deferred body and the operand (receiver, arguments, conversions)
         // are distinct effects. The normal child walk still evaluates the latter.
-        local_errors.extend(task_expression_throwables_with_inferred(
-            package, unit, task, inferred,
-        ));
+        visit_task_calls(unit, task, &mut |call| {
+            local_errors.extend(invocation_body_errors(package, unit, call, inferred, true));
+        });
     }
     if node.kind == SyntaxKind::TryStatement {
         return EscapingTraversal::Complete(escaping_try_errors(

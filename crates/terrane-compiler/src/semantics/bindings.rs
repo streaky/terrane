@@ -23,12 +23,11 @@ pub(super) use async_tasks::{
     synchronize_execution_requirements, validate_suspension_ownership, validate_task_consumption,
     validate_task_transferability, value_type_is_owned_static, value_type_satisfies_auto_trait,
 };
-pub(crate) use callbacks::{callback_contract, projected_macro_for_call};
+pub(crate) use callbacks::{callback_contract, projected_function_for_call};
 pub(in crate::semantics) use callbacks::{
     guard_lends_native_result, projected_argument_for_parameter,
-    projected_function_binding_for_call, projected_function_for_call,
-    projected_receiver_chain_role, validate_native_expression_lender,
-    validate_projected_callback_arguments,
+    projected_function_binding_for_call, projected_macro_for_call, projected_receiver_chain_role,
+    validate_native_expression_lender, validate_projected_callback_arguments,
 };
 
 pub(super) fn validate_constant_reassignment(
@@ -529,6 +528,7 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
         package.root.display(),
     );
     let mut pending = Vec::new();
+    let mut late_mutations = BTreeSet::new();
     let indexes = loop {
         let indexes: Vec<_> = package
             .units
@@ -554,7 +554,12 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
             break indexes;
         }
         for (unit, function, parameter) in pending.drain(..) {
-            package.units[unit].functions[function].parameters[parameter].mutable = true;
+            let unit = &mut package.units[unit];
+            let parameter = &mut unit.functions[function].parameters[parameter];
+            parameter.mutable = true;
+            if unit.checked_calls.get().is_some() {
+                late_mutations.insert(parameter.span);
+            }
         }
     };
     let mutable_bindings = package
@@ -574,6 +579,16 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
         .collect::<Vec<_>>();
 
     for (unit, binding_mutability) in package.units.iter_mut().zip(mutable_bindings) {
+        if !late_mutations.is_empty()
+            && let Some(calls) = unit.checked_calls.get_mut()
+        {
+            for parameter in calls
+                .closed_mut()
+                .flat_map(|contract| &mut contract.parameters)
+            {
+                parameter.mutable |= late_mutations.contains(&parameter.span);
+            }
+        }
         for (binding, mutable) in unit.typed_bindings.iter_mut().zip(binding_mutability) {
             binding.mutable = mutable;
         }
@@ -1217,6 +1232,21 @@ pub(crate) fn binding_requires_mutable_storage(
     binding_storage_is_replaced(package, storage, declaration_span, closure_writes, false)
 }
 
+pub(super) fn binding_writes(
+    package: &SemanticPackage,
+    identity: Span,
+) -> impl Iterator<Item = Span> + '_ {
+    package
+        .binding_events
+        .get(&span_key(identity))
+        .into_iter()
+        .flatten()
+        .filter_map(|event| match event {
+            BindingEvent::Write { span, .. } => Some(*span),
+            BindingEvent::Read { .. } => None,
+        })
+}
+
 /// Whether a scope replaces the handle/value itself, rather than its referent.
 pub(crate) fn binding_storage_is_written_in(
     package: &SemanticPackage,
@@ -1229,15 +1259,8 @@ pub(crate) fn binding_storage_is_written_in(
         .get(&span_key(declaration_span))
         .copied()
         .unwrap_or(declaration_span);
-    package
-        .binding_events
-        .get(&span_key(identity))
-        .is_some_and(|events| {
-            events.iter().any(|event| {
-                matches!(event, BindingEvent::Write { span, .. }
-            if span.file == scope.file && scope.start <= span.start && span.end <= scope.end)
-            })
-        })
+    binding_writes(package, identity)
+        .any(|span| span.file == scope.file && scope.start <= span.start && span.end <= scope.end)
 }
 
 pub(crate) fn binding_storage_is_replaced(

@@ -1,14 +1,13 @@
 //! Owns dependency reachability, owner binding, and Cargo-root rewrites.
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
 use terrane_ir_interop::errors::{OPAQUE_ERROR, is_standard_error_owner, public_error_override};
+use terrane_rust_analysis::cargo_graph::{Graph, MetadataPackage};
 
-use super::cargo_workspace::{is_crates_io_lock_source, resolved_package_versions};
+use super::cargo_workspace::is_crates_io_lock_source;
 use super::{
     DeclinedItem, ProjectedBoundDependency, ProjectedBoundaryCapabilities, ProjectedDependency,
     ProjectedEnumOperation, ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedType,
-    ProjectionError, RustDependency, io_error, rust_bound_roots,
+    ProjectionError, RustDependency, rust_bound_roots,
 };
 
 pub(super) const UNRESOLVED_OWNER: &str = "__terrane_unresolved_owner";
@@ -18,7 +17,7 @@ pub(super) fn enforce_transitive_reachability(
     dependencies: &[RustDependency],
     private_dependencies: &[ProjectedBoundDependency],
     exact_roots: &BTreeSet<String>,
-    workspace: &Path,
+    versions: &BTreeMap<String, BTreeSet<String>>,
     error_owners_only: bool,
 ) -> Result<(), ProjectionError> {
     let mut declared = dependencies
@@ -31,7 +30,6 @@ pub(super) fn enforce_transitive_reachability(
             .iter()
             .map(|dependency| dependency.name.replace('-', "_")),
     );
-    let versions = resolved_package_versions(workspace)?;
     for dependency in &mut *projected {
         let mut retained = Vec::new();
         for mut item in std::mem::take(&mut dependency.items) {
@@ -39,7 +37,7 @@ pub(super) fn enforce_transitive_reachability(
                 let owner = owner.to_owned();
                 dependency.declined.push(DeclinedItem {
                     rust_path: item.rust_path,
-                    reason: undeclared_owner_reason(&owner, &versions),
+                    reason: undeclared_owner_reason(&owner, versions),
                 });
                 continue;
             }
@@ -63,7 +61,7 @@ pub(super) fn enforce_transitive_reachability(
                         {
                             dependency.declined.push(DeclinedItem {
                                 rust_path: format!("{owner_path}::{}", method.name),
-                                reason: undeclared_owner_reason(owner, &versions),
+                                reason: undeclared_owner_reason(owner, versions),
                             });
                         } else {
                             retained_methods.push(method);
@@ -601,16 +599,12 @@ fn canonicalize_projected_type_name(ty: &mut ProjectedType, names: &BTreeMap<Str
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "bound-owner validation reports the complete resolved dependency conflict"
-)]
 pub(super) fn decline_unnameable_bound_owners(
     projected: &mut [ProjectedDependency],
     declared: &[RustDependency],
     bound_dependencies: &[ProjectedBoundDependency],
-    workspace: &Path,
-) -> Result<(), ProjectionError> {
+    graph: &Graph<'_>,
+) {
     let declared = declared
         .iter()
         .map(|dependency| dependency.name.replace('-', "_"))
@@ -620,29 +614,6 @@ pub(super) fn decline_unnameable_bound_owners(
                 .map(|dependency| dependency.name.clone()),
         )
         .collect::<BTreeSet<_>>();
-    let text = fs::read_to_string(workspace.join("Cargo.lock"))
-        .map_err(io_error("read dependency projection lockfile"))?;
-    let lock = text
-        .parse::<toml::Value>()
-        .map_err(|error| ProjectionError {
-            message: format!("invalid dependency projection lockfile: {error}"),
-        })?;
-    let packages = lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|package| {
-            Some((
-                package.get("name")?.as_str()?.to_owned(),
-                package.get("version")?.as_str()?.to_owned(),
-                package
-                    .get("source")
-                    .and_then(toml::Value::as_str)
-                    .map(str::to_owned),
-            ))
-        })
-        .collect::<Vec<_>>();
     let reason = |function: &ProjectedFunction| {
         let destination = function.destination_result.as_ref()?;
         destination.bound_roots.iter().find_map(|root| {
@@ -651,22 +622,7 @@ pub(super) fn decline_unnameable_bound_owners(
             {
                 return None;
             }
-            let matches = packages
-                .iter()
-                .filter(|(package, _, _)| package.replace('-', "_") == *root)
-                .collect::<Vec<_>>();
-            match matches.as_slice() {
-                [] => Some(format!(
-                    "destination-result bound owner `{root}` is not a resolved package"
-                )),
-                [(_, _, Some(source))] if is_crates_io_lock_source(source) => None,
-                [(_, version, _)] => Some(format!(
-                    "destination-result bound owner `{root}` at `{version}` is not a nameable registry dependency"
-                )),
-                _ => Some(format!(
-                    "destination-result bound owner `{root}` resolves to multiple package versions"
-                )),
-            }
+            registry_library(graph, root).err()
         })
     };
     for dependency in projected {
@@ -727,15 +683,14 @@ pub(super) fn decline_unnameable_bound_owners(
             .declined
             .sort_by(|left, right| left.rust_path.cmp(&right.rust_path));
     }
-    Ok(())
 }
 
 pub(super) fn projected_bound_dependencies(
     projected: &[ProjectedDependency],
     declared: &[RustDependency],
     private_dependencies: &[ProjectedBoundDependency],
-    metadata: &serde_json::Value,
-) -> Result<Vec<ProjectedBoundDependency>, ProjectionError> {
+    graph: &Graph<'_>,
+) -> Vec<ProjectedBoundDependency> {
     let mut declared = declared
         .iter()
         .map(|dependency| dependency.name.replace('-', "_"))
@@ -798,95 +753,78 @@ pub(super) fn projected_bound_dependencies(
                 )
         })
         .collect::<BTreeSet<_>>();
-    resolved_projected_dependencies(required, metadata, false)
+    resolved_projected_dependencies(required, graph)
+}
+
+// Bound owners are Rust library roots, not necessarily Cargo package names.
+// Both declaration admission and private dependency synthesis must agree.
+fn registry_library<'a>(graph: &Graph<'a>, root: &str) -> Result<&'a MetadataPackage, String> {
+    let mut matches = graph
+        .packages
+        .values()
+        .copied()
+        .filter(|package| package.library_name() == Some(root));
+    match (matches.next(), matches.next()) {
+        (None, _) => Err(format!(
+            "destination-result bound owner `{root}` is not a resolved package"
+        )),
+        (Some(_), Some(_)) => Err(format!(
+            "destination-result bound owner `{root}` resolves to multiple package versions"
+        )),
+        (Some(package), None)
+            if package
+                .source
+                .as_deref()
+                .is_some_and(is_crates_io_lock_source) =>
+        {
+            Ok(package)
+        }
+        (Some(package), None) => Err(format!(
+            "destination-result bound owner `{root}` at `{}` is not a nameable registry dependency",
+            package.version
+        )),
+    }
 }
 
 fn resolved_projected_dependencies(
     required: BTreeSet<String>,
-    metadata: &serde_json::Value,
-    strict: bool,
-) -> Result<Vec<ProjectedBoundDependency>, ProjectionError> {
-    if required.is_empty() {
-        return Ok(Vec::new());
-    }
+    graph: &Graph<'_>,
+) -> Vec<ProjectedBoundDependency> {
     let mut dependencies = Vec::new();
     for root in required {
-        let mut matches = metadata["packages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|package| {
-                super::package_identities::library_name(package) == Some(root.as_str())
-            });
-        let selected = matches.next().filter(|_| matches.next().is_none());
-        let Some(selected) = selected else {
-            if strict {
-                return Err(ProjectionError {
-                    message: format!(
-                        "projected result bound root `{root}` is not a unique resolved package"
-                    ),
-                });
-            }
+        let Ok(selected) = registry_library(graph, &root) else {
             continue;
         };
-        if !selected["source"]
-            .as_str()
-            .is_some_and(is_crates_io_lock_source)
-        {
-            if strict {
-                return Err(ProjectionError {
-                    message: format!(
-                        "projected result bound root `{root}` is not a nameable registry dependency"
-                    ),
-                });
-            }
-            continue;
-        }
         dependencies.push(ProjectedBoundDependency {
             name: root,
-            package: selected["name"]
-                .as_str()
-                .ok_or_else(|| ProjectionError {
-                    message: "resolved Cargo library has no package name".to_owned(),
-                })?
-                .to_owned(),
-            version: format!(
-                "={}",
-                selected["version"]
-                    .as_str()
-                    .ok_or_else(|| ProjectionError {
-                        message: "resolved Cargo library has no package version".to_owned(),
-                    })?
-            ),
+            package: selected.name.clone(),
+            version: format!("={}", selected.version),
             features: Vec::new(),
         });
     }
-    Ok(dependencies)
+    dependencies
 }
 
 pub(super) fn bound_library_root<'a>(
-    metadata: &'a serde_json::Value,
+    graph: &Graph<'a>,
     dependency: &ProjectedBoundDependency,
 ) -> Result<&'a str, ProjectionError> {
     let version = dependency
         .version
         .strip_prefix('=')
         .unwrap_or(&dependency.version);
-    let mut matches = metadata["packages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|package| {
-            package["name"].as_str() == Some(dependency.package.as_str())
-                && package["version"].as_str() == Some(version)
-                && package["source"]
-                    .as_str()
-                    .is_some_and(is_crates_io_lock_source)
-        });
+    let mut matches = graph.packages.values().copied().filter(|package| {
+        package.name == dependency.package
+            && package.version == version
+            && package
+                .source
+                .as_deref()
+                .is_some_and(is_crates_io_lock_source)
+    });
     let root = matches
         .next()
         .filter(|_| matches.next().is_none())
-        .and_then(super::package_identities::library_name);
+        .and_then(MetadataPackage::library_name);
     root.ok_or_else(|| ProjectionError {
         message: format!(
             "bound dependency `{}@{}` has no unique resolved Cargo library target",
@@ -898,9 +836,8 @@ pub(super) fn bound_library_root<'a>(
 pub(super) fn recursive_owner_dependencies(
     projected: &[ProjectedDependency],
     declared: &[RustDependency],
-    metadata: &serde_json::Value,
-    _error_owners_only: bool,
-) -> Result<Vec<ProjectedBoundDependency>, ProjectionError> {
+    graph: &Graph<'_>,
+) -> Vec<ProjectedBoundDependency> {
     let reachable = declared
         .iter()
         .flat_map(|dependency| [&dependency.name, &dependency.package])
@@ -912,11 +849,11 @@ pub(super) fn recursive_owner_dependencies(
         .flat_map(item_foreign_owners)
         .filter(|owner| !owner_is_reachable(owner, &reachable))
         .collect::<BTreeSet<_>>();
-    let mut dependencies = resolved_projected_dependencies(required, metadata, false)?;
+    let mut dependencies = resolved_projected_dependencies(required, graph);
     for dependency in &mut dependencies {
         dependency.name = format!("__terrane_recursive_{}", dependency.name);
     }
-    Ok(dependencies)
+    dependencies
 }
 pub(super) fn rewrite_rust_bound_root(
     bound: &str,
@@ -1138,17 +1075,14 @@ pub(super) fn unresolved_type_owner(ty: &ProjectedType) -> bool {
         }
         ProjectedType::Callback {
             parameters,
-            parameter_rust_types,
             native_bound,
             native_result,
             result,
             ..
         } => {
-            parameters.iter().any(unresolved_type_owner)
-                || parameter_rust_types
-                    .iter()
-                    .any(|path| has_unresolved_owner(path))
-                || native_bound.as_deref().is_some_and(has_unresolved_owner)
+            parameters.iter().any(|input| {
+                unresolved_type_owner(&input.ty) || has_unresolved_owner(&input.rust_type)
+            }) || native_bound.as_deref().is_some_and(has_unresolved_owner)
                 || native_result.as_deref().is_some_and(has_unresolved_owner)
                 || unresolved_type_owner(result)
         }
@@ -1444,13 +1378,16 @@ pub(super) fn rewrite_projected_rust_root(
             native_substitutions,
             ..
         } => {
-            for parameter in parameters {
-                rewrite_projected_rust_root(parameter, package_root, dependency_root);
-            }
-            for shape in admitted_shapes {
-                for parameter in shape {
-                    rewrite_projected_rust_root(parameter, package_root, dependency_root);
-                }
+            for input in parameters
+                .iter_mut()
+                .chain(admitted_shapes.iter_mut().flatten())
+            {
+                rewrite_projected_rust_root(&mut input.ty, package_root, dependency_root);
+                rewrite_rust_bound_root_in_place(
+                    &mut input.rust_type,
+                    package_root,
+                    dependency_root,
+                );
             }
             rewrite_projected_rust_root(result, package_root, dependency_root);
             for substitution in native_substitutions.values_mut() {

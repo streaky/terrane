@@ -5,8 +5,16 @@ function identity int; value int
     return value
 async function identity_async int; value int
     return value
+function use-local; offset ref int
+    add-offset = function int; value int
+        return value + offset
+    print; (open_callback; 2, add-offset)
+    print; (open_callback; callback = add-offset, value = 3)
+    print; (add-offset; 4)
 async function main;
     print; (open_callback; 1, identity)
+    offset int = 5
+    use-local; offset
     values = list; 2, 3
     print; (render_many; values)
 

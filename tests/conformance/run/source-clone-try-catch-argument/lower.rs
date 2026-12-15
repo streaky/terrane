@@ -17,12 +17,12 @@ fn eat(value: P) {
     println!("{}", terrane_scalar_support::scalar_text(&value.value));
 }
 fn main() {
-    let mut p: P;
-    p = P::terrane_construct();
+    let mut p: Option<P> = None;
+    let _ = p.insert(P::terrane_construct());
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
-            eat(p.clone());
-            p = P::terrane_construct();
+            eat(p.as_ref().expect("flow-proven available binding").clone());
+            let _ = p.insert(P::terrane_construct());
             let _ = &p;
             TerraneCompletion::Normal
         })();
@@ -35,7 +35,10 @@ fn main() {
                 let mut __terrane_handled_0 = false;
                 if !__terrane_handled_0 {
                     __terrane_handled_0 = true;
-                    println!("{}", terrane_scalar_support::scalar_text(&p.value));
+                    println!(
+                        "{}", terrane_scalar_support::scalar_text(&p.as_ref()
+                        .expect("flow-proven available binding").clone().value)
+                    );
                 }
                 if !__terrane_handled_0 {
                     return TerraneCompletion::Error(__terrane_error_0);

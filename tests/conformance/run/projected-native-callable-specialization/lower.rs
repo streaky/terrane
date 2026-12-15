@@ -3,34 +3,25 @@ include!("lower.support.rs");
 // Source: src/main.trn
 // Namespace: app
 fn marker_value(value: &Marker) -> terrane_int_support::Int {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*value).value()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+    return {
+        terrane_int_support::Int::from(
+            match &*value {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-native-callable-witness",
                                 "witness::Marker::value",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from(i128::from(value)))
-            }
-        }(),
-        0 /* terrane-site: src/main.trn:6:12-6:24 */,
-    );
+                            )),
+                        0 /* terrane-site: src/main.trn:6:12-6:24 */,
+                    )
+                }
+            } as i128,
+        )
+    };
 }
 async fn async_identity<TerraneType54>(value: TerraneType54) -> TerraneType54 {
     return value;
@@ -187,17 +178,20 @@ fn main() {
                                     .get()
                                     .map({
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
+                                            {
                                                 let callback_value = marker_value(borrowed_argument_0);
-                                                Ok(
+                                                (|| Ok::<
+                                                    _,
+                                                    crate::TerraneForeignError,
+                                                >(
                                                     terrane_int_support::coerce::<i64>(&callback_value)
                                                         .map_err(|error| crate::TerraneForeignError(
                                                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                         ))?,
-                                                )
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
+                                                ))()
+                                                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                        std::boxed::Box::new(error.render()),
+                                                    ))
                                             }
                                         }
                                     }),
@@ -237,19 +231,20 @@ fn main() {
         println!("{}", terrane_scalar_support::scalar_text(&(&selected).is_some()));
         marker = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
-            __terrane_raised(
+            let __terrane_checked_native_input_0 = __terrane_raised(
                 || -> Result<_, crate::TerraneForeignError> {
-                    Ok(witness::Marker {
-                        0: terrane_int_support::coerce::<
-                            i64,
-                        >(&__terrane_conversion_input_0)
+                    Ok(
+                        terrane_int_support::coerce::<i64>(&__terrane_conversion_input_0)
                             .map_err(|error| crate::TerraneForeignError(
                                 crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                             ))?,
-                    })
+                    )
                 }(),
-                9 /* terrane-site: src/main.trn:23:14-23:37 */,
-            )
+                9 /* terrane-site: src/main.trn:23:36-23:37 */,
+            );
+            witness::Marker {
+                0: __terrane_checked_native_input_0,
+            }
         };
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
@@ -535,14 +530,12 @@ fn main() {
             25 /* terrane-site: src/main.trn:38:21-38:32 */,
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&returned_left).is_left()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{ match &returned_left {
+            __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.is_left())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-native-callable-witness",
-            "witness::left::Left::is_left")) }; Ok:: < _, crate ::TerraneForeignError >
-            (value) } } (), 26 /* terrane-site: src/main.trn:39:13-39:35 */))
+            "witness::left::Left::is_left")), 26 /* terrane-site: src/main.trn:39:13-39:35 */) } })
         );
         native_int = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -672,11 +665,14 @@ fn main() {
         async_free = __terrane_traced(
             __terrane_await({
                     let __terrane_future = {
-                        let __terrane_call = witness::make_async::<witness::Marker>();
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| witness::make_async::<
+                            witness::Marker,
+                        >());
                         Box::pin(async move {
                             {
                                 let value = crate::__terrane_dependency_await_unwind(
                                         __terrane_call,
+                                        std::convert::identity,
                                     )
                                     .await
                                     .map_err(|payload| crate::__terrane_dependency_panic(
@@ -698,35 +694,43 @@ fn main() {
                 .await,
             33 /* terrane-site: src/main.trn:48:24-48:49 */,
         );
-        async_member = __terrane_traced(
-            __terrane_await({
-                    let __terrane_future = {
-                        let __terrane_call = (&factory).create_async(marker);
-                        Box::pin(async move {
-                            {
-                                let value = crate::__terrane_dependency_await_unwind(
-                                        __terrane_call,
-                                    )
-                                    .await
-                                    .map_err(|payload| crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-native-callable-witness",
-                                        "witness::Factory::create_async",
-                                    ))?;
-                                Ok::<_, crate::TerraneForeignError>(value)
-                            }
-                        })
-                    };
-                    async move {
-                        __terrane_raised_err(
-                            __terrane_future.await,
-                            34 /* terrane-site: src/main.trn:49:27-49:67 */,
-                        )
-                    }
-                })
-                .await,
-            35 /* terrane-site: src/main.trn:49:26-49:68 */,
-        );
+        async_member = {
+            let __terrane_native_input_0 = &factory;
+            let __terrane_shared_argument_0 = marker;
+            __terrane_traced(
+                __terrane_await({
+                        let __terrane_future = {
+                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                                __terrane_native_input_0
+                                    .create_async(__terrane_shared_argument_0)
+                            });
+                            Box::pin(async move {
+                                {
+                                    let value = crate::__terrane_dependency_await_unwind(
+                                            __terrane_call,
+                                            std::convert::identity,
+                                        )
+                                        .await
+                                        .map_err(|payload| crate::__terrane_dependency_panic(
+                                            payload,
+                                            "terrane-native-callable-witness",
+                                            "witness::Factory::create_async",
+                                        ))?;
+                                    Ok::<_, crate::TerraneForeignError>(value)
+                                }
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                34 /* terrane-site: src/main.trn:49:27-49:67 */,
+                            )
+                        }
+                    })
+                    .await,
+                35 /* terrane-site: src/main.trn:49:26-49:68 */,
+            )
+        };
         println!(
             "{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
             < _, crate ::TerraneForeignError > { { let value = match
@@ -760,17 +764,20 @@ fn main() {
                                     .get()
                                     .map({
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
+                                            {
                                                 let callback_value = marker_value(borrowed_argument_0);
-                                                Ok(
+                                                (|| Ok::<
+                                                    _,
+                                                    crate::TerraneForeignError,
+                                                >(
                                                     terrane_int_support::coerce::<i64>(&callback_value)
                                                         .map_err(|error| crate::TerraneForeignError(
                                                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                         ))?,
-                                                )
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
+                                                ))()
+                                                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                        std::boxed::Box::new(error.render()),
+                                                    ))
                                             }
                                         }
                                     }),
@@ -821,17 +828,20 @@ fn main() {
                                     .get()
                                     .map({
                                         move |borrowed_argument_0| {
-                                            match || -> Result<_, crate::TerraneForeignError> {
+                                            {
                                                 let callback_value = marker_value(borrowed_argument_0);
-                                                Ok(
+                                                (|| Ok::<
+                                                    _,
+                                                    crate::TerraneForeignError,
+                                                >(
                                                     terrane_int_support::coerce::<i64>(&callback_value)
                                                         .map_err(|error| crate::TerraneForeignError(
                                                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                                                         ))?,
-                                                )
-                                            }() {
-                                                Ok(value) => value,
-                                                Err(error) => std::panic::panic_any(error.0),
+                                                ))()
+                                                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                                                        std::boxed::Box::new(error.render()),
+                                                    ))
                                             }
                                         }
                                     }),

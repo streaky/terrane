@@ -116,34 +116,25 @@ fn main() {
                         terrane_int_support::coerce::<
                             i64,
                         >(
-                            &__terrane_raised_err(
-                                || -> Result<_, crate::TerraneForeignError> {
-                                    {
-                                        let value = match std::panic::catch_unwind(
-                                            std::panic::AssertUnwindSafe(|| -> Result<
-                                                _,
-                                                crate::TerraneForeignError,
-                                            > { Ok((&read_counter).value()) }),
-                                        ) {
-                                            Ok(result) => result?,
-                                            Err(payload) => {
-                                                return Err(
-                                                    crate::__terrane_dependency_panic(
+                            &{
+                                terrane_int_support::Int::from(
+                                    match &read_counter {
+                                        __terrane_receiver => {
+                                            __terrane_raised_err(
+                                                std::panic::catch_unwind(
+                                                        std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                                                    )
+                                                    .map_err(|payload| crate::__terrane_dependency_panic(
                                                         payload,
                                                         "native-mutable-witness",
                                                         "witness::Counter::value",
-                                                    ),
-                                                );
-                                            }
-                                        };
-                                        Ok::<
-                                            _,
-                                            crate::TerraneForeignError,
-                                        >(terrane_int_support::Int::from(i128::from(value)))
-                                    }
-                                }(),
-                                2 /* terrane-site: src/main.trn:25:17-25:36 */,
-                            )?,
+                                                    )),
+                                                2 /* terrane-site: src/main.trn:25:17-25:36 */,
+                                            )?
+                                        }
+                                    } as i128,
+                                )
+                            },
                         ),
                         2 /* terrane-site: src/main.trn:25:17-25:36 */,
                     )?,
@@ -180,19 +171,24 @@ fn main() {
                             terrane_int_support::coerce::<
                                 i64,
                             >(
-                                &__terrane_traced_err(
-                                    __terrane_await({
-                                            let __terrane_future = checksum((&async_values).as_vec());
-                                            async move {
-                                                __terrane_raised_err(
-                                                    __terrane_future.await,
-                                                    6 /* terrane-site: src/main.trn:31:22-31:44 */,
-                                                )
-                                            }
-                                        })
-                                        .await,
-                                    6 /* terrane-site: src/main.trn:31:22-31:44 */,
-                                )?,
+                                &{
+                                    let __terrane_shared_argument_0 = (&async_values).as_vec();
+                                    __terrane_traced_err(
+                                        __terrane_await({
+                                                let __terrane_future = checksum(
+                                                    __terrane_shared_argument_0,
+                                                );
+                                                async move {
+                                                    __terrane_raised_err(
+                                                        __terrane_future.await,
+                                                        6 /* terrane-site: src/main.trn:31:22-31:44 */,
+                                                    )
+                                                }
+                                            })
+                                            .await,
+                                        6 /* terrane-site: src/main.trn:31:22-31:44 */,
+                                    )?
+                                },
                             ),
                             7 /* terrane-site: src/main.trn:31:16-31:44 */,
                         )?,
@@ -226,34 +222,25 @@ fn main() {
                             i64,
                         >(
                             &(terrane_int_support::Int::from(holder.value as i128)
-                                + __terrane_raised_err(
-                                    || -> Result<_, crate::TerraneForeignError> {
-                                        {
-                                            let value = match std::panic::catch_unwind(
-                                                std::panic::AssertUnwindSafe(|| -> Result<
-                                                    _,
-                                                    crate::TerraneForeignError,
-                                                > { Ok((&mixed_counter).value()) }),
-                                            ) {
-                                                Ok(result) => result?,
-                                                Err(payload) => {
-                                                    return Err(
-                                                        crate::__terrane_dependency_panic(
+                                + {
+                                    terrane_int_support::Int::from(
+                                        match &mixed_counter {
+                                            __terrane_receiver => {
+                                                __terrane_raised_err(
+                                                    std::panic::catch_unwind(
+                                                            std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                                                        )
+                                                        .map_err(|payload| crate::__terrane_dependency_panic(
                                                             payload,
                                                             "native-mutable-witness",
                                                             "witness::OpaqueValue::value",
-                                                        ),
-                                                    );
-                                                }
-                                            };
-                                            Ok::<
-                                                _,
-                                                crate::TerraneForeignError,
-                                            >(terrane_int_support::Int::from(i128::from(value)))
-                                        }
-                                    }(),
-                                    10 /* terrane-site: src/main.trn:39:32-39:52 */,
-                                )?),
+                                                        )),
+                                                    10 /* terrane-site: src/main.trn:39:32-39:52 */,
+                                                )?
+                                            }
+                                        } as i128,
+                                    )
+                                }),
                         ),
                         11 /* terrane-site: src/main.trn:39:16-39:53 */,
                     )?,
@@ -283,15 +270,12 @@ fn main() {
         };
         callback(&mut callback_counter);
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&callback_counter).value()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from(match &callback_counter { __terrane_receiver
+            => __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.value())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "native-mutable-witness",
-            "witness::Counter::value")) }; Ok:: < _, crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } } (),
-            15 /* terrane-site: src/main.trn:47:13-47:36 */))
+            "witness::Counter::value")), 15 /* terrane-site: src/main.trn:47:13-47:36 */) } as i128) })
         );
         owned = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(40_i128);
@@ -309,34 +293,25 @@ fn main() {
                         terrane_int_support::coerce::<
                             i64,
                         >(
-                            &__terrane_raised_err(
-                                || -> Result<_, crate::TerraneForeignError> {
-                                    {
-                                        let value = match std::panic::catch_unwind(
-                                            std::panic::AssertUnwindSafe(|| -> Result<
-                                                _,
-                                                crate::TerraneForeignError,
-                                            > { Ok((&owned).value()) }),
-                                        ) {
-                                            Ok(result) => result?,
-                                            Err(payload) => {
-                                                return Err(
-                                                    crate::__terrane_dependency_panic(
+                            &{
+                                terrane_int_support::Int::from(
+                                    match &owned {
+                                        __terrane_receiver => {
+                                            __terrane_raised_err(
+                                                std::panic::catch_unwind(
+                                                        std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                                                    )
+                                                    .map_err(|payload| crate::__terrane_dependency_panic(
                                                         payload,
                                                         "native-mutable-witness",
                                                         "witness::Counter::value",
-                                                    ),
-                                                );
-                                            }
-                                        };
-                                        Ok::<
-                                            _,
-                                            crate::TerraneForeignError,
-                                        >(terrane_int_support::Int::from(i128::from(value)))
-                                    }
-                                }(),
-                                17 /* terrane-site: src/main.trn:52:17-52:29 */,
-                            )?,
+                                                    )),
+                                                17 /* terrane-site: src/main.trn:52:17-52:29 */,
+                                            )?
+                                        }
+                                    } as i128,
+                                )
+                            },
                         ),
                         17 /* terrane-site: src/main.trn:52:17-52:29 */,
                     )?,

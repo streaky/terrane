@@ -1,4 +1,5 @@
 42
+callback overflow: true
 12
 HELLO
 hello
@@ -14,6 +15,9 @@ REFERENCE WRAPPER
 7
 OPAQUE
 7
+9223372036854775807
+adjust overflow: true
+9223372036854775808
 9
 1212
 1111

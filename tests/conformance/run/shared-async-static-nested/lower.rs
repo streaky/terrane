@@ -62,29 +62,28 @@ impl<TerraneType54> Counter<TerraneType54> {
         &mut self,
         delta: terrane_int_support::Int,
     ) -> terrane_int_support::Int {
-        return __terrane_await({
-                let __terrane_shared_argument_0 = delta.clone();
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                self.inner(__terrane_shared_argument_1)
-            })
-            .await;
+        return {
+            let __terrane_shared_argument_0 = delta.clone();
+            __terrane_await(self.inner(__terrane_shared_argument_0)).await
+        };
     }
     pub async fn __terrane_shared_async_outer(
         __terrane_shared_handle: impl TerraneSharedHandle<Self> + Clone,
         delta: terrane_int_support::Int,
     ) -> terrane_int_support::Int {
-        return __terrane_await({
-                let __terrane_shared_call_handle = __terrane_shared_handle.clone();
-                let __terrane_shared_argument_0 = delta.clone();
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                Counter::<
-                    TerraneType54,
-                >::__terrane_shared_async_inner(
-                    __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+        return {
+            let __terrane_shared_call_handle = __terrane_shared_handle.clone();
+            let __terrane_shared_argument_0 = delta.clone();
+            __terrane_await(
+                    Counter::<
+                        TerraneType54,
+                    >::__terrane_shared_async_inner(
+                        __terrane_shared_call_handle,
+                        __terrane_shared_argument_0,
+                    ),
                 )
-            })
-            .await;
+                .await
+        };
     }
 }
 pub static TERRANE_STATIC_HOLDER_SLOT: std::sync::LazyLock<
@@ -104,13 +103,12 @@ fn main() {
         let value: std::sync::Arc<TerraneSharedCell<Counter<terrane_int_support::Int>>>;
         let owner: std::sync::Arc<TerraneSharedCell<Counter<terrane_int_support::Int>>>;
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = TERRANE_STATIC_HOLDER_SLOT.handle(); let
-            __terrane_shared_argument_0 = terrane_int_support::Int::from(5_i128); let
-            __terrane_shared_argument_1 = __terrane_shared_argument_0; Counter:: <
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = TERRANE_STATIC_HOLDER_SLOT.handle(); let __terrane_shared_argument_0 =
+            terrane_int_support::Int::from(5_i128); __terrane_await(Counter:: <
             terrane_int_support::Int >
             ::__terrane_shared_async_outer(__terrane_shared_call_handle,
-            __terrane_shared_argument_1) }). await)
+            __terrane_shared_argument_0)). await })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = { let
@@ -125,12 +123,12 @@ fn main() {
         );
         owner = value.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = owner.clone(); let __terrane_shared_argument_0
-            = terrane_int_support::Int::from(2_i128); let __terrane_shared_argument_1 =
-            __terrane_shared_argument_0; Counter:: < terrane_int_support::Int >
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = owner.clone(); let __terrane_shared_argument_0 =
+            terrane_int_support::Int::from(2_i128); __terrane_await(Counter:: <
+            terrane_int_support::Int >
             ::__terrane_shared_async_outer(__terrane_shared_call_handle,
-            __terrane_shared_argument_1) }). await)
+            __terrane_shared_argument_0)). await })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = owner

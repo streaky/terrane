@@ -76,7 +76,7 @@ fn collect(
             parameters, result, ..
         } => {
             for parameter in parameters {
-                collect(parameter, types, views);
+                collect(&parameter.ty, types, views);
             }
             collect(result, types, views);
         }

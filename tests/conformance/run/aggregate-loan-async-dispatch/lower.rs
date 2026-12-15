@@ -216,47 +216,50 @@ fn main() {
         value = std::sync::Arc::new(
             TerraneSharedCell::new(Parent::Child(Child::terrane_construct())),
         );
-        empty = __terrane_await({
-                let __terrane_shared_call_handle = value.clone();
-                let __terrane_shared_argument_0 = original;
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                Parent::__terrane_shared_async_pick(
-                    __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+        empty = {
+            let __terrane_shared_call_handle = value.clone();
+            let __terrane_shared_argument_0 = original;
+            __terrane_await(
+                    Parent::__terrane_shared_async_pick(
+                        __terrane_shared_call_handle,
+                        __terrane_shared_argument_0,
+                    ),
                 )
-            })
-            .await;
+                .await
+        };
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(empty
             .length()))
         );
         owner = value.clone();
-        picked = __terrane_await({
-                let __terrane_shared_call_handle = owner.clone();
-                let __terrane_shared_argument_0 = original;
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                Parent::__terrane_shared_async_pick(
-                    __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+        picked = {
+            let __terrane_shared_call_handle = owner.clone();
+            let __terrane_shared_argument_0 = original;
+            __terrane_await(
+                    Parent::__terrane_shared_async_pick(
+                        __terrane_shared_call_handle,
+                        __terrane_shared_argument_0,
+                    ),
                 )
-            })
-            .await;
+                .await
+        };
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(picked
             .length()))
         );
-        items = __terrane_await({
-                let __terrane_shared_call_handle = owner.clone();
-                let __terrane_shared_argument_0 = original;
-                let __terrane_shared_argument_1 = __terrane_shared_argument_0;
-                Parent::__terrane_shared_async_borrow(
-                    __terrane_shared_call_handle,
-                    __terrane_shared_argument_1,
+        items = {
+            let __terrane_shared_call_handle = owner.clone();
+            let __terrane_shared_argument_0 = original;
+            __terrane_await(
+                    Parent::__terrane_shared_async_borrow(
+                        __terrane_shared_call_handle,
+                        __terrane_shared_argument_0,
+                    ),
                 )
-            })
-            .await;
+                .await
+        };
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(items

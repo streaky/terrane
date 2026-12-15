@@ -1,6 +1,6 @@
 namespace app
 
-function consume; value host-invocation-scoped-native
+function consume; value _
 
 function main;
     print; 'unreachable'

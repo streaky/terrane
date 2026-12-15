@@ -1,4 +1,4 @@
 phase = "run"
 status = "accept"
-canonical-rust = true
-entrypoint = "package.toml"
+suite = "native-lifetimes"
+test = "/native-loop-exit-while-break::test-scenario"

@@ -29,13 +29,15 @@ impl ChildProtocol for Values {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
-    }
-    fn middle(&self) -> terrane_int_support::Int {
-        Values::middle(&*self)
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
     }
     fn child(&self) -> terrane_int_support::Int {
         Values::child(&*self)
+    }
+    fn middle(&self) -> terrane_int_support::Int {
+        Values::middle(&*self)
     }
 }
 impl From<Values> for Child {
@@ -45,16 +47,21 @@ impl From<Values> for Child {
 }
 impl terrane_supertrait_witness::Child for Values {
     fn child(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Values>::child(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Values>::child(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl MiddleProtocol for Values {
@@ -71,7 +78,9 @@ impl MiddleProtocol for Values {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
     }
     fn middle(&self) -> terrane_int_support::Int {
         Values::middle(&*self)
@@ -84,16 +93,21 @@ impl From<Values> for Middle {
 }
 impl terrane_supertrait_witness::Middle for Values {
     fn middle(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Values>::middle(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Values>::middle(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl BaseProtocol for Values {
@@ -110,7 +124,9 @@ impl BaseProtocol for Values {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
     }
 }
 impl From<Values> for Base {
@@ -149,16 +165,18 @@ impl DiamondProtocol for DiamondValues {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
+    }
+    fn diamond(&self) -> terrane_int_support::Int {
+        DiamondValues::diamond(&*self)
     }
     fn left(&self) -> terrane_int_support::Int {
         DiamondValues::left(&*self)
     }
     fn right(&self) -> terrane_int_support::Int {
         DiamondValues::right(&*self)
-    }
-    fn diamond(&self) -> terrane_int_support::Int {
-        DiamondValues::diamond(&*self)
     }
 }
 impl From<DiamondValues> for Diamond {
@@ -168,16 +186,21 @@ impl From<DiamondValues> for Diamond {
 }
 impl terrane_supertrait_witness::Diamond for DiamondValues {
     fn diamond(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <DiamondValues>::diamond(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <DiamondValues>::diamond(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl LeftProtocol for DiamondValues {
@@ -194,7 +217,9 @@ impl LeftProtocol for DiamondValues {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
     }
     fn left(&self) -> terrane_int_support::Int {
         DiamondValues::left(&*self)
@@ -207,16 +232,21 @@ impl From<DiamondValues> for Left {
 }
 impl terrane_supertrait_witness::Left for DiamondValues {
     fn left(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <DiamondValues>::left(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <DiamondValues>::left(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 impl BaseProtocol for DiamondValues {
@@ -233,7 +263,9 @@ impl BaseProtocol for DiamondValues {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
     }
 }
 impl From<DiamondValues> for Base {
@@ -256,7 +288,9 @@ impl RightProtocol for DiamondValues {
             );
             Ok(terrane_int_support::Int::from(i128::from(__terrane_default)))
         }()
-            .unwrap_or_else(|error| panic!("{}", error.render()))
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
     }
     fn right(&self) -> terrane_int_support::Int {
         DiamondValues::right(&*self)
@@ -269,16 +303,21 @@ impl From<DiamondValues> for Right {
 }
 impl terrane_supertrait_witness::Right for DiamondValues {
     fn right(&self) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <DiamondValues>::right(&*self);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <DiamondValues>::right(&*self);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 fn main() {

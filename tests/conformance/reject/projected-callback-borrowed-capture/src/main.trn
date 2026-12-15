@@ -1,5 +1,5 @@
 namespace app
-from /deps/terrane-callback-witness import apply_shared
+from /deps/terrane-callback-witness import apply_shared, open_callback
 function observe; value ref int
     return
 function main;
@@ -8,4 +8,5 @@ function main;
     callback = function int; input int
         observe; borrowed
         return input
+    print; (open_callback; 1, callback)
     print; (apply_shared; 1, callback)

@@ -10,13 +10,12 @@ fn make() -> Holder {
 }
 fn main() {
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&make()).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 1 /* terrane-site: src/main.trn:9:11-9:29 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_owner_0 =
+        make(); terrane_int_support::Int::from_u128(match &__terrane_receiver_owner_0 {
+        __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 1 /* terrane-site: src/main.trn:9:11-9:29 */) } as u128) })
     );
 }

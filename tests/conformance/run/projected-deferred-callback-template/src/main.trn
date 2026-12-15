@@ -1,6 +1,6 @@
 namespace app
 
-from /deps/terrane-deferred-callback-witness import produce, transform
+from /deps/terrane-deferred-callback-witness import produce, sum_pair, transform
 
 function message string;
     return 'deferred'
@@ -8,7 +8,12 @@ function message string;
 function length int; value string
     return value.length
 
+function pair-total int; base ref int
+    return sum_pair; (function int; increment int
+        return base + increment)
+
 function main;
     value string = produce; message
     size int = transform; value, length
     print; value, ':', size
+    print; (pair-total; size)

@@ -1,4 +1,4 @@
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let live = std::sync::Arc::new(TerraneRuntimeLiveness {
         active: std::sync::atomic::AtomicUsize::new(0),
         drain: std::sync::Mutex::new(()),
@@ -18,10 +18,5 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
     // Declared after runtime so both normal return and unwinding mark it dead
     // before Runtime::drop cancels tasks and shuts down its drivers.
     let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
-    let future = Box::pin(future);
-    runtime.block_on(async move {
-        let output = __terrane_async_entry(future).await;
-        __terrane_wait_projected_cleanups().await;
-        output
-    })
+    runtime.block_on(future)
 }

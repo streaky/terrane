@@ -1,0 +1,12 @@
+namespace app
+
+from /deps/witness import reset_trace
+
+function ping; state ref string
+    return pong; state
+
+function pong; state ref string
+    return ping; state
+
+function main;
+    reset_trace;

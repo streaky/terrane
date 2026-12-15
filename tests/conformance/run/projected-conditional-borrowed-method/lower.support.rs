@@ -1,4 +1,4 @@
-// Vendored support crates: terrane-int-support, terrane-collection-support, terrane-scalar-support, terrane-string-support
+// Vendored support crates: terrane-int-support, terrane-collection-support, terrane-scalar-support, terrane-string-support, terrane-platform-support
 type TerraneSite = u32;
 const TERRANE_NO_SITE: TerraneSite = u32::MAX;
 #[allow(dead_code, reason = "custom descriptors are absent from some lowered programs")]
@@ -509,49 +509,71 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 2] = ["/app::borrowed-drive", "/app::main"];
-    pub static SITES: [Site; 21] = [
-        /* terrane-site-row: site 0: /app::borrowed-drive (src/main.trn:7:15-7:30) */
-        { Site { function: 0, file: 0, line: 7, column: 15, end_line: 7, end_column: 30 } },
-        /* terrane-site-row: site 1: /app::borrowed-drive (src/main.trn:8:10-8:19) */
+    pub static SITES: [Site; 32] = [
+        /* terrane-site-row: site 0: /app::borrowed-drive (src/main.trn:8:10-8:19) */
         { Site { function: 0, file: 0, line: 8, column: 10, end_line: 8, end_column: 19 } },
-        /* terrane-site-row: site 2: /app::borrowed-drive (src/main.trn:9:15-9:33) */
+        /* terrane-site-row: site 1: /app::borrowed-drive (src/main.trn:9:15-9:33) */
         { Site { function: 0, file: 0, line: 9, column: 15, end_line: 9, end_column: 33 } },
-        /* terrane-site-row: site 3: /app::borrowed-drive (src/main.trn:10:25-10:61) */
-        { Site { function: 0, file: 0, line: 10, column: 25, end_line: 10, end_column: 61 } },
-        /* terrane-site-row: site 4: /app::borrowed-drive (src/main.trn:10:19-10:61) */
-        { Site { function: 0, file: 0, line: 10, column: 19, end_line: 10, end_column: 61 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:33:15-33:30) */
-        { Site { function: 1, file: 0, line: 33, column: 15, end_line: 33, end_column: 30 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:34:10-34:19) */
-        { Site { function: 1, file: 0, line: 34, column: 10, end_line: 34, end_column: 19 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:35:15-35:33) */
-        { Site { function: 1, file: 0, line: 35, column: 15, end_line: 35, end_column: 33 } },
-        /* terrane-site-row: site 8: /app::main (src/main.trn:36:25-36:61) */
-        { Site { function: 1, file: 0, line: 36, column: 25, end_line: 36, end_column: 61 } },
-        /* terrane-site-row: site 9: /app::main (src/main.trn:36:19-36:61) */
-        { Site { function: 1, file: 0, line: 36, column: 19, end_line: 36, end_column: 61 } },
-        /* terrane-site-row: site 10: /app::main (src/main.trn:39:16-39:25) */
-        { Site { function: 1, file: 0, line: 39, column: 16, end_line: 39, end_column: 25 } },
-        /* terrane-site-row: site 11: /app::main (src/main.trn:40:21-40:39) */
-        { Site { function: 1, file: 0, line: 40, column: 21, end_line: 40, end_column: 39 } },
-        /* terrane-site-row: site 12: /app::main (src/main.trn:41:31-41:79) */
-        { Site { function: 1, file: 0, line: 41, column: 31, end_line: 41, end_column: 79 } },
-        /* terrane-site-row: site 13: /app::main (src/main.trn:41:25-41:79) */
-        { Site { function: 1, file: 0, line: 41, column: 25, end_line: 41, end_column: 79 } },
-        /* terrane-site-row: site 14: /app::main (src/main.trn:44:17-44:27) */
-        { Site { function: 1, file: 0, line: 44, column: 17, end_line: 44, end_column: 27 } },
-        /* terrane-site-row: site 15: /app::main (src/main.trn:45:21-45:38) */
-        { Site { function: 1, file: 0, line: 45, column: 21, end_line: 45, end_column: 38 } },
-        /* terrane-site-row: site 16: /app::main (src/main.trn:47:15-47:64) */
-        { Site { function: 1, file: 0, line: 47, column: 15, end_line: 47, end_column: 64 } },
-        /* terrane-site-row: site 17: /app::main (src/main.trn:51:17-51:35) */
-        { Site { function: 1, file: 0, line: 51, column: 17, end_line: 51, end_column: 35 } },
-        /* terrane-site-row: site 18: /app::main (src/main.trn:52:17-52:26) */
-        { Site { function: 1, file: 0, line: 52, column: 17, end_line: 52, end_column: 26 } },
-        /* terrane-site-row: site 19: /app::main (src/main.trn:53:22-53:39) */
-        { Site { function: 1, file: 0, line: 53, column: 22, end_line: 53, end_column: 39 } },
-        /* terrane-site-row: site 20: /app::main (src/main.trn:55:15-55:67) */
-        { Site { function: 1, file: 0, line: 55, column: 15, end_line: 55, end_column: 67 } },
+        /* terrane-site-row: site 2: /app::borrowed-drive (src/main.trn:10:26-10:41) */
+        { Site { function: 0, file: 0, line: 10, column: 26, end_line: 10, end_column: 41 } },
+        /* terrane-site-row: site 3: /app::borrowed-drive (src/main.trn:10:25-10:71) */
+        { Site { function: 0, file: 0, line: 10, column: 25, end_line: 10, end_column: 71 } },
+        /* terrane-site-row: site 4: /app::borrowed-drive (src/main.trn:10:19-10:71) */
+        { Site { function: 0, file: 0, line: 10, column: 19, end_line: 10, end_column: 71 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:44:15-44:30) */
+        { Site { function: 1, file: 0, line: 44, column: 15, end_line: 44, end_column: 30 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:45:10-45:19) */
+        { Site { function: 1, file: 0, line: 45, column: 10, end_line: 45, end_column: 19 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:46:15-46:33) */
+        { Site { function: 1, file: 0, line: 46, column: 15, end_line: 46, end_column: 33 } },
+        /* terrane-site-row: site 8: /app::main (src/main.trn:47:25-47:61) */
+        { Site { function: 1, file: 0, line: 47, column: 25, end_line: 47, end_column: 61 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:47:19-47:61) */
+        { Site { function: 1, file: 0, line: 47, column: 19, end_line: 47, end_column: 61 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:50:16-50:25) */
+        { Site { function: 1, file: 0, line: 50, column: 16, end_line: 50, end_column: 25 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:52:20-52:35) */
+        { Site { function: 1, file: 0, line: 52, column: 20, end_line: 52, end_column: 35 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:52:51-52:68) */
+        { Site { function: 1, file: 0, line: 52, column: 51, end_line: 52, end_column: 68 } },
+        /* terrane-site-row: site 13: /app::main (src/main.trn:52:19-52:69) */
+        { Site { function: 1, file: 0, line: 52, column: 19, end_line: 52, end_column: 69 } },
+        /* terrane-site-row: site 14: /app::main (src/main.trn:53:21-53:39) */
+        { Site { function: 1, file: 0, line: 53, column: 21, end_line: 53, end_column: 39 } },
+        /* terrane-site-row: site 15: /app::main (src/main.trn:54:31-54:79) */
+        { Site { function: 1, file: 0, line: 54, column: 31, end_line: 54, end_column: 79 } },
+        /* terrane-site-row: site 16: /app::main (src/main.trn:54:25-54:79) */
+        { Site { function: 1, file: 0, line: 54, column: 25, end_line: 54, end_column: 79 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:57:20-57:43) */
+        { Site { function: 1, file: 0, line: 57, column: 20, end_line: 57, end_column: 43 } },
+        /* terrane-site-row: site 18: /app::main (src/main.trn:57:61-57:86) */
+        { Site { function: 1, file: 0, line: 57, column: 61, end_line: 57, end_column: 86 } },
+        /* terrane-site-row: site 19: /app::main (src/main.trn:57:93-57:110) */
+        { Site { function: 1, file: 0, line: 57, column: 93, end_line: 57, end_column: 110 } },
+        /* terrane-site-row: site 20: /app::main (src/main.trn:57:19-57:111) */
+        { Site { function: 1, file: 0, line: 57, column: 19, end_line: 57, end_column: 111 } },
+        /* terrane-site-row: site 21: /app::main (src/main.trn:59:17-59:27) */
+        { Site { function: 1, file: 0, line: 59, column: 17, end_line: 59, end_column: 27 } },
+        /* terrane-site-row: site 22: /app::main (src/main.trn:60:21-60:38) */
+        { Site { function: 1, file: 0, line: 60, column: 21, end_line: 60, end_column: 38 } },
+        /* terrane-site-row: site 23: /app::main (src/main.trn:62:15-62:64) */
+        { Site { function: 1, file: 0, line: 62, column: 15, end_line: 62, end_column: 64 } },
+        /* terrane-site-row: site 24: /app::main (src/main.trn:66:17-66:26) */
+        { Site { function: 1, file: 0, line: 66, column: 17, end_line: 66, end_column: 26 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:67:22-67:39) */
+        { Site { function: 1, file: 0, line: 67, column: 22, end_line: 67, end_column: 39 } },
+        /* terrane-site-row: site 26: /app::main (src/main.trn:69:16-69:34) */
+        { Site { function: 1, file: 0, line: 69, column: 16, end_line: 69, end_column: 34 } },
+        /* terrane-site-row: site 27: /app::main (src/main.trn:69:15-69:78) */
+        { Site { function: 1, file: 0, line: 69, column: 15, end_line: 69, end_column: 78 } },
+        /* terrane-site-row: site 28: /app::main (src/main.trn:74:17-74:26) */
+        { Site { function: 1, file: 0, line: 74, column: 17, end_line: 74, end_column: 26 } },
+        /* terrane-site-row: site 29: /app::main (src/main.trn:75:22-75:39) */
+        { Site { function: 1, file: 0, line: 75, column: 22, end_line: 75, end_column: 39 } },
+        /* terrane-site-row: site 30: /app::main (src/main.trn:80:25-80:61) */
+        { Site { function: 1, file: 0, line: 80, column: 25, end_line: 80, end_column: 61 } },
+        /* terrane-site-row: site 31: /app::main (src/main.trn:80:24-80:105) */
+        { Site { function: 1, file: 0, line: 80, column: 24, end_line: 80, end_column: 105 } },
     ];
     #[cold]
     #[inline(never)]
@@ -565,204 +587,328 @@ mod __terrane_trace {
         )
     }
 }
-static TERRANE_SHARED_NEXT_THREAD_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
-    1,
-);
-std::thread_local! {
-    static TERRANE_SHARED_THREAD_TOKEN : u64 = TERRANE_SHARED_NEXT_THREAD_TOKEN
-    .try_update(std::sync::atomic::Ordering::Relaxed,
-    std::sync::atomic::Ordering::Relaxed, | next | next.checked_add(1),)
-    .expect("shared storage thread token space exhausted");
-}
-#[derive(Debug)]
-pub struct TerraneSharedCell<T> {
-    owner: std::sync::atomic::AtomicU64,
-    value: std::sync::Mutex<T>,
-}
-impl<T> TerraneSharedCell<T> {
-    pub fn new(value: T) -> Self {
-        Self {
-            owner: std::sync::atomic::AtomicU64::new(0),
-            value: std::sync::Mutex::new(value),
-        }
-    }
-    pub fn into_inner(self) -> T {
-        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-    /// Acquires exclusive shared-storage access, waiting for other threads.
-    ///
-    /// # Panics
-    /// Panics on same-thread reentry, before attempting to wait on itself.
-    ///
-    /// # Errors
-    /// Returns a poisoned guard if a previous holder unwound while borrowing.
-    pub fn lock(&self) -> std::sync::LockResult<TerraneSharedGuard<'_, T>> {
-        let token = TERRANE_SHARED_THREAD_TOKEN.with(|token| *token);
-        assert!(
-            self.owner.load(std::sync::atomic::Ordering::Acquire) != token,
-            "shared reference borrow conflict: storage is already borrowed by this thread"
-        );
-        let (guard, poisoned) = match self.value.lock() {
-            Ok(guard) => (guard, false),
-            Err(error) => (error.into_inner(), true),
-        };
-        self.owner.store(token, std::sync::atomic::Ordering::Release);
-        let wrapped = TerraneSharedGuard {
-            owner: &self.owner,
-            guard,
-        };
-        if poisoned { Err(std::sync::PoisonError::new(wrapped)) } else { Ok(wrapped) }
-    }
-}
-#[derive(Debug)]
-pub struct TerraneSharedGuard<'a, T> {
-    owner: &'a std::sync::atomic::AtomicU64,
-    guard: std::sync::MutexGuard<'a, T>,
-}
-impl<T> std::ops::Deref for TerraneSharedGuard<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        &self.guard
-    }
-}
-impl<T> std::ops::DerefMut for TerraneSharedGuard<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.guard
-    }
-}
-impl<T> Drop for TerraneSharedGuard<'_, T> {
-    fn drop(&mut self) {
-        self.owner.store(0, std::sync::atomic::Ordering::Release);
-    }
-}
-pub struct TerraneStaticObject<T> {
-    current: TerraneSharedCell<std::sync::Arc<TerraneSharedCell<T>>>,
-}
-impl<T> TerraneStaticObject<T> {
-    pub fn new(value: T) -> Self {
-        Self {
-            current: TerraneSharedCell::new(
-                std::sync::Arc::new(TerraneSharedCell::new(value)),
-            ),
-        }
-    }
-    /// Captures the current object without retaining the replaceable slot guard.
-    ///
-    /// # Panics
-    /// Panics if the slot is poisoned or is recursively borrowed by this thread.
-    pub fn handle(&self) -> std::sync::Arc<TerraneSharedCell<T>> {
-        self.current.lock().expect("static object slot lock poisoned").clone()
-    }
-    /// Installs a new object, releasing the slot before dropping its predecessor.
-    ///
-    /// # Panics
-    /// Panics if the slot is poisoned, recursively borrowed, or its old object panics on drop.
-    pub fn replace(&self, value: T) {
-        let replacement = std::sync::Arc::new(TerraneSharedCell::new(value));
-        let previous = {
-            let mut current = self
-                .current
-                .lock()
-                .expect("static object slot lock poisoned");
-            std::mem::replace(&mut *current, replacement)
-        };
-        drop(previous);
-    }
-}
-pub trait TerraneSharedHandle<T> {
-    /// Acquires a bounded exclusive borrow of the receiver's live storage.
-    ///
-    /// # Errors
-    /// Returns the original cell's poison state with a guard to the selected value.
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>>;
-}
-impl<T> TerraneSharedHandle<T> for std::sync::Arc<TerraneSharedCell<T>> {
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
-        (**self).lock()
-    }
-}
-pub struct TerraneSharedProjection<H, U, T> {
-    handle: H,
-    read: fn(&U) -> &T,
-    write: fn(&mut U) -> &mut T,
-}
-impl<H, U, T> TerraneSharedProjection<H, U, T> {
-    pub fn new(handle: H, read: fn(&U) -> &T, write: fn(&mut U) -> &mut T) -> Self {
-        Self { handle, read, write }
-    }
-}
-impl<H: Clone, U, T> Clone for TerraneSharedProjection<H, U, T> {
-    fn clone(&self) -> Self {
-        Self::new(self.handle.clone(), self.read, self.write)
-    }
-}
-struct TerraneSharedProjectedGuard<G, U, T> {
-    guard: G,
-    read: fn(&U) -> &T,
-    write: fn(&mut U) -> &mut T,
-}
-impl<G: std::ops::Deref<Target = U>, U, T> std::ops::Deref
-for TerraneSharedProjectedGuard<G, U, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        (self.read)(&self.guard)
-    }
-}
-impl<G: std::ops::DerefMut<Target = U>, U, T> std::ops::DerefMut
-for TerraneSharedProjectedGuard<G, U, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        (self.write)(&mut self.guard)
-    }
-}
-impl<H: TerraneSharedHandle<U>, U, T> TerraneSharedHandle<T>
-for TerraneSharedProjection<H, U, T> {
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
-        let (guard, poisoned) = match self.handle.lock() {
-            Ok(guard) => (guard, false),
-            Err(error) => (error.into_inner(), true),
-        };
-        let guard = TerraneSharedProjectedGuard {
-            guard,
-            read: self.read,
-            write: self.write,
-        };
-        if poisoned { Err(std::sync::PoisonError::new(guard)) } else { Ok(guard) }
-    }
-}
 async fn __terrane_await<F: Future>(future: F) -> F::Output {
-    struct YieldOnce(bool);
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: std::pin::Pin<&mut Self>,
-            context: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<Self::Output> {
-            if self.0 {
-                std::task::Poll::Ready(())
-            } else {
-                self.0 = true;
-                context.waker().wake_by_ref();
-                std::task::Poll::Pending
-            }
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
+    }
+    yield_once().await;
+    let output = future.await;
+    yield_once().await;
+    output
+}
+use std::future::Future;
+#[derive(Clone)]
+struct TerraneCancellation {
+    state: std::sync::Arc<TerraneCancellationState>,
+}
+struct TerraneCancellationState {
+    cancelled: std::sync::atomic::AtomicBool,
+    notification: tokio::sync::Notify,
+}
+impl TerraneCancellation {
+    fn new() -> Self {
+        Self {
+            state: std::sync::Arc::new(TerraneCancellationState {
+                cancelled: std::sync::atomic::AtomicBool::new(false),
+                notification: tokio::sync::Notify::new(),
+            }),
         }
     }
-    YieldOnce(false).await;
-    let output = future.await;
-    YieldOnce(false).await;
-    output
+    fn cancel(&self) {
+        if !self.state.cancelled.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            self.state.notification.notify_waiters();
+        }
+    }
+    fn is_cancelled(&self) -> bool {
+        self.state.cancelled.load(std::sync::atomic::Ordering::Acquire)
+    }
+    async fn cancelled(&self) {
+        let notified = self.state.notification.notified();
+        if !self.is_cancelled() {
+            notified.await;
+        }
+    }
+}
+trait TerraneTaskCleanup: Send + Sync {
+    fn cancel(&self);
+    fn cleanup(
+        self: std::sync::Arc<Self>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+}
+struct TerraneFinalizerState {
+    depth: std::sync::atomic::AtomicUsize,
+    changed: tokio::sync::Notify,
+    task_groups: parking_lot::Mutex<Vec<std::sync::Weak<dyn TerraneTaskCleanup>>>,
+    pending_groups: parking_lot::Mutex<Vec<std::sync::Arc<dyn TerraneTaskCleanup>>>,
+}
+impl TerraneFinalizerState {
+    fn new() -> Self {
+        Self {
+            depth: std::sync::atomic::AtomicUsize::new(0),
+            changed: tokio::sync::Notify::new(),
+            task_groups: parking_lot::Mutex::new(Vec::new()),
+            pending_groups: parking_lot::Mutex::new(Vec::new()),
+        }
+    }
+    #[allow(
+        dead_code,
+        reason = "native scope support is shared by packages without asynchronous finally"
+    )]
+    fn register(self: &std::sync::Arc<Self>) -> TerraneFinallyGuard {
+        let depth = self.depth.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+        TerraneFinallyGuard {
+            state: Some(self.clone()),
+            depth,
+        }
+    }
+    #[allow(
+        dead_code,
+        reason = "group registration is shared by native async packages without groups"
+    )]
+    fn register_task_group<T: TerraneTaskCleanup + Send + Sync + 'static>(
+        &self,
+        group: std::sync::Weak<T>,
+    ) {
+        let group: std::sync::Weak<dyn TerraneTaskCleanup> = group;
+        let mut groups = self.task_groups.lock();
+        groups.retain(|group| group.strong_count() != 0);
+        groups.push(group);
+    }
+    #[allow(
+        dead_code,
+        reason = "group cleanup is shared by native async packages without groups"
+    )]
+    fn retain_task_group(&self, group: std::sync::Arc<dyn TerraneTaskCleanup>) {
+        self.task_groups
+            .lock()
+            .retain(|weak| {
+                !std::ptr::addr_eq(weak.as_ptr(), std::sync::Arc::as_ptr(&group))
+            });
+        self.pending_groups.lock().push(group);
+    }
+    async fn drain_task_groups(&self) {
+        let mut groups = std::mem::take(&mut *self.pending_groups.lock());
+        {
+            let mut registry = self.task_groups.lock();
+            groups.extend(registry.iter().filter_map(std::sync::Weak::upgrade));
+            registry.retain(|group| group.strong_count() != 0);
+        }
+        for group in &groups {
+            group.cancel();
+        }
+        for group in groups {
+            group.cleanup().await;
+        }
+    }
+    #[allow(
+        dead_code,
+        reason = "native scope support is shared by packages without asynchronous finally"
+    )]
+    fn unregister(&self, depth: usize) {
+        let current = self.depth.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        debug_assert_eq!(current, depth, "finally regions must leave innermost first");
+        self.changed.notify_waiters();
+    }
+    fn poll_cancelled<F: Future>(
+        &self,
+        future: std::pin::Pin<&mut F>,
+        cx: &mut std::task::Context<'_>,
+        depth: usize,
+    ) -> std::task::Poll<Option<F::Output>> {
+        match future.poll(cx) {
+            std::task::Poll::Ready(output) => std::task::Poll::Ready(Some(output)),
+            std::task::Poll::Pending if self.depth() == depth => {
+                std::task::Poll::Ready(None)
+            }
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+    #[allow(
+        dead_code,
+        reason = "projected cleanup tracking is shared by packages without projected entries"
+    )]
+    async fn reaches(&self, depth: usize) {
+        loop {
+            let changed = self.changed.notified();
+            if self.depth() == depth {
+                return;
+            }
+            changed.await;
+        }
+    }
+    fn depth(&self) -> usize {
+        self.depth.load(std::sync::atomic::Ordering::Acquire)
+    }
 }
 #[allow(
     dead_code,
-    clippy::unused_async,
-    reason = "executor shutdown uses one hook for both simple and cancellation-aware runtimes"
+    reason = "native scope support is shared by packages without asynchronous finally"
 )]
-async fn __terrane_wait_projected_cleanups() {}
+struct TerraneCancellationContext {
+    cancellation: TerraneCancellation,
+    deadline: Option<terrane_int_support::Int>,
+    finalizers: std::sync::Arc<TerraneFinalizerState>,
+}
+tokio::task_local! {
+    static TERRANE_CANCELLATION_CONTEXT : TerraneCancellationContext;
+}
+#[allow(
+    dead_code,
+    reason = "native scope support is shared by packages without asynchronous finally"
+)]
+struct TerraneFinallyGuard {
+    state: Option<std::sync::Arc<TerraneFinalizerState>>,
+    depth: usize,
+}
+#[allow(
+    dead_code,
+    reason = "native scope support is shared by packages without asynchronous finally"
+)]
+impl TerraneFinallyGuard {
+    fn finish(&mut self) {
+        if let Some(state) = self.state.take() {
+            state.unregister(self.depth);
+        }
+    }
+}
+impl Drop for TerraneFinallyGuard {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+#[allow(
+    dead_code,
+    reason = "native scope support is shared by packages without asynchronous finally"
+)]
+fn __terrane_finally_guard() -> TerraneFinallyGuard {
+    TERRANE_CANCELLATION_CONTEXT
+        .try_with(|context| context.finalizers.register())
+        .unwrap_or(TerraneFinallyGuard {
+            state: None,
+            depth: 0,
+        })
+}
+async fn __terrane_cancellation_requested(
+    cancellation: TerraneCancellation,
+    deadline: Option<terrane_int_support::Int>,
+) {
+    if let Some(deadline) = deadline {
+        tokio::select! {
+            () = cancellation.cancelled() => {} () = terrane_time_sleep_until(deadline)
+            => { cancellation.cancel(); }
+        }
+    } else {
+        cancellation.cancelled().await;
+    }
+}
+#[allow(
+    dead_code,
+    reason = "native scope support is shared by packages without asynchronous finally"
+)]
+fn __terrane_cancel_operation<'a, F: Future + 'a>(
+    guard: &'a TerraneFinallyGuard,
+    future: F,
+) -> impl Future<Output = Option<F::Output>> + 'a {
+    let mut future = Box::pin(future);
+    async move {
+        let cancellation = TERRANE_CANCELLATION_CONTEXT
+            .try_with(|context| {
+                guard
+                    .state
+                    .as_ref()
+                    .map(|state| {
+                        (
+                            context.cancellation.clone(),
+                            context.deadline.clone(),
+                            state.clone(),
+                        )
+                    })
+            })
+            .ok()
+            .flatten();
+        if let Some((cancellation, deadline, finalizers)) = cancellation {
+            tokio::select! {
+                biased; output = future.as_mut() => Some(output), () =
+                __terrane_cancellation_requested(cancellation, deadline) => { let output
+                = std::future::poll_fn(| cx | { finalizers.poll_cancelled(future
+                .as_mut(), cx, guard.depth) }). await; if output.is_none() { finalizers
+                .drain_task_groups(). await; } output },
+            }
+        } else {
+            Some(future.await)
+        }
+    }
+}
+#[allow(
+    dead_code,
+    reason = "native scope support is shared by packages without asynchronous finally"
+)]
+async fn __terrane_finish_cancelled_finally(mut guard: TerraneFinallyGuard) -> ! {
+    guard.finish();
+    std::future::pending().await
+}
+fn __terrane_cancellable<F: Future>(
+    future: F,
+    cancellation: TerraneCancellation,
+    deadline: Option<terrane_int_support::Int>,
+) -> impl Future<Output = Option<F::Output>> {
+    let mut future = Box::pin(future);
+    async move {
+        let finalizers = std::sync::Arc::new(TerraneFinalizerState::new());
+        let context = TerraneCancellationContext {
+            cancellation: cancellation.clone(),
+            deadline: deadline.clone(),
+            finalizers: finalizers.clone(),
+        };
+        TERRANE_CANCELLATION_CONTEXT
+            .scope(
+                context,
+                async move {
+                    let output = tokio::select! {
+                        biased; output = future.as_mut() => Some(output), () =
+                        __terrane_cancellation_requested(cancellation, deadline) => {
+                        finalizers.drain_task_groups(). await; std::future::poll_fn(| cx
+                        | { finalizers.poll_cancelled(future.as_mut(), cx, 0) }). await
+                        },
+                    };
+                    finalizers.drain_task_groups().await;
+                    output
+                },
+            )
+            .await
+    }
+}
 #[allow(
     dead_code,
     reason = "async entry support is emitted for libraries without an entrypoint"
 )]
 async fn __terrane_async_entry<F: Future>(future: F) -> F::Output {
-    future.await
+    let finalizers = std::sync::Arc::new(TerraneFinalizerState::new());
+    let context = TerraneCancellationContext {
+        cancellation: TerraneCancellation::new(),
+        deadline: None,
+        finalizers: finalizers.clone(),
+    };
+    TERRANE_CANCELLATION_CONTEXT
+        .scope(
+            context,
+            async {
+                let output = future.await;
+                finalizers.drain_task_groups().await;
+                output
+            },
+        )
+        .await
 }
 #[allow(
     dead_code,
@@ -896,7 +1042,54 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_cancellation_is_requested() -> bool {
+    TERRANE_CANCELLATION_CONTEXT
+        .try_with(|context| {
+            if context.deadline.as_ref().is_some_and(terrane_time_deadline_expired) {
+                context.cancellation.cancel();
+            }
+            context.cancellation.is_cancelled()
+        })
+        .unwrap_or(false)
+}
+async fn __terrane_select_operation<F: Future>(
+    draining: &std::sync::atomic::AtomicBool,
+    future: F,
+) -> Option<F::Output> {
+    let deadline = TERRANE_CANCELLATION_CONTEXT
+        .try_with(|context| context.deadline.clone())
+        .ok()
+        .flatten();
+    let cancellation = TerraneCancellation::new();
+    let finalizers = std::sync::Arc::new(TerraneFinalizerState::new());
+    let context = TerraneCancellationContext {
+        cancellation: cancellation.clone(),
+        deadline,
+        finalizers: finalizers.clone(),
+    };
+    TERRANE_CANCELLATION_CONTEXT
+        .scope(
+            context,
+            async move {
+                let mut future = std::pin::pin!(future);
+                let output = std::future::poll_fn(|cx| {
+                        if draining.load(std::sync::atomic::Ordering::Relaxed) {
+                            cancellation.cancel();
+                            finalizers.poll_cancelled(future.as_mut(), cx, 0)
+                        } else {
+                            future.as_mut().poll(cx).map(Some)
+                        }
+                    })
+                    .await;
+                if output.is_none() {
+                    finalizers.drain_task_groups().await;
+                }
+                output
+            },
+        )
+        .await
+}
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let live = std::sync::Arc::new(TerraneRuntimeLiveness {
         active: std::sync::atomic::AtomicUsize::new(0),
         drain: std::sync::Mutex::new(()),
@@ -917,28 +1110,582 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
         .build()
         .expect("Terrane async runtime must initialize");
     let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
+    runtime.block_on(future)
+}
+fn __terrane_run<F: Future>(future: F) -> F::Output {
     let future = Box::pin(future);
-    runtime
-        .block_on(async move {
-            let output = __terrane_async_entry(future).await;
-            __terrane_wait_projected_cleanups().await;
-            output
+    __terrane_block_on(__terrane_async_entry(future))
+}
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TerraneChannelOverflow {
+    Block,
+    FailSend,
+    DropNewest,
+    DropOldest,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerraneChannelSendOutcome<T> {
+    pub accepted: bool,
+    pub closed: bool,
+    pub dropped: bool,
+    pub rejected_value: Option<T>,
+    pub dropped_value: Option<T>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerraneChannelReceiveOutcome<T> {
+    pub available: bool,
+    pub closed: bool,
+    pub value: Option<T>,
+}
+struct TerraneChannelState<T> {
+    values: std::collections::VecDeque<T>,
+    capacity: usize,
+    overflow: TerraneChannelOverflow,
+    sender_closed: bool,
+    receiver_closed: bool,
+    next_waiter: usize,
+    sender_wakers: std::collections::BTreeMap<usize, std::task::Waker>,
+    receiver_wakers: std::collections::BTreeMap<usize, std::task::Waker>,
+    rendezvous_values: std::collections::BTreeMap<usize, T>,
+    rendezvous_completed: std::collections::BTreeSet<usize>,
+}
+pub struct TerraneChannelSender<T> {
+    state: std::sync::Arc<std::sync::Mutex<TerraneChannelState<T>>>,
+}
+pub struct TerraneChannelReceiver<T> {
+    state: std::sync::Arc<std::sync::Mutex<TerraneChannelState<T>>>,
+}
+pub struct TerraneChannelPair<T> {
+    pub sender: TerraneChannelSender<T>,
+    pub receiver: TerraneChannelReceiver<T>,
+}
+impl<T> TerraneChannelPair<T> {
+    pub fn new(capacity: usize, overflow: TerraneChannelOverflow) -> Self {
+        let state = std::sync::Arc::new(
+            std::sync::Mutex::new(TerraneChannelState {
+                values: std::collections::VecDeque::with_capacity(capacity),
+                capacity,
+                overflow,
+                sender_closed: false,
+                receiver_closed: false,
+                next_waiter: 0,
+                sender_wakers: std::collections::BTreeMap::new(),
+                receiver_wakers: std::collections::BTreeMap::new(),
+                rendezvous_values: std::collections::BTreeMap::new(),
+                rendezvous_completed: std::collections::BTreeSet::new(),
+            }),
+        );
+        Self {
+            sender: TerraneChannelSender {
+                state: state.clone(),
+            },
+            receiver: TerraneChannelReceiver { state },
+        }
+    }
+}
+impl<T> TerraneChannelSender<T> {
+    pub fn send(&self, value: T) -> TerraneChannelSend<T> {
+        TerraneChannelSend {
+            state: self.state.clone(),
+            value: Some(value),
+            waiter_id: None,
+        }
+    }
+    pub fn close(self) {
+        let mut state = self.state.lock().expect("channel state lock poisoned");
+        state.sender_closed = true;
+        for (_, waker) in std::mem::take(&mut state.receiver_wakers) {
+            waker.wake();
+        }
+    }
+}
+impl<T> Drop for TerraneChannelSender<T> {
+    fn drop(&mut self) {
+        let mut state = self.state.lock().expect("channel state lock poisoned");
+        state.sender_closed = true;
+        for (_, waker) in std::mem::take(&mut state.receiver_wakers) {
+            waker.wake();
+        }
+    }
+}
+pub struct TerraneChannelSend<T> {
+    state: std::sync::Arc<std::sync::Mutex<TerraneChannelState<T>>>,
+    value: Option<T>,
+    waiter_id: Option<usize>,
+}
+impl<T: Unpin> std::future::Future for TerraneChannelSend<T> {
+    type Output = TerraneChannelSendOutcome<T>;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let state_ref = self.state.clone();
+        let mut state = state_ref.lock().expect("channel state lock poisoned");
+        if let Some(waiter_id) = self.waiter_id
+            && state.rendezvous_completed.remove(&waiter_id)
+        {
+            state.sender_wakers.remove(&waiter_id);
+            return std::task::Poll::Ready(TerraneChannelSendOutcome {
+                accepted: true,
+                closed: false,
+                dropped: false,
+                rejected_value: None,
+                dropped_value: None,
+            });
+        }
+        if state.receiver_closed {
+            if let Some(waiter_id) = self.waiter_id.take() {
+                state.sender_wakers.remove(&waiter_id);
+                if self.value.is_none() {
+                    self.value = state.rendezvous_values.remove(&waiter_id);
+                }
+                state.rendezvous_completed.remove(&waiter_id);
+            }
+            return std::task::Poll::Ready(TerraneChannelSendOutcome {
+                accepted: false,
+                closed: true,
+                dropped: false,
+                rejected_value: self.value.take(),
+                dropped_value: None,
+            });
+        }
+        if state.capacity == 0 {
+            let waiter_id = self
+                .waiter_id
+                .unwrap_or_else(|| {
+                    let waiter_id = state.next_waiter;
+                    state.next_waiter += 1;
+                    self.waiter_id = Some(waiter_id);
+                    waiter_id
+                });
+            if let Some(value) = self.value.take() {
+                state.rendezvous_values.insert(waiter_id, value);
+            }
+            state.sender_wakers.insert(waiter_id, context.waker().clone());
+            for (_, waker) in std::mem::take(&mut state.receiver_wakers) {
+                waker.wake();
+            }
+            return std::task::Poll::Pending;
+        }
+        if state.values.len() < state.capacity {
+            state
+                .values
+                .push_back(self.value.take().expect("send polled after completion"));
+            if let Some(waiter_id) = self.waiter_id.take() {
+                state.sender_wakers.remove(&waiter_id);
+            }
+            for (_, waker) in std::mem::take(&mut state.receiver_wakers) {
+                waker.wake();
+            }
+            return std::task::Poll::Ready(TerraneChannelSendOutcome {
+                accepted: true,
+                closed: false,
+                dropped: false,
+                rejected_value: None,
+                dropped_value: None,
+            });
+        }
+        match state.overflow {
+            TerraneChannelOverflow::Block => {
+                let waiter_id = self
+                    .waiter_id
+                    .unwrap_or_else(|| {
+                        let waiter_id = state.next_waiter;
+                        state.next_waiter += 1;
+                        self.waiter_id = Some(waiter_id);
+                        waiter_id
+                    });
+                state.sender_wakers.insert(waiter_id, context.waker().clone());
+                std::task::Poll::Pending
+            }
+            TerraneChannelOverflow::FailSend => {
+                std::task::Poll::Ready(TerraneChannelSendOutcome {
+                    accepted: false,
+                    closed: false,
+                    dropped: false,
+                    rejected_value: self.value.take(),
+                    dropped_value: None,
+                })
+            }
+            TerraneChannelOverflow::DropNewest => {
+                std::task::Poll::Ready(TerraneChannelSendOutcome {
+                    accepted: false,
+                    closed: false,
+                    dropped: true,
+                    rejected_value: None,
+                    dropped_value: self.value.take(),
+                })
+            }
+            TerraneChannelOverflow::DropOldest => {
+                let dropped_value = state.values.pop_front();
+                state
+                    .values
+                    .push_back(self.value.take().expect("send polled after completion"));
+                for (_, waker) in std::mem::take(&mut state.receiver_wakers) {
+                    waker.wake();
+                }
+                std::task::Poll::Ready(TerraneChannelSendOutcome {
+                    accepted: true,
+                    closed: false,
+                    dropped: true,
+                    rejected_value: None,
+                    dropped_value,
+                })
+            }
+        }
+    }
+}
+impl<T> Drop for TerraneChannelSend<T> {
+    fn drop(&mut self) {
+        if let Some(waiter_id) = self.waiter_id {
+            let mut state = self.state.lock().expect("channel state lock poisoned");
+            state.sender_wakers.remove(&waiter_id);
+            state.rendezvous_values.remove(&waiter_id);
+            state.rendezvous_completed.remove(&waiter_id);
+        }
+    }
+}
+impl<T> TerraneChannelReceiver<T> {
+    pub fn receive(&self) -> TerraneChannelReceive<T> {
+        TerraneChannelReceive {
+            state: self.state.clone(),
+            waiter_id: None,
+        }
+    }
+    pub fn close(self) -> terrane_collection_support::List<T> {
+        let mut state = self.state.lock().expect("channel state lock poisoned");
+        state.receiver_closed = true;
+        let remaining = terrane_collection_support::List::new(
+            state.values.drain(..).collect(),
+        );
+        for (_, waker) in std::mem::take(&mut state.sender_wakers) {
+            waker.wake();
+        }
+        remaining
+    }
+}
+impl<T> Drop for TerraneChannelReceiver<T> {
+    fn drop(&mut self) {
+        let mut state = self.state.lock().expect("channel state lock poisoned");
+        state.receiver_closed = true;
+        state.values.clear();
+        for (_, waker) in std::mem::take(&mut state.sender_wakers) {
+            waker.wake();
+        }
+    }
+}
+pub struct TerraneChannelReceive<T> {
+    state: std::sync::Arc<std::sync::Mutex<TerraneChannelState<T>>>,
+    waiter_id: Option<usize>,
+}
+impl<T> std::future::Future for TerraneChannelReceive<T> {
+    type Output = TerraneChannelReceiveOutcome<T>;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let state_ref = self.state.clone();
+        let mut state = state_ref.lock().expect("channel state lock poisoned");
+        if state.capacity == 0
+            && let Some(waiter_id) = state.rendezvous_values.keys().next().copied()
+        {
+            let value = state
+                .rendezvous_values
+                .remove(&waiter_id)
+                .expect("rendezvous value disappeared");
+            state.rendezvous_completed.insert(waiter_id);
+            if let Some(waker) = state.sender_wakers.remove(&waiter_id) {
+                waker.wake();
+            }
+            if let Some(receiver_waiter_id) = self.waiter_id.take() {
+                state.receiver_wakers.remove(&receiver_waiter_id);
+            }
+            return std::task::Poll::Ready(TerraneChannelReceiveOutcome {
+                available: true,
+                closed: false,
+                value: Some(value),
+            });
+        }
+        if let Some(value) = state.values.pop_front() {
+            if let Some(waiter_id) = self.waiter_id.take() {
+                state.receiver_wakers.remove(&waiter_id);
+            }
+            for (_, waker) in std::mem::take(&mut state.sender_wakers) {
+                waker.wake();
+            }
+            return std::task::Poll::Ready(TerraneChannelReceiveOutcome {
+                available: true,
+                closed: false,
+                value: Some(value),
+            });
+        }
+        if state.sender_closed {
+            if let Some(waiter_id) = self.waiter_id.take() {
+                state.receiver_wakers.remove(&waiter_id);
+            }
+            return std::task::Poll::Ready(TerraneChannelReceiveOutcome {
+                available: false,
+                closed: true,
+                value: None,
+            });
+        }
+        let waiter_id = self
+            .waiter_id
+            .unwrap_or_else(|| {
+                let waiter_id = state.next_waiter;
+                state.next_waiter += 1;
+                self.waiter_id = Some(waiter_id);
+                waiter_id
+            });
+        state.receiver_wakers.insert(waiter_id, context.waker().clone());
+        for waker in state.sender_wakers.values() {
+            waker.wake_by_ref();
+        }
+        std::task::Poll::Pending
+    }
+}
+impl<T> Unpin for TerraneChannelReceive<T> {}
+impl<T> Drop for TerraneChannelReceive<T> {
+    fn drop(&mut self) {
+        if let Some(waiter_id) = self.waiter_id {
+            self.state
+                .lock()
+                .expect("channel state lock poisoned")
+                .receiver_wakers
+                .remove(&waiter_id);
+        }
+    }
+}
+#[allow(
+    dead_code,
+    reason = "native cancellation omits deadline polling when no clock package is used"
+)]
+fn terrane_time_deadline_expired(_target: &terrane_int_support::Int) -> bool {
+    false
+}
+#[allow(
+    dead_code,
+    reason = "native cancellation omits deadline polling when no clock package is used"
+)]
+async fn terrane_time_sleep_until(_target: terrane_int_support::Int) {
+    std::future::pending::<()>().await;
+}
+pub type TerranePlatformCapability = terrane_platform_support::Capability;
+pub type TerranePlatformResult = terrane_platform_support::ResultValue;
+pub fn terrane_platform_i128(
+    value: &terrane_int_support::Int,
+    label: &str,
+) -> Result<i128, TerranePlatformResult> {
+    terrane_int_support::coerce::<i128>(value)
+        .map_err(|_| {
+            TerranePlatformResult::error(
+                format!("{label} is outside the signed 128-bit platform range"),
+            )
         })
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+pub fn terrane_platform_timeout_nanos(value: terrane_int_support::Int) -> i128 {
+    if value < terrane_int_support::Int::from(0_i128) {
+        return -1;
+    }
+    i128::from(terrane_int_support::coerce::<u64>(&value).unwrap_or(u64::MAX))
+}
+macro_rules! terrane_platform_i128 {
+    ($value:expr, $label:literal) => {
+        match terrane_platform_i128(&$value, $label) { Ok(value) => value, Err(error) =>
+        return error, }
+    };
+}
+#[allow(dead_code)]
+fn terrane_platform_cancellation_token() -> TerranePlatformCapability {
+    terrane_platform_support::cancellation_token()
+}
+#[allow(dead_code)]
+fn terrane_platform_no_resource() -> TerranePlatformCapability {
+    TerranePlatformCapability::default()
+}
+#[allow(dead_code)]
+fn terrane_platform_failed_result() -> TerranePlatformResult {
+    TerranePlatformResult::error("uninitialized platform value")
+}
+#[allow(dead_code)]
+fn terrane_platform_cancel(token: &TerranePlatformCapability) -> TerranePlatformResult {
+    terrane_platform_support::cancel(token)
+}
+#[allow(dead_code)]
+fn terrane_platform_result_failed(result: &TerranePlatformResult) -> bool {
+    result.failed
+}
+#[allow(dead_code)]
+fn terrane_platform_result_resource_limit(result: &TerranePlatformResult) -> bool {
+    result.resource_limit
+}
+#[allow(dead_code)]
+fn terrane_platform_result_truncated(result: &TerranePlatformResult) -> bool {
+    result.truncated
+}
+#[allow(dead_code)]
+fn terrane_platform_result_deadline_exceeded(result: &TerranePlatformResult) -> bool {
+    result.deadline_exceeded
+}
+#[allow(dead_code)]
+fn terrane_platform_result_message(result: &TerranePlatformResult) -> String {
+    result.message.clone()
+}
+#[allow(dead_code)]
+fn terrane_platform_result_text(result: &TerranePlatformResult) -> String {
+    result.text.clone()
+}
+#[allow(dead_code)]
+fn terrane_platform_result_detail(result: &TerranePlatformResult) -> String {
+    result.detail.clone()
+}
+#[allow(dead_code)]
+fn terrane_platform_result_bytes(result: &TerranePlatformResult) -> Vec<u8> {
+    result.data.clone()
+}
+#[allow(dead_code)]
+fn terrane_platform_result_int(
+    result: &TerranePlatformResult,
+) -> terrane_int_support::Int {
+    terrane_int_support::Int::from(result.number)
+}
+#[allow(dead_code)]
+fn terrane_platform_result_bool(result: &TerranePlatformResult) -> bool {
+    result.flag
+}
+#[allow(dead_code)]
+fn terrane_platform_result_entries(result: &TerranePlatformResult) -> Vec<String> {
+    result.entries.clone()
+}
+#[allow(dead_code)]
+fn terrane_platform_result_capability(
+    result: &TerranePlatformResult,
+) -> TerranePlatformCapability {
+    result.capability.clone().unwrap_or_default()
+}
+#[allow(dead_code)]
+fn terrane_platform_int_mutex(
+    initial: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let initial = terrane_platform_i128!(initial, "mutex initial value");
+    terrane_platform_support::int_mutex(initial)
+}
+#[allow(dead_code)]
+fn terrane_platform_int_mutex_load(
+    value: &TerranePlatformCapability,
+) -> TerranePlatformResult {
+    terrane_platform_support::int_mutex_load(value)
+}
+#[allow(dead_code)]
+fn terrane_platform_int_mutex_store(
+    value: &TerranePlatformCapability,
+    replacement: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let replacement = terrane_platform_i128!(replacement, "mutex value");
+    terrane_platform_support::int_mutex_store(value, replacement)
+}
+#[allow(dead_code)]
+fn terrane_platform_int_mutex_add(
+    value: &TerranePlatformCapability,
+    amount: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let amount = terrane_platform_i128!(amount, "mutex update");
+    terrane_platform_support::int_mutex_add(value, amount)
+}
+#[allow(dead_code)]
+fn terrane_platform_int_rw_lock(
+    initial: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let initial = terrane_platform_i128!(initial, "read/write lock initial value");
+    terrane_platform_support::int_rw_lock(initial)
+}
+#[allow(dead_code)]
+fn terrane_platform_int_rw_lock_read(
+    value: &TerranePlatformCapability,
+) -> TerranePlatformResult {
+    terrane_platform_support::int_rw_lock_read(value)
+}
+#[allow(dead_code)]
+fn terrane_platform_int_rw_lock_write(
+    value: &TerranePlatformCapability,
+    replacement: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let replacement = terrane_platform_i128!(replacement, "read/write lock value");
+    terrane_platform_support::int_rw_lock_write(value, replacement)
+}
+#[allow(dead_code)]
+fn terrane_platform_atomic_int64(initial: i64) -> TerranePlatformResult {
+    terrane_platform_support::atomic_int64(i128::from(initial))
+}
+#[allow(dead_code)]
+fn terrane_platform_atomic_int64_load(
+    value: &TerranePlatformCapability,
+    ordering: String,
+) -> TerranePlatformResult {
+    terrane_platform_support::atomic_int64_load(value, &ordering)
+}
+#[allow(dead_code)]
+fn terrane_platform_atomic_int64_store(
+    value: &TerranePlatformCapability,
+    replacement: i64,
+    ordering: String,
+) -> TerranePlatformResult {
+    terrane_platform_support::atomic_int64_store(
+        value,
+        i128::from(replacement),
+        &ordering,
+    )
+}
+#[allow(dead_code)]
+fn terrane_platform_atomic_int64_add(
+    value: &TerranePlatformCapability,
+    amount: i64,
+    ordering: String,
+) -> TerranePlatformResult {
+    terrane_platform_support::atomic_int64_add(value, i128::from(amount), &ordering)
+}
+#[allow(dead_code)]
+fn terrane_platform_thread_local_int(
+    initial: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let initial = terrane_platform_i128!(initial, "thread-local initial value");
+    terrane_platform_support::thread_local_int(initial)
+}
+#[allow(dead_code)]
+fn terrane_platform_thread_local_int_get(
+    value: &TerranePlatformCapability,
+) -> TerranePlatformResult {
+    terrane_platform_support::thread_local_int_get(value)
+}
+#[allow(dead_code)]
+fn terrane_platform_thread_local_int_set(
+    value: &TerranePlatformCapability,
+    replacement: terrane_int_support::Int,
+) -> TerranePlatformResult {
+    let replacement = terrane_platform_i128!(replacement, "thread-local value");
+    terrane_platform_support::thread_local_int_set(value, replacement)
 }
 fn __terrane_uninitialized_binding(
     name: &str,
@@ -1065,5 +1812,391 @@ pub fn socket(
                 ),
             )
         }
+    }
+}
+// Source: core/concurrency.trn
+// Namespace: core/concurrency
+#[derive(Clone)]
+pub struct ConcurrencyOperationResult {
+    pub failed: bool,
+    pub deadline_exceeded: bool,
+    pub message: String,
+}
+impl ConcurrencyOperationResult {
+    pub fn terrane_construct(
+        did_fail: bool,
+        exceeded_deadline: bool,
+        detail: String,
+    ) -> Self {
+        let mut __terrane_constructed_value = Self {
+            failed: false,
+            deadline_exceeded: false,
+            message: String::from(""),
+        };
+        __terrane_constructed_value.construct(did_fail, exceeded_deadline, detail);
+        __terrane_constructed_value
+    }
+    pub fn construct(
+        &mut self,
+        did_fail: bool,
+        exceeded_deadline: bool,
+        detail: String,
+    ) {
+        {
+            let __terrane_value: bool = did_fail;
+            self.failed = __terrane_value;
+        }
+        {
+            let __terrane_value: bool = exceeded_deadline;
+            self.deadline_exceeded = __terrane_value;
+        }
+        {
+            let __terrane_value: String = detail;
+            self.message = __terrane_value;
+        }
+    }
+}
+#[derive(Clone)]
+pub struct ConcurrencyIntResult {
+    pub failed: bool,
+    pub deadline_exceeded: bool,
+    pub available: bool,
+    pub message: String,
+    pub value: terrane_int_support::Int,
+}
+impl ConcurrencyIntResult {
+    pub fn terrane_construct(
+        did_fail: bool,
+        exceeded_deadline: bool,
+        has_value: bool,
+        detail: String,
+        result_value: terrane_int_support::Int,
+    ) -> Self {
+        let mut __terrane_constructed_value = Self {
+            failed: false,
+            deadline_exceeded: false,
+            available: false,
+            message: String::from(""),
+            value: terrane_int_support::Int::from(0_i128),
+        };
+        __terrane_constructed_value
+            .construct(did_fail, exceeded_deadline, has_value, detail, result_value);
+        __terrane_constructed_value
+    }
+    pub fn construct(
+        &mut self,
+        did_fail: bool,
+        exceeded_deadline: bool,
+        has_value: bool,
+        detail: String,
+        result_value: terrane_int_support::Int,
+    ) {
+        {
+            let __terrane_value: bool = did_fail;
+            self.failed = __terrane_value;
+        }
+        {
+            let __terrane_value: bool = exceeded_deadline;
+            self.deadline_exceeded = __terrane_value;
+        }
+        {
+            let __terrane_value: bool = has_value;
+            self.available = __terrane_value;
+        }
+        {
+            let __terrane_value: String = detail;
+            self.message = __terrane_value;
+        }
+        {
+            let __terrane_value: terrane_int_support::Int = result_value.clone();
+            self.value = __terrane_value;
+        }
+    }
+}
+#[derive(Clone)]
+pub struct IntMutex {
+    pub failed: bool,
+    pub message: String,
+    pub handle: TerranePlatformCapability,
+}
+impl IntMutex {
+    pub fn terrane_construct(initial: terrane_int_support::Int) -> Self {
+        let mut __terrane_constructed_value = Self {
+            failed: false,
+            message: String::from(""),
+            handle: terrane_platform_no_resource(),
+        };
+        __terrane_constructed_value.construct(initial);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, initial: terrane_int_support::Int) {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_mutex(initial);
+        {
+            let __terrane_value: bool = terrane_platform_result_failed(&raw);
+            self.failed = __terrane_value;
+        }
+        {
+            let __terrane_value: String = terrane_platform_result_message(&raw);
+            self.message = __terrane_value;
+        }
+        {
+            let __terrane_value: TerranePlatformCapability = terrane_platform_result_capability(
+                &raw,
+            );
+            self.handle = __terrane_value;
+        }
+    }
+    pub fn load(&self) -> ConcurrencyIntResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_mutex_load(&self.handle);
+        return ConcurrencyIntResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_bool(&raw),
+            terrane_platform_result_message(&raw),
+            terrane_platform_result_int(&raw),
+        );
+    }
+    pub fn store(&self, value: terrane_int_support::Int) -> ConcurrencyOperationResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_mutex_store(&self.handle, value);
+        return ConcurrencyOperationResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_message(&raw),
+        );
+    }
+    pub fn increase(
+        &mut self,
+        amount: terrane_int_support::Int,
+    ) -> ConcurrencyIntResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_mutex_add(&self.handle, amount);
+        return ConcurrencyIntResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_bool(&raw),
+            terrane_platform_result_message(&raw),
+            terrane_platform_result_int(&raw),
+        );
+    }
+}
+#[derive(Clone)]
+pub struct IntReadWriteLock {
+    pub failed: bool,
+    pub message: String,
+    pub handle: TerranePlatformCapability,
+}
+impl IntReadWriteLock {
+    pub fn terrane_construct(initial: terrane_int_support::Int) -> Self {
+        let mut __terrane_constructed_value = Self {
+            failed: false,
+            message: String::from(""),
+            handle: terrane_platform_no_resource(),
+        };
+        __terrane_constructed_value.construct(initial);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, initial: terrane_int_support::Int) {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_rw_lock(initial);
+        {
+            let __terrane_value: bool = terrane_platform_result_failed(&raw);
+            self.failed = __terrane_value;
+        }
+        {
+            let __terrane_value: String = terrane_platform_result_message(&raw);
+            self.message = __terrane_value;
+        }
+        {
+            let __terrane_value: TerranePlatformCapability = terrane_platform_result_capability(
+                &raw,
+            );
+            self.handle = __terrane_value;
+        }
+    }
+    pub fn read(&self) -> ConcurrencyIntResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_rw_lock_read(&self.handle);
+        return ConcurrencyIntResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_bool(&raw),
+            terrane_platform_result_message(&raw),
+            terrane_platform_result_int(&raw),
+        );
+    }
+    pub fn write(&self, value: terrane_int_support::Int) -> ConcurrencyOperationResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_int_rw_lock_write(&self.handle, value);
+        return ConcurrencyOperationResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_message(&raw),
+        );
+    }
+}
+#[derive(Clone)]
+pub struct MemoryOrder {
+    pub name: String,
+}
+impl MemoryOrder {
+    pub fn terrane_construct(ordering_name: String) -> Self {
+        let mut __terrane_constructed_value = Self {
+            name: String::from("sequentially-consistent"),
+        };
+        __terrane_constructed_value.construct(ordering_name);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, ordering_name: String) {
+        {
+            let __terrane_value: String = ordering_name;
+            self.name = __terrane_value;
+        }
+    }
+}
+pub fn relaxed_order() -> MemoryOrder {
+    return MemoryOrder::terrane_construct(String::from("relaxed"));
+}
+pub fn acquire_order() -> MemoryOrder {
+    return MemoryOrder::terrane_construct(String::from("acquire"));
+}
+pub fn release_order() -> MemoryOrder {
+    return MemoryOrder::terrane_construct(String::from("release"));
+}
+pub fn acquire_release_order() -> MemoryOrder {
+    return MemoryOrder::terrane_construct(String::from("acquire-release"));
+}
+pub fn sequentially_consistent_order() -> MemoryOrder {
+    return MemoryOrder::terrane_construct(String::from("sequentially-consistent"));
+}
+#[derive(Clone)]
+pub struct AtomicInt64 {
+    pub failed: bool,
+    pub message: String,
+    pub handle: TerranePlatformCapability,
+}
+impl AtomicInt64 {
+    pub fn terrane_construct(initial: i64) -> Self {
+        let mut __terrane_constructed_value = Self {
+            failed: false,
+            message: String::from(""),
+            handle: terrane_platform_no_resource(),
+        };
+        __terrane_constructed_value.construct(initial);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, initial: i64) {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_atomic_int64(initial);
+        {
+            let __terrane_value: bool = terrane_platform_result_failed(&raw);
+            self.failed = __terrane_value;
+        }
+        {
+            let __terrane_value: String = terrane_platform_result_message(&raw);
+            self.message = __terrane_value;
+        }
+        {
+            let __terrane_value: TerranePlatformCapability = terrane_platform_result_capability(
+                &raw,
+            );
+            self.handle = __terrane_value;
+        }
+    }
+    pub fn load(&self, ordering: MemoryOrder) -> ConcurrencyIntResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_atomic_int64_load(&self.handle, ordering.name);
+        return ConcurrencyIntResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_bool(&raw),
+            terrane_platform_result_message(&raw),
+            terrane_platform_result_int(&raw),
+        );
+    }
+    pub fn store(
+        &self,
+        value: i64,
+        ordering: MemoryOrder,
+    ) -> ConcurrencyOperationResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_atomic_int64_store(&self.handle, value, ordering.name);
+        return ConcurrencyOperationResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_message(&raw),
+        );
+    }
+    pub fn increase(
+        &mut self,
+        amount: i64,
+        ordering: MemoryOrder,
+    ) -> ConcurrencyIntResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_atomic_int64_add(&self.handle, amount, ordering.name);
+        return ConcurrencyIntResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_bool(&raw),
+            terrane_platform_result_message(&raw),
+            terrane_platform_result_int(&raw),
+        );
+    }
+}
+#[derive(Clone)]
+pub struct ThreadLocalInt {
+    pub failed: bool,
+    pub message: String,
+    pub handle: TerranePlatformCapability,
+}
+impl ThreadLocalInt {
+    pub fn terrane_construct(initial: terrane_int_support::Int) -> Self {
+        let mut __terrane_constructed_value = Self {
+            failed: false,
+            message: String::from(""),
+            handle: terrane_platform_no_resource(),
+        };
+        __terrane_constructed_value.construct(initial);
+        __terrane_constructed_value
+    }
+    pub fn construct(&mut self, initial: terrane_int_support::Int) {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_thread_local_int(initial);
+        {
+            let __terrane_value: bool = terrane_platform_result_failed(&raw);
+            self.failed = __terrane_value;
+        }
+        {
+            let __terrane_value: String = terrane_platform_result_message(&raw);
+            self.message = __terrane_value;
+        }
+        {
+            let __terrane_value: TerranePlatformCapability = terrane_platform_result_capability(
+                &raw,
+            );
+            self.handle = __terrane_value;
+        }
+    }
+    pub fn get(&self) -> ConcurrencyIntResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_thread_local_int_get(&self.handle);
+        return ConcurrencyIntResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_bool(&raw),
+            terrane_platform_result_message(&raw),
+            terrane_platform_result_int(&raw),
+        );
+    }
+    pub fn write(&self, value: terrane_int_support::Int) -> ConcurrencyOperationResult {
+        let raw: TerranePlatformResult;
+        raw = terrane_platform_thread_local_int_set(&self.handle, value);
+        return ConcurrencyOperationResult::terrane_construct(
+            terrane_platform_result_failed(&raw),
+            terrane_platform_result_deadline_exceeded(&raw),
+            terrane_platform_result_message(&raw),
+        );
     }
 }

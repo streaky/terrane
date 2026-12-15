@@ -5,7 +5,7 @@ class Item of (T)
     n int = 7
     function construct; value T
         this.value = move value
-function read of (T) int; items list of Item of T
-    return items[0].n
+function read of (T) T; items list of Item of T
+    return items[0].value
 function main;
     print; 1

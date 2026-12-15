@@ -7,14 +7,11 @@ fn main() {
     let mut __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             let _ = value.insert(127);
-            let _ = value
-                .insert(
-                    __terrane_raised_completion!(
-                        terrane_int_support::fixed_addition(* value.as_ref()
-                        .expect("flow-proven available binding"), 1),
-                        0 /* terrane-site: case.trn:6:13-6:22 */
-                    ),
-                );
+            let __terrane_replacement = __terrane_raised_completion!(
+                terrane_int_support::fixed_addition(* value.as_ref()
+                .expect("flow-proven available binding"), 1), 0 /* terrane-site: case.trn:6:13-6:22 */
+            );
+            let _ = value.insert(__terrane_replacement);
             println!(
                 "{}", terrane_scalar_support::scalar_text(&value.as_ref()
                 .expect("flow-proven available binding"))

@@ -66,13 +66,11 @@ fn main() {
     alias = c.b.take().expect("required field initialized");
     value = unbox(alias);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&value).label_len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-query-witness", "terrane_query_witness::Holder::label_len")) }; Ok:: <
-        _, crate ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-        u128)) } } (), 1 /* terrane-site: src/main.trn:24:11-24:27 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &value { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.label_len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-query-witness",
+        "terrane_query_witness::Holder::label_len")), 1 /* terrane-site: src/main.trn:24:11-24:27 */) } as u128) })
     );
 }

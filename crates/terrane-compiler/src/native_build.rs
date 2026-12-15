@@ -594,8 +594,9 @@ fn verify_local_manifests(
         )?,
         "dependency metadata",
     )?;
-    let metadata = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("cannot decode generated Cargo metadata: {error}"))?;
+    let metadata: terrane_rust_analysis::cargo_graph::Metadata =
+        serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("cannot decode generated Cargo metadata: {error}"))?;
     let actual = local_manifests(&metadata)?;
     if let Some(changed) = snapshot.local_manifests.difference(&actual).next() {
         return Err(format!(

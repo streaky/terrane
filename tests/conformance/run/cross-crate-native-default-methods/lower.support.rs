@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::custom-async-panic-attributed",
         "/app::main",
     ];
-    pub static SITES: [Site; 32] = [
+    pub static SITES: [Site; 30] = [
         /* terrane-site-row: site 0: /app::update-twice (src/main.trn:8:29-8:30) */
         { Site { function: 0, file: 0, line: 8, column: 29, end_line: 8, end_column: 30 } },
         /* terrane-site-row: site 1: /app::update-twice (src/main.trn:8:13-8:30) */
@@ -545,43 +545,39 @@ mod __terrane_trace {
         { Site { function: 6, file: 0, line: 50, column: 13, end_line: 50, end_column: 33 } },
         /* terrane-site-row: site 12: /app::custom-async-panic-attributed (src/main.trn:52:15-52:32) */
         { Site { function: 6, file: 0, line: 52, column: 15, end_line: 52, end_column: 32 } },
-        /* terrane-site-row: site 13: /app::main (src/main.trn:59:30-59:52) */
-        { Site { function: 7, file: 0, line: 59, column: 30, end_line: 59, end_column: 52 } },
-        /* terrane-site-row: site 14: /app::main (src/main.trn:60:19-60:37) */
+        /* terrane-site-row: site 13: /app::main (src/main.trn:60:19-60:37) */
         { Site { function: 7, file: 0, line: 60, column: 19, end_line: 60, end_column: 37 } },
-        /* terrane-site-row: site 15: /app::main (src/main.trn:61:23-61:38) */
+        /* terrane-site-row: site 14: /app::main (src/main.trn:61:23-61:38) */
         { Site { function: 7, file: 0, line: 61, column: 23, end_line: 61, end_column: 38 } },
-        /* terrane-site-row: site 16: /app::main (src/main.trn:62:49-62:61) */
+        /* terrane-site-row: site 15: /app::main (src/main.trn:62:49-62:61) */
         { Site { function: 7, file: 0, line: 62, column: 49, end_line: 62, end_column: 61 } },
-        /* terrane-site-row: site 17: /app::main (src/main.trn:64:18-64:34) */
+        /* terrane-site-row: site 16: /app::main (src/main.trn:64:18-64:34) */
         { Site { function: 7, file: 0, line: 64, column: 18, end_line: 64, end_column: 34 } },
-        /* terrane-site-row: site 18: /app::main (src/main.trn:65:28-65:51) */
+        /* terrane-site-row: site 17: /app::main (src/main.trn:65:28-65:51) */
         { Site { function: 7, file: 0, line: 65, column: 28, end_line: 65, end_column: 51 } },
-        /* terrane-site-row: site 19: /app::main (src/main.trn:66:32-66:52) */
+        /* terrane-site-row: site 18: /app::main (src/main.trn:66:32-66:52) */
         { Site { function: 7, file: 0, line: 66, column: 32, end_line: 66, end_column: 52 } },
-        /* terrane-site-row: site 20: /app::main (src/main.trn:67:67-67:84) */
+        /* terrane-site-row: site 19: /app::main (src/main.trn:67:67-67:84) */
         { Site { function: 7, file: 0, line: 67, column: 67, end_line: 67, end_column: 84 } },
-        /* terrane-site-row: site 21: /app::main (src/main.trn:68:27-68:55) */
+        /* terrane-site-row: site 20: /app::main (src/main.trn:68:27-68:55) */
         { Site { function: 7, file: 0, line: 68, column: 27, end_line: 68, end_column: 55 } },
-        /* terrane-site-row: site 22: /app::main (src/main.trn:69:35-69:59) */
+        /* terrane-site-row: site 21: /app::main (src/main.trn:69:35-69:59) */
         { Site { function: 7, file: 0, line: 69, column: 35, end_line: 69, end_column: 59 } },
-        /* terrane-site-row: site 23: /app::main (src/main.trn:70:39-70:63) */
+        /* terrane-site-row: site 22: /app::main (src/main.trn:70:39-70:63) */
         { Site { function: 7, file: 0, line: 70, column: 39, end_line: 70, end_column: 63 } },
-        /* terrane-site-row: site 24: /app::main (src/main.trn:71:34-71:52) */
+        /* terrane-site-row: site 23: /app::main (src/main.trn:71:34-71:52) */
         { Site { function: 7, file: 0, line: 71, column: 34, end_line: 71, end_column: 52 } },
-        /* terrane-site-row: site 25: /app::main (src/main.trn:71:28-71:52) */
+        /* terrane-site-row: site 24: /app::main (src/main.trn:71:28-71:52) */
         { Site { function: 7, file: 0, line: 71, column: 28, end_line: 71, end_column: 52 } },
-        /* terrane-site-row: site 26: /app::main (src/main.trn:72:30-72:51) */
-        { Site { function: 7, file: 0, line: 72, column: 30, end_line: 72, end_column: 51 } },
-        /* terrane-site-row: site 27: /app::main (src/main.trn:73:35-73:61) */
+        /* terrane-site-row: site 25: /app::main (src/main.trn:73:35-73:61) */
         { Site { function: 7, file: 0, line: 73, column: 35, end_line: 73, end_column: 61 } },
-        /* terrane-site-row: site 28: /app::main (src/main.trn:80:15-80:31) */
+        /* terrane-site-row: site 26: /app::main (src/main.trn:80:15-80:31) */
         { Site { function: 7, file: 0, line: 80, column: 15, end_line: 80, end_column: 31 } },
-        /* terrane-site-row: site 29: /app::main (src/main.trn:81:13-81:34) */
+        /* terrane-site-row: site 27: /app::main (src/main.trn:81:13-81:34) */
         { Site { function: 7, file: 0, line: 81, column: 13, end_line: 81, end_column: 34 } },
-        /* terrane-site-row: site 30: /app::main (src/main.trn:83:25-83:26) */
+        /* terrane-site-row: site 28: /app::main (src/main.trn:83:25-83:26) */
         { Site { function: 7, file: 0, line: 83, column: 25, end_line: 83, end_column: 26 } },
-        /* terrane-site-row: site 31: /app::main (src/main.trn:83:9-83:26) */
+        /* terrane-site-row: site 29: /app::main (src/main.trn:83:9-83:26) */
         { Site { function: 7, file: 0, line: 83, column: 9, end_line: 83, end_column: 26 } },
     ];
     #[cold]
@@ -596,204 +592,24 @@ mod __terrane_trace {
         )
     }
 }
-static TERRANE_SHARED_NEXT_THREAD_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
-    1,
-);
-std::thread_local! {
-    static TERRANE_SHARED_THREAD_TOKEN : u64 = TERRANE_SHARED_NEXT_THREAD_TOKEN
-    .try_update(std::sync::atomic::Ordering::Relaxed,
-    std::sync::atomic::Ordering::Relaxed, | next | next.checked_add(1),)
-    .expect("shared storage thread token space exhausted");
-}
-#[derive(Debug)]
-pub struct TerraneSharedCell<T> {
-    owner: std::sync::atomic::AtomicU64,
-    value: std::sync::Mutex<T>,
-}
-impl<T> TerraneSharedCell<T> {
-    pub fn new(value: T) -> Self {
-        Self {
-            owner: std::sync::atomic::AtomicU64::new(0),
-            value: std::sync::Mutex::new(value),
-        }
-    }
-    pub fn into_inner(self) -> T {
-        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-    /// Acquires exclusive shared-storage access, waiting for other threads.
-    ///
-    /// # Panics
-    /// Panics on same-thread reentry, before attempting to wait on itself.
-    ///
-    /// # Errors
-    /// Returns a poisoned guard if a previous holder unwound while borrowing.
-    pub fn lock(&self) -> std::sync::LockResult<TerraneSharedGuard<'_, T>> {
-        let token = TERRANE_SHARED_THREAD_TOKEN.with(|token| *token);
-        assert!(
-            self.owner.load(std::sync::atomic::Ordering::Acquire) != token,
-            "shared reference borrow conflict: storage is already borrowed by this thread"
-        );
-        let (guard, poisoned) = match self.value.lock() {
-            Ok(guard) => (guard, false),
-            Err(error) => (error.into_inner(), true),
-        };
-        self.owner.store(token, std::sync::atomic::Ordering::Release);
-        let wrapped = TerraneSharedGuard {
-            owner: &self.owner,
-            guard,
-        };
-        if poisoned { Err(std::sync::PoisonError::new(wrapped)) } else { Ok(wrapped) }
-    }
-}
-#[derive(Debug)]
-pub struct TerraneSharedGuard<'a, T> {
-    owner: &'a std::sync::atomic::AtomicU64,
-    guard: std::sync::MutexGuard<'a, T>,
-}
-impl<T> std::ops::Deref for TerraneSharedGuard<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        &self.guard
-    }
-}
-impl<T> std::ops::DerefMut for TerraneSharedGuard<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.guard
-    }
-}
-impl<T> Drop for TerraneSharedGuard<'_, T> {
-    fn drop(&mut self) {
-        self.owner.store(0, std::sync::atomic::Ordering::Release);
-    }
-}
-pub struct TerraneStaticObject<T> {
-    current: TerraneSharedCell<std::sync::Arc<TerraneSharedCell<T>>>,
-}
-impl<T> TerraneStaticObject<T> {
-    pub fn new(value: T) -> Self {
-        Self {
-            current: TerraneSharedCell::new(
-                std::sync::Arc::new(TerraneSharedCell::new(value)),
-            ),
-        }
-    }
-    /// Captures the current object without retaining the replaceable slot guard.
-    ///
-    /// # Panics
-    /// Panics if the slot is poisoned or is recursively borrowed by this thread.
-    pub fn handle(&self) -> std::sync::Arc<TerraneSharedCell<T>> {
-        self.current.lock().expect("static object slot lock poisoned").clone()
-    }
-    /// Installs a new object, releasing the slot before dropping its predecessor.
-    ///
-    /// # Panics
-    /// Panics if the slot is poisoned, recursively borrowed, or its old object panics on drop.
-    pub fn replace(&self, value: T) {
-        let replacement = std::sync::Arc::new(TerraneSharedCell::new(value));
-        let previous = {
-            let mut current = self
-                .current
-                .lock()
-                .expect("static object slot lock poisoned");
-            std::mem::replace(&mut *current, replacement)
-        };
-        drop(previous);
-    }
-}
-pub trait TerraneSharedHandle<T> {
-    /// Acquires a bounded exclusive borrow of the receiver's live storage.
-    ///
-    /// # Errors
-    /// Returns the original cell's poison state with a guard to the selected value.
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>>;
-}
-impl<T> TerraneSharedHandle<T> for std::sync::Arc<TerraneSharedCell<T>> {
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
-        (**self).lock()
-    }
-}
-pub struct TerraneSharedProjection<H, U, T> {
-    handle: H,
-    read: fn(&U) -> &T,
-    write: fn(&mut U) -> &mut T,
-}
-impl<H, U, T> TerraneSharedProjection<H, U, T> {
-    pub fn new(handle: H, read: fn(&U) -> &T, write: fn(&mut U) -> &mut T) -> Self {
-        Self { handle, read, write }
-    }
-}
-impl<H: Clone, U, T> Clone for TerraneSharedProjection<H, U, T> {
-    fn clone(&self) -> Self {
-        Self::new(self.handle.clone(), self.read, self.write)
-    }
-}
-struct TerraneSharedProjectedGuard<G, U, T> {
-    guard: G,
-    read: fn(&U) -> &T,
-    write: fn(&mut U) -> &mut T,
-}
-impl<G: std::ops::Deref<Target = U>, U, T> std::ops::Deref
-for TerraneSharedProjectedGuard<G, U, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        (self.read)(&self.guard)
-    }
-}
-impl<G: std::ops::DerefMut<Target = U>, U, T> std::ops::DerefMut
-for TerraneSharedProjectedGuard<G, U, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        (self.write)(&mut self.guard)
-    }
-}
-impl<H: TerraneSharedHandle<U>, U, T> TerraneSharedHandle<T>
-for TerraneSharedProjection<H, U, T> {
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
-        let (guard, poisoned) = match self.handle.lock() {
-            Ok(guard) => (guard, false),
-            Err(error) => (error.into_inner(), true),
-        };
-        let guard = TerraneSharedProjectedGuard {
-            guard,
-            read: self.read,
-            write: self.write,
-        };
-        if poisoned { Err(std::sync::PoisonError::new(guard)) } else { Ok(guard) }
-    }
-}
 async fn __terrane_await<F: Future>(future: F) -> F::Output {
-    struct YieldOnce(bool);
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: std::pin::Pin<&mut Self>,
-            context: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<Self::Output> {
-            if self.0 {
-                std::task::Poll::Ready(())
-            } else {
-                self.0 = true;
-                context.waker().wake_by_ref();
-                std::task::Poll::Pending
-            }
-        }
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
     }
-    YieldOnce(false).await;
+    yield_once().await;
     let output = future.await;
-    YieldOnce(false).await;
+    yield_once().await;
     output
-}
-#[allow(
-    dead_code,
-    clippy::unused_async,
-    reason = "executor shutdown uses one hook for both simple and cancellation-aware runtimes"
-)]
-async fn __terrane_wait_projected_cleanups() {}
-#[allow(
-    dead_code,
-    reason = "async entry support is emitted for libraries without an entrypoint"
-)]
-async fn __terrane_async_entry<F: Future>(future: F) -> F::Output {
-    future.await
 }
 #[allow(
     dead_code,
@@ -927,7 +743,7 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let live = std::sync::Arc::new(TerraneRuntimeLiveness {
         active: std::sync::atomic::AtomicUsize::new(0),
         drain: std::sync::Mutex::new(()),
@@ -948,28 +764,33 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
         .build()
         .expect("Terrane async runtime must initialize");
     let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
-    let future = Box::pin(future);
-    runtime
-        .block_on(async move {
-            let output = __terrane_async_entry(future).await;
-            __terrane_wait_projected_cleanups().await;
-            output
-        })
+    runtime.block_on(future)
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_run<F: Future>(future: F) -> F::Output {
+    let future = Box::pin(future);
+    __terrane_block_on(future)
+}
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 fn __terrane_uninitialized_binding(
     name: &str,

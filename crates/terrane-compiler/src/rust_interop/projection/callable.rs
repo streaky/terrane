@@ -8,9 +8,10 @@ use super::type_rendering::{render_path_with_proofs, render_type_with_proofs};
 use super::types::{project_native_callback_input, project_type_with_proofs};
 use super::{
     BTreeMap, BTreeSet, Function, GenericBound, GenericParamDef, GenericParamDefKind, Generics,
-    HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary, ProjectedDestinationParameter,
-    ProjectedDestinationResult, ProjectedType, RustdocPath, Type, immediate_generic_input,
-    project_invocation_scoped_type, project_type, projectable_interface_bound, resolved_path_name,
+    HashMap, Id, InvocationMode, Item, ItemEnum, ItemSummary, ProjectedCallbackInput,
+    ProjectedDestinationParameter, ProjectedDestinationResult, ProjectedType, RustdocPath, Type,
+    immediate_generic_input, project_invocation_scoped_type, project_type,
+    projectable_interface_bound, resolved_path_name,
 };
 fn native_invocation_mode(
     path: &RustdocPath,
@@ -99,6 +100,61 @@ fn project_callback_generic(
     )
 }
 
+/// A callback can escape without a `'static` bound through the result
+/// (including `impl Trait`), a second input, or a predicate on another binder.
+fn isolated_callback_input(function: &Function, name: &str) -> bool {
+    fn independent_type(ty: &Type, name: &str) -> bool {
+        match ty {
+            Type::Primitive(_) => true,
+            Type::Generic(generic) => generic != name,
+            Type::Tuple(items) => items.iter().all(|item| independent_type(item, name)),
+            Type::ResolvedPath(path) => match path.args.as_deref() {
+                None => true,
+                Some(rustdoc_types::GenericArgs::AngleBracketed { constraints, .. })
+                    if constraints.is_empty() =>
+                {
+                    binders::path_type_arguments(path).all(|ty| independent_type(ty, name))
+                }
+                _ => false,
+            },
+            Type::Slice(inner) | Type::Array { type_: inner, .. } => independent_type(inner, name),
+            _ => false,
+        }
+    }
+
+    let mut found = false;
+    for (_, ty) in &function.sig.inputs {
+        if !found && matches!(ty, Type::Generic(generic) if generic == name) {
+            found = true;
+        } else {
+            let other = match ty {
+                Type::BorrowedRef { type_, .. } => type_.as_ref(),
+                other => other,
+            };
+            if !independent_type(other, name) {
+                return false;
+            }
+        }
+    }
+    let independent = |bound: &GenericBound| !binders::generic_bound_mentions(bound, name);
+    found
+        && function
+            .sig
+            .output
+            .as_ref()
+            .is_none_or(|ty| independent_type(ty, name))
+        && binders::type_parameters(&function.generics).all(|parameter| {
+            parameter.bounds.iter().all(independent)
+                && parameter
+                    .default
+                    .is_none_or(|ty| !type_mentions_generic(ty, name))
+        })
+        && function.generics.where_predicates.iter().all(|predicate| {
+            binders::parameter_predicate(predicate)
+                .is_some_and(|(_, bounds, _)| bounds.iter().all(independent))
+        })
+}
+
 /// An owning adapter erases a source callable with an owned result. Borrowed
 /// results need a result lifetime bound to invocation inputs, not an owned
 /// snapshot of the referent. Keep the existing raw generic callback path intact.
@@ -169,6 +225,25 @@ pub(super) fn validate_owning_trait_arguments(
     Ok(())
 }
 
+fn callback_inputs(
+    shape: callback::CallShape<'_>,
+    preserve_loans: bool,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    known: &BTreeMap<String, ProjectedType>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<Vec<ProjectedCallbackInput>, String> {
+    shape
+        .inputs
+        .iter()
+        .map(|input| {
+            let ty = project_native_callback_input(input, index, paths, known, future_proofs)?;
+            let rust_type = render_type_with_proofs(input, index, paths, known, future_proofs)?;
+            ProjectedCallbackInput::native(ty, rust_type, input, preserve_loans, index, paths)
+        })
+        .collect()
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "callback projection shares the Rustdoc scope and proof context of its signature"
@@ -188,12 +263,7 @@ pub(super) fn project_callback_bounds(
     else {
         return Ok(None);
     };
-    let parameters = shape
-        .inputs
-        .iter()
-        .map(|input| project_native_callback_input(input, index, paths, known, future_proofs))
-        .collect::<Result<Vec<_>, _>>()?;
-    super::callback_inputs::validate_native_inputs(&parameters)?;
+    let parameters = callback_inputs(shape, true, index, paths, known, future_proofs)?;
     let unit = Type::Tuple(Vec::new());
     let direct_output = shape.output.unwrap_or(&unit);
     if owning_carrier {
@@ -234,7 +304,7 @@ pub(super) fn project_callback_bounds(
         ),
     };
     let capture = callback::capture(bounds, |path| capture_marker(path, paths));
-    let mut callback = ProjectedType::Callback {
+    Ok(Some(ProjectedType::Callback {
         carrier: None,
         rust_name: name.to_owned(),
         native_bound: None,
@@ -242,38 +312,41 @@ pub(super) fn project_callback_bounds(
         native_result: None,
         native_substitutions: BTreeMap::new(),
         parameters,
-        parameter_rust_types: shape
-            .inputs
-            .iter()
-            .map(|input| render_type_with_proofs(input, index, paths, known, future_proofs))
-            .collect::<Result<Vec<_>, _>>()?,
-        parameter_borrows: shape.borrowed_inputs(true).collect(),
         admitted_shapes: Vec::new(),
         parameters_destination_selected: false,
         result: Box::new(result),
         invocation_mode: shape.invocation.into(),
         is_async,
         retained: capture.requires_static(),
+        invocation_local: !is_async
+            && shape.invocation == Invocation::Shared
+            // One direct call bound leaves no outlives, transfer, clone,
+            // or other trait obligation on the callback environment.
+            && bounds.len() == 1
+            && function.is_some_and(|function| {
+                !function.header.is_async && isolated_callback_input(function, name)
+            })
+            && validate_owning_result(direct_output, index, paths, known).is_ok(),
         send: capture.send,
         sync: capture.sync,
-    };
-    super::callback_inputs::normalize(&mut callback);
-    Ok(Some(callback))
+    }))
 }
 pub(super) fn resolved_path_type_arguments(path: &RustdocPath) -> Vec<&Type> {
     binders::path_type_arguments(path).collect()
 }
 fn merge_destination_selected_callable_candidates(
-    candidates: &[CallableAdapterCandidate],
+    candidates: Vec<CallableAdapterCandidate>,
 ) -> Option<CallableAdapterCandidate> {
+    let mut candidates = candidates.into_iter();
+    let mut selected = candidates.next()?;
     let (
         ProjectedType::Callback {
             carrier,
             rust_name,
+            parameters,
+            admitted_shapes,
+            parameters_destination_selected,
             result,
-            native_bound,
-            native_method,
-            native_result,
             invocation_mode,
             is_async,
             retained,
@@ -283,72 +356,47 @@ fn merge_destination_selected_callable_candidates(
         },
         result_bounds,
         defaults,
-    ) = candidates.first()?
+    ) = &mut selected
     else {
         return None;
     };
-    if !candidates
-        .iter()
-        .all(|(candidate, candidate_bounds, candidate_defaults)| {
-            matches!(
-                candidate,
-                ProjectedType::Callback {
-                    carrier: candidate_carrier,
-                    rust_name: candidate_rust_name,
-                    result: candidate_result,
-                    invocation_mode: candidate_invocation_mode,
-                    is_async: candidate_is_async,
-                    retained: candidate_retained,
-                    send: candidate_send,
-                    sync: candidate_sync,
-                    ..
-                } if candidate_carrier == carrier
-                    && candidate_rust_name == rust_name
-                    && candidate_result == result
-                    && candidate_invocation_mode == invocation_mode
-                    && candidate_is_async == is_async
-                    && candidate_retained == retained
-                    && candidate_send == send
-                    && candidate_sync == sync
-            ) && candidate_bounds == result_bounds
-                && candidate_defaults == defaults
-        })
-    {
-        return None;
-    }
-    let mut admitted_shapes = Vec::new();
-    for (candidate, _, _) in candidates {
-        let ProjectedType::Callback { parameters, .. } = candidate else {
+    *parameters_destination_selected = true;
+    admitted_shapes.reserve(1 + candidates.len());
+    admitted_shapes.push(std::mem::take(parameters));
+    for (candidate, candidate_bounds, candidate_defaults) in candidates {
+        let ProjectedType::Callback {
+            carrier: candidate_carrier,
+            rust_name: candidate_rust_name,
+            parameters,
+            result: candidate_result,
+            invocation_mode: candidate_invocation_mode,
+            is_async: candidate_is_async,
+            retained: candidate_retained,
+            send: candidate_send,
+            sync: candidate_sync,
+            ..
+        } = candidate
+        else {
             return None;
         };
-        if !admitted_shapes.contains(parameters) {
-            admitted_shapes.push(parameters.clone());
+        if candidate_carrier != *carrier
+            || candidate_rust_name != *rust_name
+            || candidate_result != *result
+            || candidate_invocation_mode != *invocation_mode
+            || candidate_is_async != *is_async
+            || candidate_retained != *retained
+            || candidate_send != *send
+            || candidate_sync != *sync
+            || candidate_bounds != *result_bounds
+            || candidate_defaults != *defaults
+        {
+            return None;
+        }
+        if !admitted_shapes.contains(&parameters) {
+            admitted_shapes.push(parameters);
         }
     }
-
-    Some((
-        ProjectedType::Callback {
-            carrier: *carrier,
-            rust_name: rust_name.clone(),
-            native_bound: native_bound.clone(),
-            native_method: native_method.clone(),
-            native_result: native_result.clone(),
-            native_substitutions: defaults.clone(),
-            parameters: Vec::new(),
-            parameter_borrows: Vec::new(),
-            parameter_rust_types: Vec::new(),
-            admitted_shapes,
-            parameters_destination_selected: true,
-            result: result.clone(),
-            invocation_mode: *invocation_mode,
-            is_async: *is_async,
-            retained: *retained,
-            send: *send,
-            sync: *sync,
-        },
-        result_bounds.clone(),
-        defaults.clone(),
-    ))
+    Some(selected)
 }
 fn apply_terminal_alias_defaults(
     output: &Type,
@@ -720,34 +768,6 @@ pub(super) fn project_callable_adapter_bounds(
             ) else {
                 continue;
             };
-            let parameters = shape
-                .inputs
-                .iter()
-                .map(|input| {
-                    project_native_callback_input(
-                        input,
-                        index,
-                        paths,
-                        &implementation_types,
-                        future_proofs,
-                    )
-                    .map_err(|reason| format!("callable input: {reason}"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            super::callback_inputs::validate_native_inputs(&parameters)?;
-            let parameter_rust_types = shape
-                .inputs
-                .iter()
-                .map(|input| {
-                    render_type_with_proofs(
-                        input,
-                        index,
-                        paths,
-                        &implementation_types,
-                        future_proofs,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
             let unit = Type::Tuple(Vec::new());
             let direct_output = shape.output.unwrap_or(&unit);
             if owning_carrier {
@@ -809,7 +829,16 @@ pub(super) fn project_callable_adapter_bounds(
                             .iter()
                             .any(|parameter| result.contains(&parameter.name))
                     }));
-            let mut candidate = (
+            let parameters = callback_inputs(
+                shape,
+                owning_carrier || exact_invocation_result,
+                index,
+                paths,
+                &implementation_types,
+                future_proofs,
+            )
+            .map_err(|reason| format!("callable input: {reason}"))?;
+            let candidate = (
                 ProjectedType::Callback {
                     rust_name: parameter_name.to_owned(),
                     carrier: None,
@@ -822,21 +851,19 @@ pub(super) fn project_callable_adapter_bounds(
                         .flatten(),
                     native_substitutions: terminal_defaults.clone(),
                     parameters,
-                    parameter_rust_types,
-                    parameter_borrows: shape.borrowed_inputs(exact_invocation_result).collect(),
                     admitted_shapes: Vec::new(),
                     parameters_destination_selected: false,
                     result: Box::new(result),
                     invocation_mode: shape.invocation.into(),
                     is_async,
                     retained: false,
+                    invocation_local: false,
                     send: capture.send,
                     sync: capture.sync,
                 },
                 result_bounds,
                 terminal_defaults.clone(),
             );
-            super::callback_inputs::normalize(&mut candidate.0);
             if !candidates.contains(&candidate) {
                 candidates.push(candidate);
             }
@@ -847,8 +874,8 @@ pub(super) fn project_callable_adapter_bounds(
             "owning callable blanket has unsupported additional obligations".to_owned(),
         ),
         [] => Ok(None),
-        [candidate] => Ok(Some(candidate.clone())),
-        _ => merge_destination_selected_callable_candidates(&candidates)
+        [_] => Ok(candidates.pop()),
+        _ => merge_destination_selected_callable_candidates(candidates)
             .map(Some)
             .ok_or_else(|| {
                 format!(

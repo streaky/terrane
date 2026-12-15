@@ -37,15 +37,10 @@ fn main() {
             0 /* terrane-site: src/main.trn:8:38-8:45 */,
         );
         let __terrane_conversion_input_1 = true;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(witness::Batch::<i64> {
-                    values: __terrane_checked_native_input_0,
-                    enabled: __terrane_conversion_input_1,
-                })
-            }(),
-            1 /* terrane-site: src/main.trn:8:13-8:61 */,
-        )
+        witness::Batch::<i64> {
+            values: __terrane_checked_native_input_0,
+            enabled: __terrane_conversion_input_1,
+        }
     };
     snapshot = terrane_collection_support::List::new(
         (&batch.values)
@@ -63,6 +58,6 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         batch; __terrane_raised(total(__terrane_conversion_input_0),
-        2 /* terrane-site: src/main.trn:11:13-11:30 */) })
+        1 /* terrane-site: src/main.trn:11:13-11:30 */) })
     );
 }

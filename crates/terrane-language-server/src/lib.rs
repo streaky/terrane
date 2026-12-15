@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use terrane_compiler::highlight::{Highlight, HighlightKind, highlight};
-use terrane_compiler::tooling::DiagnosticProjection;
+use terrane_compiler::rust_interop::projection::NativeInterfaceItem;
+use terrane_compiler::tooling::{DiagnosticProjection, ProjectedSymbol};
 #[cfg(test)]
 use terrane_compiler::{Diagnostic as TerraneDiagnostic, Severity};
 use terrane_compiler::{SourceFile, Span};
@@ -192,20 +193,6 @@ impl Backend {
         let documents = self.documents.read().await;
         let current = documents.get(uri)?;
         Arc::ptr_eq(&current.text, &document.text).then(|| current.clone())
-    }
-
-    fn imported_dependency_item<'doc>(
-        &self,
-        document: &'doc Document,
-        uri: &Uri,
-        name: &str,
-    ) -> Option<(&'doc str, &'doc str)> {
-        let tooling = self.tooling.lock().expect("tooling engine lock");
-        imported_dependency_item(&document.text, name, |offset| {
-            tooling
-                .is_documentation(&document.snapshot_id, uri.as_str(), offset)
-                .unwrap_or(false)
-        })
     }
 
     async fn sibling_diagnostics(
@@ -492,10 +479,13 @@ impl LanguageServer for Backend {
                         },
                     ),
                 ),
-                completion_provider: Some(CompletionOptions::default()),
+                completion_provider: Some(CompletionOptions {
+                    trigger_characters: Some(vec![".".to_owned(), ":".to_owned()]),
+                    ..Default::default()
+                }),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 signature_help_provider: Some(SignatureHelpOptions {
-                    trigger_characters: Some(vec![";".to_owned()]),
+                    trigger_characters: Some(vec![";".to_owned(), ",".to_owned(), "=".to_owned()]),
                     ..Default::default()
                 }),
                 inlay_hint_provider: Some(OneOf::Right(InlayHintServerCapabilities::Options(
@@ -599,48 +589,26 @@ impl LanguageServer for Backend {
         ) else {
             return Ok(None);
         };
-        let Some(namespace) = dependency_import_namespace(&document.text[..offset]) else {
-            return Ok(None);
-        };
-        if self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .is_documentation(&document.snapshot_id, uri.as_str(), offset)
-            .unwrap_or(false)
-        {
-            return Ok(None);
-        }
         let tooling = self.tooling.lock().expect("tooling engine lock");
-        let Some(inventory) = tooling.native_interface_inventory(&document.snapshot_id) else {
+        let markdown = self.completion_markdown.load(Ordering::Relaxed);
+        if let Ok(Some(members)) =
+            tooling.projected_members_at(&document.snapshot_id, uri.as_str(), offset)
+        {
+            return Ok(Some(CompletionResponse::Array(
+                members
+                    .map(|member| projected_completion_item(member, markdown))
+                    .collect(),
+            )));
+        }
+        let Ok(Some((inventory, namespace))) =
+            tooling.projected_import_at(&document.snapshot_id, uri.as_str(), offset)
+        else {
             return Ok(None);
         };
-        let markdown = self.completion_markdown.load(Ordering::Relaxed);
         let mut items = inventory
             .items(namespace)
             .iter()
-            .map(|item| CompletionItem {
-                label: item.name.clone(),
-                kind: Some(if item.is_callable {
-                    CompletionItemKind::FUNCTION
-                } else {
-                    CompletionItemKind::CLASS
-                }),
-                detail: Some(projected_item_detail(
-                    &item.origin,
-                    item.is_unsafe,
-                    item.chain_only,
-                    item.execution.as_deref(),
-                )),
-                documentation: item.docs.clone().map(|docs| {
-                    if markdown {
-                        Documentation::MarkupContent(markdown_content(docs))
-                    } else {
-                        Documentation::String(docs)
-                    }
-                }),
-                ..Default::default()
-            })
+            .map(|item| projected_completion_item(item, markdown))
             .collect::<Vec<_>>();
         items.extend(
             inventory
@@ -697,21 +665,18 @@ impl LanguageServer for Backend {
         }) {
             return Ok(object.and_then(semantic));
         }
-        let projected = word_at(&document.text, offset).and_then(|name| {
-            let imported = self.imported_dependency_item(&document, &uri, name);
-            if imported.is_none() && object.is_some() {
-                return None;
-            }
-            let (namespace, name) =
-                imported.map_or((None, name), |(path, original)| (Some(path), original));
+        let projected = (|| {
             let tooling = self.tooling.lock().expect("tooling engine lock");
-            let inventory = tooling.native_interface_inventory(&document.snapshot_id)?;
-            let content = projected_hover_content(inventory, name, namespace, markup)?;
+            let symbol = tooling
+                .projected_symbol_at(&document.snapshot_id, uri.as_str(), offset)
+                .ok()
+                .flatten()?;
+            let content = projected_hover_content(&symbol, markup);
             Some(Hover {
                 contents: hover_contents(content, markup),
                 range: None,
             })
-        });
+        })();
         Ok(projected.or_else(|| object.and_then(semantic)))
     }
 
@@ -729,57 +694,37 @@ impl LanguageServer for Backend {
         let Some(offset) = byte_offset(&document.text, position, &encoding) else {
             return Ok(None);
         };
-        let (signature, context) = {
-            let tooling = self.tooling.lock().expect("tooling engine lock");
-            if tooling
-                .is_documentation(&document.snapshot_id, uri.as_str(), offset)
-                .unwrap_or(false)
-            {
-                return Ok(None);
-            }
-            (
-                tooling
-                    .signature_help(&document.snapshot_id, &uri.to_string(), offset)
-                    .ok()
-                    .flatten(),
-                tooling
-                    .call_argument_context(&document.snapshot_id, &uri.to_string(), offset)
-                    .ok()
-                    .flatten(),
-            )
-        };
-        if let Some(signature) = signature {
-            let active_parameter = signature
-                .active_parameter
-                .map(|active| u32::try_from(active).unwrap_or(u32::MAX));
-            return Ok(Some(SignatureHelp {
-                signatures: vec![SignatureInformation {
-                    label: signature.label,
-                    documentation: None,
-                    parameters: Some(
-                        signature
-                            .parameters
-                            .into_iter()
-                            .map(|label| ParameterInformation {
-                                label: ParameterLabel::Simple(label),
-                                documentation: None,
-                            })
-                            .collect(),
-                    ),
-                    active_parameter,
-                }],
-                active_signature: Some(0),
-                active_parameter,
-            }));
-        }
-        let Some(context) = context else {
+        let tooling = self.tooling.lock().expect("tooling engine lock");
+        let Ok(Some(signature)) =
+            tooling.signature_help(&document.snapshot_id, uri.as_str(), offset)
+        else {
             return Ok(None);
         };
-        let imported = self.imported_dependency_item(&document, &uri, &context.callee_name);
-        let tooling = self.tooling.lock().expect("tooling engine lock");
-        Ok(tooling
-            .native_interface_inventory(&document.snapshot_id)
-            .and_then(|projection| projected_signature_help(projection, &context, imported)))
+        let active_parameter = signature
+            .active_parameter
+            .and_then(|active| u32::try_from(active).ok());
+        Ok(Some(SignatureHelp {
+            signatures: vec![SignatureInformation {
+                label: signature.label,
+                documentation: signature.documentation.map(Documentation::String),
+                // With parameter metadata but no active index, clients
+                // default to the first parameter. Keep just the signature
+                // label and documentation for an unmapped argument.
+                parameters: active_parameter.map(|_| {
+                    signature
+                        .parameters
+                        .into_iter()
+                        .map(|label| ParameterInformation {
+                            label: ParameterLabel::Simple(label),
+                            documentation: None,
+                        })
+                        .collect()
+                }),
+                active_parameter,
+            }],
+            active_signature: Some(0),
+            active_parameter,
+        }))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
@@ -1123,35 +1068,50 @@ impl LanguageServer for Backend {
     }
 }
 
-fn projected_hover_content(
-    inventory: &terrane_compiler::tooling::NativeInterfaceInventory,
-    name: &str,
-    namespace: Option<&str>,
-    markup: Option<&MarkupKind>,
-) -> Option<String> {
-    let code = hover_code_delimiter(markup);
-    inventory
-        .item(namespace, name)
-        .map(|item| {
-            let mut text = format!("{code}{}{code}", item.origin);
-            if let Some(requirements) = &item.execution {
-                text.push_str("\n\n");
-                text.push_str(requirements);
+fn projected_completion_item(item: &NativeInterfaceItem, markdown: bool) -> CompletionItem {
+    let mut detail = item.origin.clone();
+    if let Some(call_form) = item.call_form() {
+        detail.push_str(" — ");
+        detail.push_str(&call_form);
+    }
+    for requirement in item.requirements() {
+        detail.push_str(" — ");
+        detail.push_str(requirement);
+    }
+    CompletionItem {
+        label: item.name.clone(),
+        kind: Some(if item.is_callable {
+            CompletionItemKind::FUNCTION
+        } else {
+            CompletionItemKind::CLASS
+        }),
+        detail: Some(detail),
+        documentation: item.docs.clone().map(|docs| {
+            if markdown {
+                Documentation::MarkupContent(markdown_content(docs))
+            } else {
+                Documentation::String(docs)
             }
-            if let Some(docs) = &item.docs {
+        }),
+        ..Default::default()
+    }
+}
+
+fn projected_hover_content(symbol: &ProjectedSymbol<'_>, markup: Option<&MarkupKind>) -> String {
+    let code = hover_code_delimiter(markup);
+    match symbol {
+        ProjectedSymbol::Item(item) => {
+            let mut text = format!("{code}{}{code}", item.origin);
+            for detail in item.requirements().chain(item.docs.as_deref()) {
                 text.push_str("\n\n");
-                text.push_str(docs);
+                text.push_str(detail);
             }
             text
-        })
-        .or_else(|| {
-            inventory.decline(namespace, name).map(|item| {
-                format!(
-                    "{code}{}{code}\n\nNot projected: {}",
-                    item.origin, item.reason
-                )
-            })
-        })
+        }
+        ProjectedSymbol::Declined { origin, reason } => {
+            format!("{code}{origin}{code}\n\nNot projected: {reason}")
+        }
+    }
 }
 
 fn markdown_content(value: String) -> MarkupContent {
@@ -1477,26 +1437,6 @@ fn collect_document_symbols(
     }
 }
 
-fn projected_item_detail(
-    origin: &str,
-    is_unsafe: bool,
-    chain_only: bool,
-    execution: Option<&str>,
-) -> String {
-    let mut detail = origin.to_owned();
-    if is_unsafe {
-        detail.push_str(" — unsafe contract; explicit acknowledgement required");
-    }
-    if chain_only {
-        detail.push_str(" — chain-only; must terminate within one expression");
-    }
-    if let Some(execution) = execution {
-        detail.push_str(" — ");
-        detail.push_str(execution);
-    }
-    detail
-}
-
 #[must_use]
 pub fn encode_semantic_tokens(text: &str, highlights: &[Highlight]) -> Vec<SemanticToken> {
     let mut encoded = Vec::with_capacity(highlights.len());
@@ -1584,121 +1524,6 @@ fn lsp_diagnostic(source: &SourceFile, diagnostic: &TerraneDiagnostic) -> Diagno
         message,
         ..Default::default()
     }
-}
-
-fn dependency_import_namespace(prefix: &str) -> Option<&str> {
-    let line = prefix.rsplit('\n').next()?.trim_start();
-    let path = line.strip_prefix("from ")?.split(" import").next()?;
-    path.starts_with("/deps/").then_some(path)
-}
-
-fn imported_dependency_item<'a>(
-    text: &'a str,
-    name: &str,
-    mut is_documentation: impl FnMut(usize) -> bool,
-) -> Option<(&'a str, &'a str)> {
-    let mut start = 0;
-    text.split_inclusive('\n').find_map(|line| {
-        let trimmed = line.trim_start();
-        let offset = start + line.len() - trimmed.len();
-        start += line.len();
-        let (path, imported) = trimmed.strip_prefix("from ")?.split_once(" import ")?;
-        if !path.starts_with("/deps/") {
-            return None;
-        }
-        imported
-            .split(',')
-            .map(str::trim)
-            .find_map(|item| {
-                let (original, local) = item.split_once(" as ").unwrap_or((item, item));
-                (local == name).then_some((path, original))
-            })
-            .filter(|_| !is_documentation(offset))
-    })
-}
-
-fn projected_signature_help(
-    inventory: &terrane_compiler::tooling::NativeInterfaceInventory,
-    context: &terrane_compiler::tooling::CallArgumentContext,
-    imported: Option<(&str, &str)>,
-) -> Option<SignatureHelp> {
-    let name = context.callee_name.as_str();
-    let namespace = imported.map(|(namespace, _)| namespace);
-    let projected_name = imported.map_or(name, |(_, original)| original);
-    let item = inventory.item(namespace, projected_name)?;
-    if !context.construction && item.macro_signature.is_some() {
-        return Some(SignatureHelp {
-            signatures: vec![SignatureInformation {
-                label: format!("{name}; native expression macro"),
-                documentation: Some(Documentation::String(
-                    "The Rust expansion selects operand count and evaluation. The result is determined by the caller's destination or scoped expression.".to_owned(),
-                )),
-                parameters: None,
-                active_parameter: None,
-            }],
-            active_signature: Some(0),
-            active_parameter: None,
-        });
-    }
-    let parameters = item.parameters(context.construction)?;
-    let active_parameter = context
-        .argument_name
-        .as_deref()
-        .and_then(|name| {
-            parameters
-                .iter()
-                .position(|parameter| parameter.name == name)
-        })
-        .or_else(|| {
-            parameters
-                .len()
-                .checked_sub(1)
-                .map(|last| context.positional_index.min(last))
-        })
-        .map(|index| u32::try_from(index).unwrap_or(u32::MAX));
-    let parameters = parameters
-        .iter()
-        .map(|parameter| ParameterInformation {
-            label: ParameterLabel::Simple(format!("{} {}", parameter.name, parameter.value_type)),
-            documentation: None,
-        })
-        .collect::<Vec<_>>();
-    let label = format!(
-        "{name}; {}",
-        parameters
-            .iter()
-            .filter_map(|parameter| match &parameter.label {
-                ParameterLabel::Simple(label) => Some(label.as_str()),
-                ParameterLabel::LabelOffsets(_) => None,
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    Some(SignatureHelp {
-        signatures: vec![SignatureInformation {
-            label,
-            documentation: None,
-            parameters: Some(parameters),
-            active_parameter,
-        }],
-        active_signature: Some(0),
-        active_parameter,
-    })
-}
-
-fn word_at(text: &str, offset: usize) -> Option<&str> {
-    let is_name =
-        |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-');
-    let start = text[..offset]
-        .char_indices()
-        .rev()
-        .find(|(_, character)| !is_name(*character))
-        .map_or(0, |(index, character)| index + character.len_utf8());
-    let end = text[offset..]
-        .char_indices()
-        .find(|(_, character)| !is_name(*character))
-        .map_or(text.len(), |(index, _)| offset + index);
-    (start < end).then_some(&text[start..end])
 }
 
 fn source_file(uri: &Uri, text: &str) -> SourceFile {
@@ -1813,36 +1638,6 @@ mod tests {
         assert_eq!(converted.message, "invalid source\n\nhelp: replace it");
     }
 
-    #[test]
-    fn projected_async_completion_describes_execution_requirements() {
-        assert_eq!(
-            projected_item_detail(
-                "witness::wait",
-                false,
-                false,
-                Some(
-                    "async Terrane task; runtime context unknown; wake support required; transfer unknown"
-                ),
-            ),
-            "witness::wait — async Terrane task; runtime context unknown; wake support required; transfer unknown"
-        );
-    }
-
-    #[test]
-    fn projected_unsafe_completion_exposes_call_contract() {
-        assert_eq!(
-            projected_item_detail("witness::unchecked", true, false, None),
-            "witness::unchecked — unsafe contract; explicit acknowledgement required"
-        );
-    }
-
-    #[test]
-    fn projected_chain_completion_exposes_non_escaping_constraint() {
-        assert_eq!(
-            projected_item_detail("witness::builder", false, true, None),
-            "witness::builder — chain-only; must terminate within one expression"
-        );
-    }
     #[test]
     fn package_snapshots_resolve_definitions_across_source_units() {
         let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

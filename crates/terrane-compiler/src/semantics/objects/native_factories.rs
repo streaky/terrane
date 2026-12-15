@@ -4,8 +4,8 @@ use super::{
     oracle_diagnostic_summary, substitute_projected_generic,
 };
 use crate::rust_interop::projection::{
-    ProjectedConditionalFactory, ProjectedFunction, ProjectedKind, ProjectedParameter,
-    ProjectedType, native_binding::native_failure,
+    NativeOperation, ProjectedConditionalFactory, ProjectedParameter, ProjectedType,
+    native_binding::native_failure,
 };
 use crate::rust_interop::{CallQuestion, ProbeAnswer, ProjectionOracle};
 use terrane_interface_ir::native::operations::NativeFailure;
@@ -387,7 +387,7 @@ fn await_failure(unit: &SemanticUnit, span: Span, reason: &str) -> SemanticFailu
     )
 }
 
-type Factory<'a> = (&'a ProjectedFunction, &'a ProjectedConditionalFactory);
+type Factory<'a> = (&'a NativeOperation, &'a ProjectedConditionalFactory);
 
 struct AwaitQuestion {
     completion: CallQuestion,
@@ -406,23 +406,8 @@ struct PendingAwait {
 fn factories(package: &SemanticPackage) -> impl Iterator<Item = Factory<'_>> {
     package
         .projection
-        .dependencies
-        .iter()
-        .flat_map(|dependency| &dependency.items)
-        .filter_map(|item| {
-            let ProjectedKind::Function(function) = &item.kind else {
-                return None;
-            };
-            function.conditional_factory.as_ref()?;
-            let binding = package
-                .projection
-                .bind_native_function(&item.namespace, &item.name)
-                .ok()
-                .flatten()?;
-            let operation = binding.operation.as_ref();
-            let factory = operation.conditional_factory.as_deref()?;
-            Some((operation, factory))
-        })
+        .checked_calls
+        .factories(package.projection.resolved_build_id())
 }
 
 pub(super) fn has_candidates(package: &SemanticPackage) -> bool {

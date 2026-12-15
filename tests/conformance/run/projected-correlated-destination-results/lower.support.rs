@@ -527,33 +527,3 @@ mod __terrane_trace {
 }
 // Source: <terrane>/projected/deps/witness.trn
 // Namespace: deps/witness
-pub fn correlated_values<
-    Key: core::cmp::Ord + core::default::Default,
-    Index: core::cmp::Ord + core::default::Default,
-    Value: core::default::Default,
->() -> Result<
-    std::collections::BTreeMap<
-        Key,
-        std::vec::Vec<std::collections::BTreeMap<Index, Value>>,
-    >,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::correlated_values::<
-            Key,
-            Index,
-            Value,
-        >()),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-correlated-result-witness",
-                    "witness::correlated_values",
-                ),
-            )
-        }
-    }
-}

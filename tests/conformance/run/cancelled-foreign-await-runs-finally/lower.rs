@@ -44,14 +44,14 @@ async fn blocked() -> String {
         .unwrap_or(TerraneCompletion::Normal);
     let __terrane_finally_0: TerraneCompletion<String> = async {
         let _ = observed
-            .insert(
+            .insert({
+                let __terrane_shared_argument_0 = cleanup;
                 __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_future = echo_after_yield(cleanup);
-                    async move { __terrane_raised_err(__terrane_future. await,
-                    1 /* terrane-site: src/main.trn:10:33-10:58 */) } }). await,
-                    1 /* terrane-site: src/main.trn:10:33-10:58 */
-                ),
-            );
+                    __terrane_await({ let __terrane_future =
+                    echo_after_yield(__terrane_shared_argument_0); async move {
+                    __terrane_raised_err(__terrane_future. await, 1 /* terrane-site: src/main.trn:10:33-10:58 */) } }). await, 1 /* terrane-site: src/main.trn:10:33-10:58 */
+                )
+            });
         println!(
             "{}", terrane_scalar_support::scalar_text(&observed.as_ref()
             .expect("flow-proven available binding"))

@@ -1031,9 +1031,10 @@ There is no source `linear class` qualifier; assignment transfers these values a
 
 Ordinary strings, bytes, paths, filesystem capability values, copyable collections, and
 non-resource objects have value semantics. Resource-owning lists and maps instead use
-move-only storage: insertion transfers ownership, indexing/lookup borrows explicitly, and
-reference iteration avoids cloning elements. Passing a mutable-reference collection parameter
-allows removal to mutate the caller's collection. A declared `ref` parameter intentionally
+move-only storage: insertion transfers ownership, while an indexed field read or an
+ordinary loop over a resource list can observe an item without copying it. Use `ref`
+for an explicit loan, or remove the item to own it. Passing a mutable-reference collection
+parameter allows removal to mutate the caller's collection. A declared `ref` parameter intentionally
 observes the same source value; it does not grant mutation authority unless declared `mutable ref`.
 
 An explicit stream `.close` consumes the resource and returns an observable failure result. Use it

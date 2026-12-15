@@ -164,12 +164,13 @@ fn main() {
             "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot =
             first.lock().expect("shared reference lock poisoned").value.clone();
             __terrane_snapshot }), String::from(" "),
-            terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = { let
+            terrane_scalar_support::scalar_text(&{ let __terrane_owner_5 = { let
             __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
             3 /* terrane-site: case.trn:42:37-42:38 */); __terrane_raised(owners
-            .get_or_error(__terrane_index), 4 /* terrane-site: case.trn:42:30-42:39 */) } .lock().expect("shared reference lock poisoned")
-            .value.clone(); __terrane_snapshot })
+            .get_or_error(__terrane_index), 4 /* terrane-site: case.trn:42:30-42:39 */) }; let __terrane_snapshot = __terrane_owner_5.lock()
+            .expect("shared reference lock poisoned").value.clone(); __terrane_snapshot
+            })
         );
         selected = {
             let __terrane_index = __terrane_raised(
@@ -185,9 +186,9 @@ fn main() {
         }
             .clone();
         {
-            let __terrane_owner_5 = selected.clone();
+            let __terrane_owner_6 = selected.clone();
             let __terrane_value: terrane_int_support::Int = touch(first.clone());
-            __terrane_owner_5.lock().expect("shared reference lock poisoned").value = __terrane_value;
+            __terrane_owner_6.lock().expect("shared reference lock poisoned").value = __terrane_value;
         }
         println!(
             "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot =
@@ -199,9 +200,9 @@ fn main() {
         );
         moved = first.clone();
         {
-            let __terrane_owner_6 = moved.clone();
+            let __terrane_owner_7 = moved.clone();
             let __terrane_value: terrane_int_support::Int = consume(moved);
-            __terrane_owner_6.lock().expect("shared reference lock poisoned").value = __terrane_value;
+            __terrane_owner_7.lock().expect("shared reference lock poisoned").value = __terrane_value;
         }
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = first
@@ -209,10 +210,10 @@ fn main() {
             __terrane_snapshot })
         );
         {
-            let __terrane_owner_7 = selected.clone();
+            let __terrane_owner_8 = selected.clone();
             let __terrane_value: terrane_int_support::Int = __terrane_await(delayed())
                 .await;
-            __terrane_owner_7.lock().expect("shared reference lock poisoned").value = __terrane_value;
+            __terrane_owner_8.lock().expect("shared reference lock poisoned").value = __terrane_value;
         }
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot =
@@ -236,11 +237,11 @@ fn main() {
             })
         };
         {
-            let __terrane_owner_8 = captured.clone();
+            let __terrane_owner_9 = captured.clone();
             let __terrane_value: terrane_int_support::Int = terrane_int_support::Int::from(
                 31_i128,
             );
-            __terrane_owner_8.lock().expect("shared reference lock poisoned").value = __terrane_value;
+            __terrane_owner_9.lock().expect("shared reference lock poisoned").value = __terrane_value;
         }
         println!("{}", terrane_scalar_support::scalar_text(&read()));
         plain = Counter::terrane_construct();
@@ -253,10 +254,10 @@ fn main() {
         );
         amount = &amount + &terrane_int_support::Int::from(1_i128);
         {
-            let __terrane_owner_9 = &probe;
+            let __terrane_owner_10 = &probe;
             let __terrane_value: terrane_int_support::Int = &amount
                 + &terrane_int_support::Int::from(1_i128);
-            __terrane_owner_9.lock().expect("shared reference lock poisoned").value = __terrane_value;
+            __terrane_owner_10.lock().expect("shared reference lock poisoned").value = __terrane_value;
         }
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = probe
@@ -266,10 +267,10 @@ fn main() {
         index = terrane_int_support::Int::from(0_i128);
         while index < terrane_int_support::Int::from(3_i128) {
             {
-                let __terrane_owner_10 = &probe;
+                let __terrane_owner_11 = &probe;
                 let __terrane_value: terrane_int_support::Int = &index
                     + &terrane_int_support::Int::from(1_i128);
-                __terrane_owner_10
+                __terrane_owner_11
                     .lock()
                     .expect("shared reference lock poisoned")
                     .value = __terrane_value;

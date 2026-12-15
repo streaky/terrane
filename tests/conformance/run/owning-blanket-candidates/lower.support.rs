@@ -510,8 +510,8 @@ mod __terrane_trace {
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
     pub static SITES: [Site; 2] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:6:36-6:61) */
-        { Site { function: 0, file: 0, line: 6, column: 36, end_line: 6, end_column: 61 } },
+        /* terrane-site-row: site 0: /app::main (src/main.trn:6:60-6:61) */
+        { Site { function: 0, file: 0, line: 6, column: 60, end_line: 6, end_column: 61 } },
         /* terrane-site-row: site 1: /app::main (src/main.trn:6:13-6:62) */
         { Site { function: 0, file: 0, line: 6, column: 13, end_line: 6, end_column: 62 } },
     ];
@@ -537,17 +537,20 @@ pub fn invoke_good(
     let callback = std::sync::Arc::new({
         let callback = callback;
         move |callback_argument_0: &terrane_owning_review_witness::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
+            {
                 let callback_value = callback(callback_argument_0);
-                Ok(
+                (|| Ok::<
+                    _,
+                    crate::TerraneForeignError,
+                >(
                     terrane_int_support::coerce::<i64>(&callback_value)
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                )
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
+                ))()
+                    .unwrap_or_else(|error| std::panic::resume_unwind(
+                        std::boxed::Box::new(error.render()),
+                    ))
             }
         }
     });

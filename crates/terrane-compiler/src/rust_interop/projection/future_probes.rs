@@ -153,7 +153,7 @@ impl<'a> FutureProbes<'a> {
             let Some(package) = self
                 .packages
                 .package(&reexport.package_id)
-                .and_then(|package| package["id"].as_str())
+                .map(|package| package.id.as_str())
             else {
                 continue;
             };
@@ -817,8 +817,9 @@ mod tests {
 
     #[test]
     fn checks_receipts() {
-        let metadata = serde_json::Value::Null;
-        let packages = Packages::new(&metadata, BTreeMap::new());
+        let metadata = terrane_rust_analysis::cargo_graph::Metadata::default();
+        let graph = metadata.graph();
+        let packages = Packages::new(&graph, BTreeMap::new());
         let oracle = ProjectionOracle::new(
             std::path::Path::new("."),
             "identity",

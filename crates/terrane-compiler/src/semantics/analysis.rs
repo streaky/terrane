@@ -179,7 +179,7 @@ fn new_unit(
         projected_member_inventory: std::sync::Arc::default(),
         projected_destination_functions: BTreeSet::new(),
         projected_call_specializations: BTreeMap::new(),
-        checked_native_calls: std::sync::OnceLock::new(),
+        checked_calls: std::sync::OnceLock::new(),
         checked_native_awaits: BTreeMap::new(),
         pending_native_awaits: false,
         checked_native_enum_arms: BTreeMap::new(),
@@ -525,45 +525,12 @@ fn augment_units_with_projection_inner(
         }
         index += 1;
     }
-    let mut destination_functions = BTreeSet::new();
-    for dependency in &projection.dependencies {
-        for item in &dependency.items {
-            match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Function(function)
-                    if function.destination_result.is_some() =>
-                {
-                    destination_functions.insert(format!("{}::{}", item.namespace, item.name));
-                }
-                crate::rust_interop::projection::ProjectedKind::Macro(signature)
-                    if signature.result
-                        == terrane_interface_ir::MacroResult::DestinationOrScoped =>
-                {
-                    destination_functions.insert(format!("{}::{}", item.namespace, item.name));
-                }
-                crate::rust_interop::projection::ProjectedKind::ForeignType {
-                    methods,
-                    static_methods,
-                    ..
-                } => {
-                    for method in methods.iter().chain(static_methods) {
-                        if method.destination_result.is_some() {
-                            destination_functions.insert(format!(
-                                "{}::{}.{}",
-                                item.namespace, item.name, method.name
-                            ));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
     let projected_member_inventory = std::sync::Arc::new(projection.projected_member_inventory());
     for unit in &mut units {
         unit.projected_removals.clone_from(&projection.removed);
         unit.projected_member_inventory = projected_member_inventory.clone();
         unit.projected_destination_functions
-            .clone_from(&destination_functions);
+            .clone_from(&projection.checked_calls.destination_functions);
     }
     Ok((units, names))
 }
@@ -1017,7 +984,12 @@ fn analyze_parsed_with_projection(
                 import.span,
             ));
         }
-        if projection.item(&import.target, &import.object).is_none() {
+        if projection
+            .checked_calls
+            .free_declaration(&import.target, &import.object)
+            .is_none()
+            && projection.item(&import.target, &import.object).is_none()
+        {
             let Some(demand_span) = name_demand_span(&units, import.source.id(), &import.alias)
             else {
                 unused_unavailable_imports.insert((
@@ -1289,16 +1261,6 @@ fn analyze_parsed_with_projection(
     validate_projected_callback_arguments(&semantic)?;
     validate_calls(&semantic)?;
     super::reference_validation::validate_reference_writes(&semantic)?;
-    // Direct loans already have provenance. Diagnose consumption of their
-    // owner before asking whether a borrow can survive suspension.
-    validate_referenced_replacements(&semantic)?;
-    super::generic_recursion::validate(&semantic)?;
-    validate_discarded_temporary_mutations(&semantic)?;
-    super::initialization::validate(&mut semantic)?;
-    validate_suspension_ownership(&semantic)?;
-    validate_task_consumption(&semantic)?;
-    super::task_groups::validate_task_groups(&semantic)?;
-    validate_task_transferability(&semantic)?;
     let unreachable_units = validate_control_flow(&semantic)?;
     // Return checking completes the conversion inventory. Earlier native and
     // callable flow queries can have observed only a prefix of its edges.
@@ -1315,6 +1277,23 @@ fn analyze_parsed_with_projection(
         }
         super::ownership::record_callable_drop_facts(&mut semantic);
     }
+    // A read needs the selected parameter slot and the complete dispatch
+    // inventory: an override can store an input its base implementation ignores.
+    super::parallel::try_for_each_unit(
+        semantic.units.iter(),
+        super::parallel::source_work(&semantic.units),
+        |unit| super::collections::validate_read_requirements(&semantic, unit),
+    )?;
+    // Direct loans already have provenance. Diagnose consumption of their
+    // owner before asking whether a borrow can survive suspension.
+    validate_referenced_replacements(&semantic)?;
+    super::generic_recursion::validate(&semantic)?;
+    validate_discarded_temporary_mutations(&semantic)?;
+    super::initialization::validate(&mut semantic)?;
+    validate_suspension_ownership(&semantic)?;
+    validate_task_consumption(&semantic)?;
+    super::task_groups::validate_task_groups(&semantic)?;
+    validate_task_transferability(&semantic)?;
     super::objects::validate_interface_storage(&semantic)?;
     // Async result types and aggregate loans need the same complete dispatch
     // inventory, including argument and return upcasts.
@@ -1324,7 +1303,7 @@ fn analyze_parsed_with_projection(
         record_binding_events(&mut semantic);
         super::scoped_regions::record_async_callable_storage(&mut semantic);
     }
-    super::scoped_regions::record_completion_capture_slots(&mut semantic);
+    super::scoped_regions::record_completion_capture_slots(&mut semantic)?;
     super::scoped_regions::record_field_observations(&mut semantic);
     super::scoped_regions::record_shared_async_views(&mut semantic)?;
     for unit in &semantic.units {
@@ -1668,17 +1647,26 @@ pub(super) fn populate_function_aliases(package: &mut SemanticPackage) {
     }
 }
 
+pub(super) fn lexical_function<'a>(
+    unit: &'a SemanticUnit,
+    name: &str,
+    offset: usize,
+) -> Option<&'a Symbol> {
+    lexical_scope_chain(unit, offset).find_map(|scope| {
+        scope.symbols.get(name)?.iter().rev().find(|symbol| {
+            symbol.kind == SymbolKind::Function
+                && symbol.binding_span.is_none_or(|span| span.end <= offset)
+        })
+    })
+}
+
 pub(super) fn resolved_function_contract<'a>(
     unit: &'a SemanticUnit,
     name: &str,
     offset: usize,
 ) -> Option<&'a FunctionContract> {
-    lexical_scope_chain(unit, offset)
-        .find_map(|scope| {
-            let symbol = scope.symbols.get(name)?.iter().rev().find(|symbol| {
-                symbol.kind == SymbolKind::Function
-                    && symbol.binding_span.is_none_or(|span| span.end <= offset)
-            })?;
+    lexical_function(unit, name, offset)
+        .and_then(|symbol| {
             let span = symbol.declaration_span?;
             unit.function_contracts_by_span
                 .get(&(span.file, span.start, span.end))
@@ -1888,7 +1876,7 @@ impl SemanticPackage {
         super::bindings::synchronize_execution_requirements(self);
     }
 
-    fn resolve_name_with_prelude(
+    pub(super) fn resolve_name_with_prelude(
         &self,
         namespace: &str,
         name: &str,

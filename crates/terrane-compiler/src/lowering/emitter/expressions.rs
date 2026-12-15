@@ -7,6 +7,7 @@ use crate::checked_program::{
     },
 };
 use crate::lowering::borrowed_input_callable::AsyncLoanAbi;
+use crate::semantics::CheckedNativeCall;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 fn unary_token(operator: UnaryOperator) -> &'static str {
@@ -122,43 +123,6 @@ fn callable_adapter_parameters(
     (closure_parameters, names.join(", "), tuple_names)
 }
 
-fn callable_constructor(
-    registry: &LoweringRegistry,
-    mode: InvocationMode,
-    borrowed_environment: bool,
-    parameters: Option<&[CallableParameterType]>,
-) -> std::borrow::Cow<'static, str> {
-    if let Some(constructor) = parameters.and_then(|parameters| {
-        registry.borrowed_input_constructor(parameters, mode, borrowed_environment)
-    }) {
-        return std::borrow::Cow::Owned(constructor);
-    }
-    if borrowed_environment {
-        return std::borrow::Cow::Borrowed(match mode {
-            InvocationMode::Shared => "std::boxed::Box::new",
-            InvocationMode::Mutable => {
-                registry.uses_borrowed_mutable_callable.set(true);
-                "TerraneBorrowedMutableCallable::new"
-            }
-            InvocationMode::Consuming => {
-                registry.uses_borrowed_consuming_callable.set(true);
-                "TerraneBorrowedConsumingCallable::new"
-            }
-        });
-    }
-    std::borrow::Cow::Borrowed(match mode {
-        InvocationMode::Shared => "std::sync::Arc::new",
-        InvocationMode::Mutable => {
-            registry.uses_mutable_callable.set(true);
-            "TerraneMutableCallable::new"
-        }
-        InvocationMode::Consuming => {
-            registry.uses_consuming_callable.set(true);
-            "TerraneConsumingCallable::new"
-        }
-    })
-}
-
 impl<'facts> Emitter<'facts> {
     pub(super) fn descriptor_expression(&self, value_type: &ValueType) -> String {
         let descriptor = crate::semantics::materialized_descriptor(self.unit, value_type)
@@ -215,21 +179,16 @@ impl<'facts> Emitter<'facts> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
         {
-            let projected = self
-                .unit
-                .checked_native_call_at(node.span)
-                .map(|checked| checked.operation.as_ref())
-                .or_else(|| {
-                    self.projected_function_for_call(callee, crate::syntax::call_is_unsafe(node))
-                });
-            if projected.is_some_and(|function| {
-                function.native_execution()
-                    == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
-            }) && !self.interface_call_dispatch(callee)
-            {
-                return true;
+            let call =
+                crate::checked_program::expr::CheckedCall::new(node, self.unit, self.package);
+            match call.native {
+                Some(CheckedNativeCall::Scalar { .. } | CheckedNativeCall::Macro(_)) => {
+                    return true;
+                }
+                Some(CheckedNativeCall::Invocation(op)) if op.immediate() => return true,
+                _ => {}
             }
-            let contract = self.contract_for_call(callee, crate::syntax::call_is_unsafe(node));
+            let contract = call.contract();
             let callable_throws = contract.is_none()
                 && self.value_type(callee).is_some_and(|value_type| {
                     matches!(
@@ -238,10 +197,8 @@ impl<'facts> Emitter<'facts> {
                             if effects.requires_throwing_abi()
                     )
                 });
-            if contract.is_some_and(|contract| {
-                !contract.is_async
-                    && (contract.throws || self.trait_dispatch_throws(callee, contract))
-            }) || callable_throws
+            if (call.throwing_abi && contract.is_some_and(|contract| !contract.is_async))
+                || callable_throws
             {
                 return true;
             }
@@ -260,11 +217,12 @@ impl<'facts> Emitter<'facts> {
         if operand.kind != SyntaxKind::CallExpression {
             return self.expression_throws_synchronously(operand);
         }
+        // Constructing the receiver can fail before any case is polled,
+        // just like evaluating an explicit argument.
         operand
             .children
             .iter()
-            .skip(1)
-            .any(|argument| self.expression_throws_synchronously(argument))
+            .any(|input| self.expression_throws_synchronously(input))
     }
 
     pub(super) fn traced_await_output(
@@ -280,21 +238,28 @@ impl<'facts> Emitter<'facts> {
         self.traced_at(output, &site)
     }
 
+    /// Staged operands of the direct call must live through completion. An
+    /// inner call, including one inside another await, has its own scope.
+    pub(super) fn direct_await_setup(&mut self, span: crate::Span) -> Option<&mut String> {
+        self.direct_await_operand
+            .as_mut()
+            .filter(|(operand, _)| *operand == span)
+            .map(|(_, setup)| setup)
+    }
+
     fn await_expression(&mut self, node: &SyntaxNode, operand: &SyntaxNode) -> String {
         if let Some(awaited) = self.lower_native_await(node, false) {
             return awaited;
         }
-        let mut direct = operand;
-        while direct.kind == SyntaxKind::GroupExpression
-            && let [inner] = direct.children.as_slice()
-        {
-            direct = inner;
-        }
-        let previous = self.direct_await_operand.replace(direct.span);
+        let direct = crate::semantics::ungrouped_expression(operand);
+        let previous = self
+            .direct_await_operand
+            .replace((direct.span, String::new()));
         let future = self.expression(operand);
-        self.direct_await_operand = previous;
+        let (_, setup) = std::mem::replace(&mut self.direct_await_operand, previous)
+            .expect("direct await operand is active while lowering its future");
         let awaited = format!("__terrane_await({future}).await");
-        self.traced_await_output(awaited, operand)
+        Self::render_native_region(&setup, self.traced_await_output(awaited, operand))
     }
 
     pub(super) fn non_consuming_capture_read(&self, node: &SyntaxNode) -> bool {
@@ -496,7 +461,7 @@ impl<'facts> Emitter<'facts> {
                 rust_name(&contract.name)
             )
         } else {
-            function_name(self.package, contract)
+            self.free_function_item(contract)
         };
         Some(format!("{}::<{}>", name, arguments.join(", ")))
     }
@@ -654,7 +619,7 @@ impl<'facts> Emitter<'facts> {
             CheckedExpr::StaticMember(node) => self.static_member(node),
             CheckedExpr::ConstructionDesignator(node) => Self::escaped_construction(node),
             CheckedExpr::Index(node) => self.index(node),
-            CheckedExpr::Call(call) => self.lower_bridge_call(call, false),
+            CheckedExpr::Call(call) => self.call_with_order(call, false),
             CheckedExpr::TypeSpelling(spelling) => spelling.to_owned(),
         }
     }
@@ -736,46 +701,6 @@ impl<'facts> Emitter<'facts> {
             && let Some(value) = self.narrowed_storage_name(node, true, false)
         {
             return value;
-        }
-        if node.kind == SyntaxKind::Name
-            && !matches!(
-                value_type,
-                ValueType::Reference(_)
-                    | ValueType::MutableReference(_)
-                    | ValueType::SharedReference(_)
-            )
-            && let Some(binding) = self.local_typed_binding(node)
-            && self.binding_may_be_unassigned(binding)
-            && (matches!(binding.value_type, ValueType::InvocationScopedNative { .. })
-                || matches!(&binding.value_type, ValueType::Object(identity)
-                    if self.package.projection.item(&identity.namespace, &identity.name).is_some()))
-            && !matches!(value_type, ValueType::Optional(_))
-            && !self.package.native_value_is_copyable(&binding.value_type)
-            && !crate::semantics::value_type_is_cloneable(
-                self.package,
-                self.unit,
-                &binding.value_type,
-            )
-        {
-            return self.owned_storage_value(node);
-        }
-        if node.kind == SyntaxKind::Name
-            && self.value_type(node).as_ref() == Some(&value_type)
-            && !matches!(
-                value_type,
-                ValueType::Scalar(ScalarType::Int)
-                    | ValueType::Reference(_)
-                    | ValueType::SharedReference(_)
-            )
-            && self
-                .local_typed_binding(node)
-                .is_some_and(|binding| self.binding_may_be_unassigned(binding))
-            && !matches!(&value_type, ValueType::Object(identity) if self.object_requires_separation(identity))
-        {
-            if self.value_type_owns_resource(&value_type) {
-                return self.moved_name(node);
-            }
-            return self.expression(node);
         }
         if node.kind == SyntaxKind::GroupExpression
             && let [grouped] = node.children.as_slice()
@@ -894,7 +819,7 @@ impl<'facts> Emitter<'facts> {
                             let rust_type = scoped_rust_type
                                 .as_deref()
                                 .expect("scoped item Rust type was computed");
-                            let expression = self.expression(value);
+                            let expression = self.owned_native_argument(value);
                             if matches!(
                                 self.value_type(value),
                                 Some(ValueType::InvocationScopedNative { rust_type: actual, .. })
@@ -964,13 +889,10 @@ impl<'facts> Emitter<'facts> {
                 }) => !crate::rust_ir::rust_type_constructors_match(expected, &actual),
                 None if self.unit.invocation_scoped_result_at(node.span).is_some() => {
                     producer.kind == SyntaxKind::CallExpression
-                        && producer.children.first().is_some_and(|callee| {
-                            self.projected_function_for_call(
-                                callee,
-                                crate::syntax::call_is_unsafe(producer),
-                            )
-                            .is_some_and(|function| function.destination_result.is_some())
-                        })
+                        && self
+                            .unit
+                            .checked_invocation_at(producer.span)
+                            .is_some_and(|function| function.destination_selected)
                 }
                 _ => false,
             }
@@ -981,9 +903,7 @@ impl<'facts> Emitter<'facts> {
                     expected.replace(lifetime, "'_")
                 });
             let expected = if producer.kind == SyntaxKind::CallExpression
-                && let Some(callee) = producer.children.first()
-                && let Some(function) = self
-                    .projected_function_for_call(callee, crate::syntax::call_is_unsafe(producer))
+                && let Some(function) = self.unit.checked_invocation_at(producer.span)
             {
                 let replacements = function
                     .generic_parameters
@@ -996,8 +916,26 @@ impl<'facts> Emitter<'facts> {
             };
             return format!(
                 "{{ let value: {expected} = ({}).into(); value }}",
-                self.expression(node)
+                self.owned_native_argument(node)
             );
+        }
+        // A written native name can denote the same storage as an inferred
+        // scoped value, including inside a collection. After any concrete
+        // conversion above, decide ownership from the actual payload.
+        if node.kind == SyntaxKind::Name
+            && let Some(binding) = self.local_typed_binding(node)
+            && self.binding_may_be_unassigned(binding)
+            && !matches!(
+                value_type,
+                ValueType::Scalar(ScalarType::Int)
+                    | ValueType::Reference(_)
+                    | ValueType::SharedReference(_)
+            )
+            && let Some(actual) = self.value_type(node)
+            && crate::semantics::reference_target_types_equal(self.package, &actual, &value_type)
+            && !matches!(&value_type, ValueType::Object(identity) if self.object_requires_separation(identity))
+        {
+            return self.owned_slot_read(node, binding, &actual);
         }
         if let ValueType::Optional(inner) = value_type {
             // A typed Rust block supplies the complete destination ABI, including
@@ -1098,6 +1036,12 @@ impl<'facts> Emitter<'facts> {
             }
         }
         if let ValueType::Reference(item) = &value_type {
+            let operand = crate::semantics::ungrouped_expression(node);
+            if self.unit.borrows_temporary(operand.span) {
+                // Materialize the formal's representation before lending it:
+                // an integer literal, for example, must become a Terrane int.
+                return format!("&({})", self.expression_as(operand, item.value_type()));
+            }
             if node.kind == SyntaxKind::UnaryExpression
                 && UnaryExpr::new(node, self.unit).operator == UnaryOperator::Borrow
             {
@@ -1349,13 +1293,14 @@ impl<'facts> Emitter<'facts> {
             return value;
         }
         match value_type {
+            ValueType::InvocationScopedNative { .. } => self.owned_native_argument(node),
             ValueType::List(item)
                 if matches!(
                     item.value_type_ref(),
                     ValueType::InvocationScopedNative { .. }
                 ) =>
             {
-                self.expression(node)
+                self.owned_native_argument(node)
             }
             ValueType::Scalar(ScalarType::Int) => self.adaptive_expression(node),
             ValueType::Scalar(ScalarType::Float32)
@@ -1500,8 +1445,7 @@ impl<'facts> Emitter<'facts> {
                 let expected_mode = expected_effects.modes.written;
                 let (declarations, arguments, tuple_arguments) =
                     callable_adapter_parameters(self.package, &parameters, expected_mode);
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     None,
@@ -1544,7 +1488,7 @@ impl<'facts> Emitter<'facts> {
                     let function = if node.kind == SyntaxKind::StaticMemberExpression {
                         self.static_member(node)
                     } else {
-                        function_name(self.package, contract)
+                        self.free_function_item(contract)
                     };
                     if let Some(abi) =
                         AsyncLoanAbi::new(self.package, &parameters, &result, &expected_effects)
@@ -1636,8 +1580,7 @@ impl<'facts> Emitter<'facts> {
                 });
                 let (declarations, arguments, _) =
                     callable_adapter_parameters(self.package, &parameters, expected_mode);
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     None,
@@ -1652,7 +1595,9 @@ impl<'facts> Emitter<'facts> {
                 let actual_throws =
                     method_contract.map_or(value_requires_throwing_abi, |contract| {
                         self.contract_requires_throwing_abi(contract, value_requires_throwing_abi)
-                            || self.trait_dispatch_throws(node, contract)
+                            || self
+                                .package
+                                .trait_dispatch_throws(self.unit, node, contract)
                     });
                 let method = rust_name(self.text(member));
                 let (capture, invocation, call) = match actual_mode {
@@ -1724,7 +1669,9 @@ impl<'facts> Emitter<'facts> {
                 let actual_throws =
                     method_contract.map_or(value_requires_throwing_abi, |contract| {
                         self.contract_requires_throwing_abi(contract, value_requires_throwing_abi)
-                            || self.trait_dispatch_throws(node, contract)
+                            || self
+                                .package
+                                .trait_dispatch_throws(self.unit, node, contract)
                     });
                 let actual_mode = method_contract.map_or_else(
                     || match &value_type {
@@ -1744,8 +1691,7 @@ impl<'facts> Emitter<'facts> {
                 let argument_values = (0..parameters.len())
                     .map(|index| format!("argument_{index}"))
                     .collect::<Vec<_>>();
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     Some(&parameters),
@@ -1787,15 +1733,14 @@ impl<'facts> Emitter<'facts> {
                         "{{ let {mutable}receiver = {receiver}; {constructor}(move |{declarations}| {body}) }}"
                     );
                 }
-                let method_name = self.contract_for_call(node, false).map_or_else(
+                let method_name = method_contract.map_or_else(
                     || rust_name(self.text(member)),
                     |contract| function_name(self.package, contract),
                 );
-                let borrowed_arguments = self
-                    .contract_for_call(node, false)
+                let borrowed_arguments = method_contract
                     .filter(|contract| {
                         parameters.iter().enumerate().any(|(index, _)| {
-                            self.interface_read_parameter(contract, index).is_some()
+                            self.interface_borrowed_parameter(contract, index).is_some()
                                 || self.borrows_text_parameter(contract, index)
                         })
                     })
@@ -1808,20 +1753,10 @@ impl<'facts> Emitter<'facts> {
                                 if self.borrows_text_parameter(contract, index) {
                                     return format!("&{name}");
                                 }
-                                if self.interface_read_parameter(contract, index).is_some_and(
-                                    |projected| matches!(projected.ty,
-                                        crate::rust_interop::projection::ProjectedType::Sequence { .. })
-                                ) {
-                                    return format!("({name}).as_vec()");
-                                }
-                                if self.interface_read_parameter(contract, index).is_some()
-                                    && !matches!(
-                                        parameter.value_type_ref(),
-                                        ValueType::Reference(_)
-                                            | ValueType::MutableReference(_)
-                                    )
+                                if let Some(projected) =
+                                    self.interface_borrowed_parameter(contract, index)
                                 {
-                                    format!("&{name}")
+                                    self.forward_native_argument(name, projected, parameter)
                                 } else {
                                     name
                                 }
@@ -1849,8 +1784,7 @@ impl<'facts> Emitter<'facts> {
                 let expected_mode = expected_effects.modes.written;
                 let (declarations, arguments, tuple_arguments) =
                     callable_adapter_parameters(self.package, &parameters, expected_mode);
-                let constructor = callable_constructor(
-                    self.registry,
+                let constructor = self.registry.callable_constructor(
                     expected_mode,
                     expected_effects.borrowed_environment,
                     Some(&parameters),
@@ -1875,7 +1809,7 @@ impl<'facts> Emitter<'facts> {
                     let function = if node.kind == SyntaxKind::StaticMemberExpression {
                         self.static_member(node)
                     } else {
-                        function_name(self.package, contract)
+                        self.free_function_item(contract)
                     };
                     if expected_mode == InvocationMode::Shared
                         && !borrows_text
@@ -1952,8 +1886,7 @@ impl<'facts> Emitter<'facts> {
                 } else {
                     let (declarations, arguments, tuple_arguments) =
                         callable_adapter_parameters(self.package, &parameters, expected_mode);
-                    let constructor = callable_constructor(
-                        self.registry,
+                    let constructor = self.registry.callable_constructor(
                         expected_mode,
                         expected_effects.borrowed_environment,
                         None,
@@ -2004,8 +1937,7 @@ impl<'facts> Emitter<'facts> {
                 } else {
                     let (declarations, arguments, tuple_arguments) =
                         callable_adapter_parameters(self.package, &parameters, expected_mode);
-                    let constructor = callable_constructor(
-                        self.registry,
+                    let constructor = self.registry.callable_constructor(
                         expected_mode,
                         expected_effects.borrowed_environment,
                         Some(&parameters),

@@ -1,15 +1,109 @@
 use super::super::prelude::*;
-use crate::rust_interop::projection::{ProjectedFunction, ProjectedKind};
+use crate::rust_interop::projection::{NativeInvocation, ProjectedKind, ProjectedType};
+
+fn callback_storage_matches(
+    package: &SemanticPackage,
+    source: &ValueType,
+    native: &ProjectedType,
+) -> bool {
+    native.has_identity_representation()
+        && crate::semantics::closed_projected_value_type(package, native).is_some_and(|expected| {
+            crate::semantics::reference_target_types_equal(package, &expected, source)
+        })
+}
 
 impl Emitter<'_> {
+    /// A named function needs no erased callable storage. Pass it directly
+    /// when the ABIs match, otherwise adapt the checked edges around the item.
+    pub(super) fn named_native_callback(
+        &self,
+        mut value: &SyntaxNode,
+        native: &ProjectedType,
+    ) -> Option<String> {
+        let ProjectedType::Callback {
+            carrier: None,
+            native_bound: None,
+            native_method: None,
+            native_result: None,
+            invocation_mode: InvocationMode::Shared,
+            is_async: false,
+            parameters,
+            result,
+            ..
+        } = native
+        else {
+            return None;
+        };
+        while value.kind == SyntaxKind::GroupExpression {
+            value = value.children.first()?;
+        }
+        if value.kind != SyntaxKind::Name {
+            return None;
+        }
+        let contract = self.contract_for_call(value, false)?;
+        if self.is_dependency_contract(contract)
+            || contract.owner.is_some()
+            || contract.is_anonymous
+            || !contract.captures.is_empty()
+            || !contract.generic_parameters.is_empty()
+            || contract.is_unsafe
+            || contract.is_async
+            || contract.throws
+            || contract.written_invocation_mode != InvocationMode::Shared
+            || matches!(
+                result.as_ref(),
+                ProjectedType::InvocationScoped { .. } | ProjectedType::Reference { .. }
+            )
+            || contract.parameters.len() != parameters.len()
+        {
+            return None;
+        }
+        let mut direct = callback_storage_matches(
+            self.package,
+            contract
+                .return_type
+                .as_ref()
+                .unwrap_or(&ValueType::Scalar(ScalarType::None)),
+            result,
+        );
+        for (index, (source, native)) in contract.parameters.iter().zip(parameters).enumerate() {
+            if source.variadic || self.borrows_text_parameter(contract, index) {
+                return None;
+            }
+            let source = source.value_type.as_ref()?;
+            let source = if let Some(mutable) = native.borrow() {
+                direct = direct && native.identity_borrow();
+                match source {
+                    ValueType::Reference(item) if !mutable => item.value_type_ref(),
+                    ValueType::MutableReference(item) if mutable => item.value_type_ref(),
+                    _ => return None,
+                }
+            } else {
+                direct = direct && !native.native_reference();
+                source
+            };
+            direct = direct && callback_storage_matches(self.package, source, &native.ty);
+        }
+        let item = function_name(self.package, contract);
+        Some(if direct {
+            item
+        } else {
+            projected_argument_expression(&item, native, self.package, self.registry)
+        })
+    }
+
     /// Direct calls and callable values must instantiate the same native shim.
     /// The owner need not be the result (or even occur in its type).
     pub(super) fn projected_static_target(
         &self,
         contract: &FunctionContract,
-        operation: Option<&ProjectedFunction>,
+        operation: Option<&NativeInvocation>,
         identity: &ObjectIdentity,
     ) -> String {
+        self.registry
+            .native_wrappers
+            .borrow_mut()
+            .insert(contract.span);
         let name =
             crate::lowering::dependencies::projected_static_shim_name(self.package, contract);
         let parameters = match operation {
@@ -63,7 +157,10 @@ impl Emitter<'_> {
         throwing: bool,
         asynchronous: bool,
     ) -> Option<String> {
-        let projected = self.projected_function_for_call(node, false)?;
+        // A function value has no invocation site. Resolve its declaration
+        // through the same semantic query used to check a direct call.
+        let projected =
+            crate::semantics::projected_function_for_call(self.package, self.unit, node, false)?;
         if node.kind != SyntaxKind::StaticMemberExpression
             && !projected.parameters.iter().any(|parameter| {
                 parameter.preserves_borrowed_storage()
@@ -84,7 +181,7 @@ impl Emitter<'_> {
                 .or_else(|| contract.owner_identity.clone())?;
             self.projected_static_target(contract, Some(projected), &owner)
         } else {
-            function_name(self.package, contract)
+            self.free_function_item(contract)
         };
         let arguments = projected
             .parameters
@@ -92,30 +189,7 @@ impl Emitter<'_> {
             .zip(parameters)
             .enumerate()
             .map(|(index, (projected, parameter))| {
-                let name = format!("argument_{index}");
-                if projected.preserves_borrowed_storage()
-                    && matches!(
-                        projected.ty,
-                        crate::rust_interop::projection::ProjectedType::Sequence { .. }
-                    )
-                {
-                    return format!("({name}).as_vec()");
-                }
-                if projected.preserves_borrowed_storage()
-                    && !matches!(
-                        parameter.value_type_ref(),
-                        ValueType::Reference(_)
-                            | ValueType::MutableReference(_)
-                            | ValueType::SharedReference(_)
-                    )
-                {
-                    format!(
-                        "&{}{name}",
-                        if projected.mutable_borrow { "mut " } else { "" }
-                    )
-                } else {
-                    name
-                }
+                self.forward_native_argument(format!("argument_{index}"), projected, parameter)
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -131,7 +205,31 @@ impl Emitter<'_> {
         })
     }
 
-    pub(super) fn interface_read_parameter(
+    pub(super) fn forward_native_argument(
+        &self,
+        name: String,
+        projected: &crate::rust_interop::projection::ProjectedParameter,
+        parameter: &CallableParameterType,
+    ) -> String {
+        if !projected.preserves_borrowed_storage() {
+            return name;
+        }
+        if let Some(item) = projected.ty.compatible_vector_item() {
+            return self.native_vector_loan(&name, item, projected.mutable_borrow);
+        }
+        if matches!(
+            parameter.value_type_ref(),
+            ValueType::Reference(_)
+                | ValueType::MutableReference(_)
+                | ValueType::SharedReference(_)
+        ) {
+            name
+        } else {
+            format!("&{name}")
+        }
+    }
+
+    pub(super) fn interface_borrowed_parameter(
         &self,
         method: &FunctionContract,
         index: usize,
@@ -150,13 +248,7 @@ impl Emitter<'_> {
                 method.is_unsafe,
             ),
         )?;
-        if projected.is_async {
-            return None;
-        }
-        projected
-            .parameters
-            .get(index)
-            .filter(|parameter| parameter.preserves_borrowed_storage() && !parameter.mutable_borrow)
+        projected.provided_loan(index)
     }
 
     pub(super) fn forwarded_parameter_type(
@@ -172,7 +264,7 @@ impl Emitter<'_> {
             || "i128".to_owned(),
             |value| rust_value_type(self.package, value),
         );
-        let Some(projected) = self.interface_read_parameter(method, index) else {
+        let Some(projected) = self.interface_borrowed_parameter(method, index) else {
             return source;
         };
         if projected.borrowed_str {
@@ -181,7 +273,11 @@ impl Emitter<'_> {
             projected.ty,
             crate::rust_interop::projection::ProjectedType::Sequence { .. }
         ) {
-            format!("&{}", projected.ty.rust_type())
+            format!(
+                "&{}{}",
+                if projected.mutable_borrow { "mut " } else { "" },
+                projected.ty.rust_type()
+            )
         } else if matches!(
             parameter.binding_value_type(),
             Some(ValueType::Reference(_) | ValueType::MutableReference(_))

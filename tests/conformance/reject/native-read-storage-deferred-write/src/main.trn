@@ -1,0 +1,8 @@
+namespace app
+from /core/collections import list
+from /deps/witness import replace_after_yield
+
+async function main;
+    values list of string = list; 'original'
+    task = replace_after_yield; values, 'new'
+    await task

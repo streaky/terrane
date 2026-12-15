@@ -509,9 +509,9 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 8] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:8:16-8:41) */
-        { Site { function: 0, file: 0, line: 8, column: 16, end_line: 8, end_column: 41 } },
+    pub static SITES: [Site; 7] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:8:40-8:41) */
+        { Site { function: 0, file: 0, line: 8, column: 40, end_line: 8, end_column: 41 } },
         /* terrane-site-row: site 1: /app::main (src/main.trn:9:13-9:55) */
         { Site { function: 0, file: 0, line: 9, column: 13, end_line: 9, end_column: 55 } },
         /* terrane-site-row: site 2: /app::main (src/main.trn:10:13-10:51) */
@@ -520,11 +520,9 @@ mod __terrane_trace {
         { Site { function: 0, file: 0, line: 11, column: 13, end_line: 11, end_column: 54 } },
         /* terrane-site-row: site 4: /app::main (src/main.trn:12:13-12:50) */
         { Site { function: 0, file: 0, line: 12, column: 13, end_line: 12, end_column: 50 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:16:15-16:53) */
-        { Site { function: 0, file: 0, line: 16, column: 15, end_line: 16, end_column: 53 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:17:13-17:54) */
+        /* terrane-site-row: site 5: /app::main (src/main.trn:17:13-17:54) */
         { Site { function: 0, file: 0, line: 17, column: 13, end_line: 17, end_column: 54 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:19:13-19:47) */
+        /* terrane-site-row: site 6: /app::main (src/main.trn:19:13-19:47) */
         { Site { function: 0, file: 0, line: 19, column: 13, end_line: 19, end_column: 47 } },
     ];
     #[cold]
@@ -607,13 +605,7 @@ pub fn invoke_optional_alias(
                 std::sync::Arc::new({
                     let callback = value;
                     move |callback_argument_0: &optional_callback_api::Event| {
-                        match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback(callback_argument_0);
-                            Ok(callback_value)
-                        }() {
-                            Ok(value) => value,
-                            Err(error) => std::panic::panic_any(error.0),
-                        }
+                        callback(callback_argument_0)
                     }
                 }),
             )
@@ -654,13 +646,7 @@ pub fn invoke_optional_box(
                 std::boxed::Box::new({
                     let callback = value;
                     move |callback_argument_0: &mut optional_callback_api::MutableEvent| {
-                        match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback.call((callback_argument_0,));
-                            Ok(callback_value)
-                        }() {
-                            Ok(value) => value,
-                            Err(error) => std::panic::panic_any(error.0),
-                        }
+                        callback.call((callback_argument_0,))
                     }
                 }),
             )
@@ -703,13 +689,7 @@ pub fn invoke_optional_direct(
                 std::sync::Arc::new({
                     let callback = value;
                     move |callback_argument_0: &optional_callback_api::Event| {
-                        match || -> Result<_, crate::TerraneForeignError> {
-                            let callback_value = callback(callback_argument_0);
-                            Ok(callback_value)
-                        }() {
-                            Ok(value) => value,
-                            Err(error) => std::panic::panic_any(error.0),
-                        }
+                        callback(callback_argument_0)
                     }
                 }),
             )

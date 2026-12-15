@@ -637,22 +637,3 @@ pub fn terrane_static_trn_546f6b656e_from_str(
         }
     }
 }
-pub fn destination<T: core::default::Default>() -> Result<
-    T,
-    crate::TerraneForeignError,
-> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| witness::destination::<T>()),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-concrete-selection-witness",
-                    "witness::destination",
-                ),
-            )
-        }
-    }
-}

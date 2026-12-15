@@ -173,15 +173,22 @@ impl Application {
                         let _ = text.insert(String::from("local-text"));
                         let _ = data.insert(Vec::<u8>::from([65, 66, 67, 68]));
                         let _ = checksum
-                            .insert(
+                            .insert({
+                                let __terrane_native_input_0 = &native;
+                                let __terrane_shared_argument_0 = text
+                                    .as_ref()
+                                    .expect("flow-proven available binding");
+                                let __terrane_shared_argument_1 = data
+                                    .as_ref()
+                                    .expect("flow-proven available binding");
                                 __terrane_traced_completion!(
                                     __terrane_await({ let __terrane_future = { let
-                                    __terrane_call = (&native).inspect(text.as_ref()
-                                    .expect("flow-proven available binding"), data.as_ref()
-                                    .expect("flow-proven available binding")); Box::pin(async
-                                    move { match crate
-                                    ::__terrane_dependency_await_unwind(__terrane_call). await
-                                    .map_err(| payload | crate
+                                    __terrane_call = crate ::__terrane_dependency_unwind(| |
+                                    __terrane_native_input_0
+                                    .inspect(__terrane_shared_argument_0,
+                                    __terrane_shared_argument_1)); Box::pin(async move { match
+                                    crate ::__terrane_dependency_await_unwind(__terrane_call,
+                                    std::convert::identity). await .map_err(| payload | crate
                                     ::__terrane_dependency_panic(payload, "witness",
                                     "witness::Native::inspect")) ? { Ok(value) =>
                                     Ok(terrane_int_support::Int::from(i128::from(value))),
@@ -191,8 +198,8 @@ impl Application {
                                     { __terrane_raised_err(__terrane_future. await,
                                     4 /* terrane-site: src/main.trn:41:30-41:56 */) } }).
                                     await, 4 /* terrane-site: src/main.trn:41:30-41:56 */
-                                ),
-                            );
+                                )
+                            });
                         println!(
                             "{}", terrane_scalar_support::scalar_text(&checksum.as_ref()
                             .expect("flow-proven available binding"))
@@ -265,15 +272,22 @@ impl Application {
                         let _ = text.insert(String::from("local-text"));
                         let _ = data.insert(Vec::<u8>::from([65, 66, 67, 68]));
                         let _ = checksum
-                            .insert(
+                            .insert({
+                                let __terrane_native_input_0 = &native;
+                                let __terrane_shared_argument_0 = text
+                                    .as_ref()
+                                    .expect("flow-proven available binding");
+                                let __terrane_shared_argument_1 = data
+                                    .as_ref()
+                                    .expect("flow-proven available binding");
                                 __terrane_traced_completion!(
                                     __terrane_await({ let __terrane_future = { let
-                                    __terrane_call = (&native).inspect(text.as_ref()
-                                    .expect("flow-proven available binding"), data.as_ref()
-                                    .expect("flow-proven available binding")); Box::pin(async
-                                    move { match crate
-                                    ::__terrane_dependency_await_unwind(__terrane_call). await
-                                    .map_err(| payload | crate
+                                    __terrane_call = crate ::__terrane_dependency_unwind(| |
+                                    __terrane_native_input_0
+                                    .inspect(__terrane_shared_argument_0,
+                                    __terrane_shared_argument_1)); Box::pin(async move { match
+                                    crate ::__terrane_dependency_await_unwind(__terrane_call,
+                                    std::convert::identity). await .map_err(| payload | crate
                                     ::__terrane_dependency_panic(payload, "witness",
                                     "witness::Native::inspect")) ? { Ok(value) =>
                                     Ok(terrane_int_support::Int::from(i128::from(value))),
@@ -283,8 +297,8 @@ impl Application {
                                     { __terrane_raised_err(__terrane_future. await,
                                     4 /* terrane-site: src/main.trn:41:30-41:56 */) } }).
                                     await, 4 /* terrane-site: src/main.trn:41:30-41:56 */
-                                ),
-                            );
+                                )
+                            });
                         println!(
                             "{}", terrane_scalar_support::scalar_text(&checksum.as_ref()
                             .expect("flow-proven available binding"))
@@ -349,16 +363,18 @@ fn main() {
         app = std::sync::Arc::new(
             TerraneSharedCell::new(Application::terrane_construct()),
         );
-        __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_call_handle = app.clone();
-                    Application::__terrane_shared_async_inspect(
-                        __terrane_shared_call_handle,
+        {
+            let __terrane_shared_call_handle = app.clone();
+            __terrane_traced(
+                __terrane_await(
+                        Application::__terrane_shared_async_inspect(
+                            __terrane_shared_call_handle,
+                        ),
                     )
-                })
-                .await,
-            5 /* terrane-site: src/main.trn:51:11-51:23 */,
-        );
+                    .await,
+                5 /* terrane-site: src/main.trn:51:11-51:23 */,
+            )
+        };
         {
             let __terrane_owner_2 = app.clone();
             let __terrane_call_result = __terrane_owner_2
@@ -368,16 +384,18 @@ fn main() {
             __terrane_call_result
         };
         shared = app.clone();
-        __terrane_traced(
-            __terrane_await({
-                    let __terrane_shared_call_handle = shared.clone();
-                    Application::__terrane_shared_async_inspect(
-                        __terrane_shared_call_handle,
+        {
+            let __terrane_shared_call_handle = shared.clone();
+            __terrane_traced(
+                __terrane_await(
+                        Application::__terrane_shared_async_inspect(
+                            __terrane_shared_call_handle,
+                        ),
                     )
-                })
-                .await,
-            6 /* terrane-site: src/main.trn:54:11-54:26 */,
-        );
+                    .await,
+                6 /* terrane-site: src/main.trn:54:11-54:26 */,
+            )
+        };
         {
             let __terrane_owner_5 = shared.clone();
             let __terrane_call_result = __terrane_owner_5

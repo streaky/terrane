@@ -15,31 +15,23 @@ fn vector_length(x: f32, y: f32) -> f32 {
             0 /* terrane-site: src/main.trn:7:16-7:34 */,
         )
     };
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&position).length()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-generated-api-facade",
-                                "terrane_generated_api_facade::builtin::Vector2::length",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
+    return {
+        match &position {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.length()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-generated-api-facade",
+                            "terrane_generated_api_facade::builtin::Vector2::length",
+                        )),
+                    1 /* terrane-site: src/main.trn:8:12-8:28 */,
+                )
             }
-        }(),
-        1 /* terrane-site: src/main.trn:8:12-8:28 */,
-    );
+        }
+    };
 }
 fn generated_position(node: &Node2D) -> Vector2 {
     return __terrane_raised(
@@ -87,13 +79,10 @@ fn main() {
     };
     position = generated_position(&node);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&position).length()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-generated-api-facade",
-        "terrane_generated_api_facade::builtin::Vector2::length")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 4 /* terrane-site: src/main.trn:18:13-18:29 */))
+        "{}", terrane_scalar_support::scalar_text(&{ match &position { __terrane_receiver
+        => __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.length())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-generated-api-facade",
+        "terrane_generated_api_facade::builtin::Vector2::length")), 4 /* terrane-site: src/main.trn:18:13-18:29 */) } })
     );
 }

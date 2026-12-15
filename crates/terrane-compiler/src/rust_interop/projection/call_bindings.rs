@@ -2,18 +2,17 @@
 use terrane_interface_ir::native::BindingError;
 
 use super::{
-    ProjectedFunction, Projection, checked_calls::BoundNativeCall, projected_owner_path_matches,
+    Projection,
+    checked_calls::{BoundNativeCall, CallSlot, NativeOperation},
+    projected_owner_path_matches,
 };
 
 pub(crate) type BoundOperation<'a> = Result<Option<BoundNativeCall<'a>>, BindingError>;
 
 /// Non-invocation consumers can query verified ABI metadata without surfacing
 /// a diagnostic; the call checker reports binding errors at the invocation.
-pub(crate) fn bound_operation(binding: BoundOperation<'_>) -> Option<&ProjectedFunction> {
-    binding
-        .ok()
-        .flatten()
-        .map(|binding| binding.operation.as_ref())
+pub(crate) fn bound_operation(binding: BoundOperation<'_>) -> Option<&NativeOperation> {
+    binding.ok().flatten().and_then(BoundNativeCall::operation)
 }
 
 impl Projection {
@@ -26,7 +25,11 @@ impl Projection {
                 .bind_slot(self.resolved_build_id(), namespace, None, name, slot)
                 .map(Some);
         }
-        if self.checked_calls.has_free_declaration(namespace, name) {
+        if self
+            .checked_calls
+            .free_declaration(namespace, name)
+            .is_some()
+        {
             return Err(BindingError::Missing);
         }
         Ok(None)
@@ -63,6 +66,37 @@ impl Projection {
         is_static: bool,
         is_unsafe: bool,
     ) -> BoundOperation<'_> {
+        self.native_method_slot(
+            namespace,
+            owner,
+            native_projection,
+            name,
+            is_static,
+            is_unsafe,
+        )
+        .map(|slot| {
+            self.checked_calls.bind_slot(
+                self.resolved_build_id(),
+                namespace,
+                Some(owner),
+                name,
+                slot,
+            )
+        })
+        .transpose()
+    }
+
+    /// Declaration lookup must not require a working binding. Only invocation
+    /// validates the selected implementation and reports errors at the call.
+    pub(crate) fn native_method_slot(
+        &self,
+        namespace: &str,
+        owner: &str,
+        native_projection: Option<&str>,
+        name: &str,
+        is_static: bool,
+        is_unsafe: bool,
+    ) -> Option<&CallSlot> {
         let items = self.checked_calls.item_slots(namespace, owner);
         let item = if let Some(native) = native_projection {
             items
@@ -97,8 +131,8 @@ impl Projection {
         } else {
             None
         };
-        let Some(item) = item else { return Ok(None) };
-        let slot = item.members.get(name).into_iter().flatten().find(|slot| {
+        let item = item?;
+        item.members.get(name)?.iter().find(|slot| {
             slot.is_static == is_static && slot.is_unsafe == is_unsafe
                 && native_projection.is_none_or(|owner_path| {
                     slot.native_owner.as_deref().is_none_or(|native_owner| {
@@ -117,17 +151,7 @@ impl Projection {
                             }))
                     })
                 })
-        });
-        slot.map(|slot| {
-            self.checked_calls.bind_slot(
-                self.resolved_build_id(),
-                namespace,
-                Some(owner),
-                name,
-                slot,
-            )
         })
-        .transpose()
     }
 }
 

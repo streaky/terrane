@@ -305,13 +305,11 @@ fn rebind_owner_type(ty: &mut ProjectedType, native: &ProjectedType, facade: &Pr
             native_substitutions,
             ..
         } => {
-            for parameter in parameters {
-                rebind_owner_type(parameter, native, facade);
-            }
-            for shape in admitted_shapes {
-                for parameter in shape {
-                    rebind_owner_type(parameter, native, facade);
-                }
+            for input in parameters
+                .iter_mut()
+                .chain(admitted_shapes.iter_mut().flatten())
+            {
+                rebind_owner_type(&mut input.ty, native, facade);
             }
             rebind_owner_type(result, native, facade);
             for substitution in native_substitutions.values_mut() {

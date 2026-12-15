@@ -1,0 +1,2 @@
+[patch.crates-io]
+terrane-invocation-scoped-witness = { path = "../../run/projected-invocation-scoped-callback/fixture-registry/terrane-invocation-scoped-witness-0.1.0" }

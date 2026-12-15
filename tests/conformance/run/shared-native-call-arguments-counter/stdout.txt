@@ -1,3 +1,8 @@
 negative reserve rejected
 after rejected reserve: 0
 after reserving zero: 1
+argument: -1
+after rejected first operand: 1
+argument: 4
+argument: 3
+reordered result: 304

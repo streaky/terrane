@@ -19,12 +19,13 @@ use terrane_ir_interop::views::{
 use super::borrowed_graph::{iterator_collect, iterator_find_map, iterator_fold};
 use super::scoped_await::InherentMethod;
 use super::{
-    ChainRole, ProjectedBoundaryCapabilities, ProjectedConstant, ProjectedFunction,
-    ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedType, Receiver,
-    RustDependency, SourceConstantCache, aliases, callable, canonicalize_rust_path, data,
-    dependency_namespace, implementation_trait_path, project_function_with_generics,
-    project_rust_constant_expression, project_type, render_resolved_path, render_rust_type,
-    rewrite_rust_bound_root, rust_lifetimes, source_constant_expression,
+    ChainRole, NativeOperation, ProjectedBoundaryCapabilities, ProjectedConstant,
+    ProjectedDestinationResult, ProjectedFunction, ProjectedGenericParameter, ProjectedItem,
+    ProjectedKind, ProjectedParameter, ProjectedType, Receiver, RustDependency,
+    SourceConstantCache, aliases, callable, canonicalize_rust_path, data, dependency_namespace,
+    implementation_trait_path, project_function_with_generics, project_rust_constant_expression,
+    project_type, render_resolved_path, render_rust_type, rewrite_rust_bound_root, rust_lifetimes,
+    source_constant_expression,
 };
 
 pub(super) type ProjectedMethods = (
@@ -622,7 +623,6 @@ fn substitute_projected_lifetimes(
             parameters,
             admitted_shapes,
             result,
-            parameter_rust_types,
             native_bound,
             native_method,
             native_result,
@@ -632,10 +632,6 @@ fn substitute_projected_lifetimes(
             let callback_substitutions =
                 without_lifetimes(substitutions, &bound_lifetimes(rust_name));
             *rust_name = substitute_rust_lifetimes(rust_name, substitutions);
-            for parameter_type in parameter_rust_types {
-                *parameter_type =
-                    substitute_rust_lifetimes(parameter_type, &callback_substitutions);
-            }
             for native in [native_bound, native_method, native_result]
                 .into_iter()
                 .flatten()
@@ -645,13 +641,13 @@ fn substitute_projected_lifetimes(
             for value in native_substitutions.values_mut() {
                 substitute_projected_lifetimes(value, &callback_substitutions);
             }
-            for parameter in parameters {
-                substitute_projected_lifetimes(parameter, &callback_substitutions);
-            }
-            for shape in admitted_shapes {
-                for parameter in shape {
-                    substitute_projected_lifetimes(parameter, &callback_substitutions);
-                }
+            for input in parameters
+                .iter_mut()
+                .chain(admitted_shapes.iter_mut().flatten())
+            {
+                input.rust_type =
+                    substitute_rust_lifetimes(&input.rust_type, &callback_substitutions);
+                substitute_projected_lifetimes(&mut input.ty, &callback_substitutions);
             }
             substitute_projected_lifetimes(result, &callback_substitutions);
         }
@@ -689,15 +685,34 @@ fn substitute_projected_function_lifetimes(
         .filter(|(name, _)| !method_binders.contains(*name))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect::<BTreeMap<_, _>>();
-    apply_function_lifetime_substitutions(function, &substitutions);
+    apply_signature_lifetimes(
+        &mut function.result,
+        function
+            .generic_parameters
+            .iter_mut()
+            .chain(&mut function.operation_owner_generics),
+        &mut function.rust_generic_arguments,
+        &mut function.parameters,
+        &mut function.receiver_lifetime,
+        &substitutions,
+    );
+    apply_requirement_lifetimes(
+        &mut function.receiver_bounds,
+        function.destination_result.as_mut(),
+        &substitutions,
+    );
 }
 
-fn apply_function_lifetime_substitutions(
-    function: &mut ProjectedFunction,
+fn apply_signature_lifetimes<'a>(
+    result: &mut ProjectedType,
+    generics: impl Iterator<Item = &'a mut ProjectedGenericParameter>,
+    arguments: &mut [ProjectedType],
+    parameters: &mut [ProjectedParameter],
+    receiver_lifetime: &mut Option<String>,
     substitutions: &BTreeMap<String, String>,
 ) {
-    substitute_projected_lifetimes(&mut function.result, substitutions);
-    for parameter in &mut function.generic_parameters {
+    substitute_projected_lifetimes(result, substitutions);
+    for parameter in generics {
         for bound in &mut parameter.rust_bounds {
             *bound = substitute_rust_lifetimes(bound, substitutions);
         }
@@ -705,28 +720,10 @@ fn apply_function_lifetime_substitutions(
             substitute_projected_lifetimes(default, substitutions);
         }
     }
-    for parameter in &mut function.operation_owner_generics {
-        for bound in &mut parameter.rust_bounds {
-            *bound = substitute_rust_lifetimes(bound, substitutions);
-        }
-        if let Some(default) = &mut parameter.default {
-            substitute_projected_lifetimes(default, substitutions);
-        }
-    }
-    for bound in &mut function.receiver_bounds {
-        *bound = substitute_rust_lifetimes(bound, substitutions);
-    }
-    for argument in &mut function.rust_generic_arguments {
+    for argument in arguments {
         substitute_projected_lifetimes(argument, substitutions);
     }
-    if let Some(destination) = &mut function.destination_result {
-        for parameter in &mut destination.parameters {
-            for bound in &mut parameter.rust_bounds {
-                *bound = substitute_rust_lifetimes(bound, substitutions);
-            }
-        }
-    }
-    for parameter in &mut function.parameters {
+    for parameter in parameters {
         if let Some(lifetime) = &mut parameter.borrow_lifetime
             && let Some(replacement) = substitutions.get(lifetime)
         {
@@ -734,10 +731,25 @@ fn apply_function_lifetime_substitutions(
         }
         substitute_projected_lifetimes(&mut parameter.ty, substitutions);
     }
-    if let Some(lifetime) = &mut function.receiver_lifetime
+    if let Some(lifetime) = receiver_lifetime
         && let Some(replacement) = substitutions.get(lifetime)
     {
         *lifetime = replacement.clone();
+    }
+}
+
+fn apply_requirement_lifetimes(
+    bounds: &mut [String],
+    destination: Option<&mut ProjectedDestinationResult>,
+    substitutions: &BTreeMap<String, String>,
+) {
+    for bound in bounds.iter_mut().chain(
+        destination
+            .into_iter()
+            .flat_map(|result| &mut result.parameters)
+            .flat_map(|parameter| &mut parameter.rust_bounds),
+    ) {
+        *bound = substitute_rust_lifetimes(bound, substitutions);
     }
 }
 
@@ -798,26 +810,40 @@ fn receiver_lifetime_substitutions(
 }
 
 pub(crate) fn instantiate_receiver_lifetimes<'a>(
-    function: &'a ProjectedFunction,
+    function: &'a NativeOperation,
     receiver: &str,
     owner_arguments: &BTreeMap<String, String>,
-) -> Result<std::borrow::Cow<'a, ProjectedFunction>, String> {
+) -> Result<Cow<'a, NativeOperation>, String> {
     let Some(owner) = &function.native_owner else {
-        return Ok(std::borrow::Cow::Borrowed(function));
+        return Ok(Cow::Borrowed(function));
     };
     let substitutions = receiver_lifetime_substitutions(owner, receiver, owner_arguments)?;
     if substitutions.is_empty() {
-        return Ok(std::borrow::Cow::Borrowed(function));
+        return Ok(Cow::Borrowed(function));
     }
     let mut instantiated = function.clone();
-    apply_function_lifetime_substitutions(&mut instantiated, &substitutions);
-    if let Some(owner) = &mut instantiated.native_owner {
+    apply_requirement_lifetimes(
+        &mut instantiated.receiver_bounds,
+        instantiated.destination_result.as_mut(),
+        &substitutions,
+    );
+    let invocation = std::sync::Arc::make_mut(&mut instantiated.invocation);
+    apply_signature_lifetimes(
+        &mut invocation.result,
+        invocation
+            .generic_parameters
+            .iter_mut()
+            .chain(&mut invocation.operation_owner_generics),
+        &mut invocation.rust_generic_arguments,
+        &mut invocation.parameters,
+        &mut invocation.receiver_lifetime,
+        &substitutions,
+    );
+    if let Some(owner) = &mut invocation.native_owner {
         *owner = substitute_rust_lifetimes(owner, &substitutions);
     }
-    if let Some(path) = &mut instantiated.native_path {
-        *path = substitute_rust_lifetimes(path, &substitutions);
-    }
-    Ok(std::borrow::Cow::Owned(instantiated))
+    invocation.target_path = substitute_rust_lifetimes(&invocation.target_path, &substitutions);
+    Ok(Cow::Owned(instantiated))
 }
 
 pub(crate) fn instantiate_receiver_result_lifetimes(

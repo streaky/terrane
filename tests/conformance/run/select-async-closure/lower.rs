@@ -23,25 +23,22 @@ fn main() {
                     let value: terrane_int_support::Int;
                     let text: String;
                     {
-                        let mut __terrane_select_guard_162 = __terrane_finally_guard();
-                        let __terrane_select_control_162_0 = __terrane_select_control();
+                        let __terrane_select_draining_162 = std::sync::atomic::AtomicBool::new(
+                            false,
+                        );
                         let mut __terrane_select_future_162_0 = std::pin::pin!(
-                            __terrane_select_operation(__terrane_select_control_162_0
-                            .clone(), one())
+                            __terrane_select_operation(&__terrane_select_draining_162,
+                            one())
                         );
                         let mut __terrane_select_result_162_0 = None;
-                        let __terrane_select_control_162_1 = __terrane_select_control();
                         let mut __terrane_select_future_162_1 = std::pin::pin!(
-                            __terrane_select_operation(__terrane_select_control_162_1
-                            .clone(), two())
+                            __terrane_select_operation(&__terrane_select_draining_162,
+                            two())
                         );
                         let mut __terrane_select_result_162_1 = None;
                         let __terrane_select_winner_162 = std::future::poll_fn(|
                                 __terrane_select_context|
                             {
-                                if __terrane_cancellation_is_requested() {
-                                    return std::task::Poll::Ready(usize::MAX);
-                                }
                                 for __terrane_select_offset in 0..2usize {
                                     let __terrane_select_candidate = (__terrane_select_cursor_162
                                         + __terrane_select_offset) % 2usize;
@@ -92,31 +89,16 @@ fn main() {
                                 std::task::Poll::Pending
                             })
                             .await;
-                        if __terrane_select_winner_162 == usize::MAX {
-                            __terrane_select_control_162_1.request_cancel();
-                            __terrane_select_control_162_0.request_cancel();
-                            let _ = __terrane_select_future_162_1.as_mut().await;
-                            let _ = __terrane_select_future_162_0.as_mut().await;
-                            __terrane_wait_projected_cleanups().await;
-                            __terrane_select_guard_162.finish();
-                            __terrane_finish_cancelled_select(__terrane_select_guard_162)
-                                .await;
-                        }
                         __terrane_select_cursor_162 = (__terrane_select_winner_162
                             + 1usize) % 2usize;
-                        match __terrane_select_winner_162 {
-                            0 => {
-                                __terrane_select_control_162_1.request_cancel();
-                                let _ = __terrane_select_future_162_1.as_mut().await;
-                            }
-                            1 => {
-                                __terrane_select_control_162_0.request_cancel();
-                                let _ = __terrane_select_future_162_0.as_mut().await;
-                            }
-                            _ => unreachable!("selected winner is within the case count"),
+                        __terrane_select_draining_162
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        if __terrane_select_winner_162 != 1 {
+                            let _ = __terrane_select_future_162_1.as_mut().await;
                         }
-                        __terrane_wait_projected_cleanups().await;
-                        __terrane_select_guard_162.finish();
+                        if __terrane_select_winner_162 != 0 {
+                            let _ = __terrane_select_future_162_0.as_mut().await;
+                        }
                         match __terrane_select_winner_162 {
                             0 => {
                                 value = __terrane_select_result_162_0

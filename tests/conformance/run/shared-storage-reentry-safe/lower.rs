@@ -68,11 +68,10 @@ fn distinct(
     return {
         let __terrane_owner_1 = first.clone();
         let __terrane_shared_argument_0 = second.clone();
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_1
             .lock()
             .expect("shared reference lock poisoned")
-            .peek(__terrane_shared_argument_1);
+            .peek(__terrane_shared_argument_0);
         __terrane_call_result
     };
 }
@@ -194,11 +193,10 @@ fn branch(flag: bool) -> terrane_int_support::Int {
     return {
         let __terrane_owner_5 = a.clone();
         let __terrane_shared_argument_0 = copy.clone();
-        let __terrane_shared_argument_1 = __terrane_shared_argument_0;
         let __terrane_call_result = __terrane_owner_5
             .lock()
             .expect("shared reference lock poisoned")
-            .peek(__terrane_shared_argument_1);
+            .peek(__terrane_shared_argument_0);
         __terrane_call_result
     };
 }
@@ -259,9 +257,8 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_8 = held
         .clone(); let __terrane_shared_argument_0 = alternate.clone(); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0; let
         __terrane_call_result = __terrane_owner_8.lock()
-        .expect("shared reference lock poisoned").add_from(__terrane_shared_argument_1);
+        .expect("shared reference lock poisoned").add_from(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     alias = held.clone();
@@ -273,42 +270,37 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_10 = alias
         .clone(); let __terrane_shared_argument_0 = held.clone(); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0; let
         __terrane_call_result = __terrane_owner_10.lock()
-        .expect("shared reference lock poisoned").peek(__terrane_shared_argument_1);
+        .expect("shared reference lock poisoned").peek(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_12 = held
         .clone(); let __terrane_shared_argument_0 = alias.clone(); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0; let
         __terrane_call_result = __terrane_owner_12.lock()
-        .expect("shared reference lock poisoned").peek(__terrane_shared_argument_1);
+        .expect("shared reference lock poisoned").peek(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_14 = plain
         .clone(); let __terrane_shared_argument_0 = held.clone(); let
-        __terrane_shared_argument_1 = __terrane_shared_argument_0; let
         __terrane_call_result = __terrane_owner_14.lock()
-        .expect("reference lock poisoned").peek(__terrane_shared_argument_1);
+        .expect("reference lock poisoned").peek(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     observer = std::sync::Arc::downgrade(&plain.clone());
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_16 = observer
         .upgrade().expect("reference expired"); let __terrane_shared_argument_0 =
-        pick(held.clone()).clone(); let __terrane_shared_argument_1 =
-        __terrane_shared_argument_0; let __terrane_call_result = __terrane_owner_16
-        .lock().expect("reference lock poisoned").peek(__terrane_shared_argument_1);
+        pick(held.clone()).clone(); let __terrane_call_result = __terrane_owner_16.lock()
+        .expect("reference lock poisoned").peek(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_18 = alias
         .clone(); let __terrane_shared_argument_0 = replaced(alias.clone(), held.clone())
-        .clone(); let __terrane_shared_argument_1 = __terrane_shared_argument_0; let
-        __terrane_call_result = __terrane_owner_18.lock()
-        .expect("shared reference lock poisoned").peek(__terrane_shared_argument_1);
+        .clone(); let __terrane_call_result = __terrane_owner_18.lock()
+        .expect("shared reference lock poisoned").peek(__terrane_shared_argument_0);
         __terrane_call_result })
     );
     println!("{}", terrane_scalar_support::scalar_text(&branch(true)));

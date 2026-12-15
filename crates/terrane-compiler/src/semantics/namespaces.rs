@@ -986,7 +986,7 @@ pub(crate) fn method_contract_with_safety<'a>(
             || (object_identity.native_projection.is_some()
                 && package
                     .projection
-                    .method_for_native(
+                    .native_method_slot(
                         &object_identity.namespace,
                         &object_identity.name,
                         object_identity.native_projection.as_deref(),
@@ -1051,16 +1051,49 @@ pub(super) fn instance_call_identity(
         ValueType::Reference(item)
         | ValueType::MutableReference(item)
         | ValueType::SharedReference(item) => item.value_type(),
-        ValueType::InvocationScopedNative { mut family, .. } => {
-            family.native_projection = None;
-            return Some(family);
-        }
         ty => ty,
     };
     match receiver_type {
         ValueType::Object(identity) => Some(identity),
+        ValueType::InvocationScopedNative { mut family, .. } => {
+            family.native_projection = None;
+            Some(family)
+        }
         ValueType::TypeParameter(parameter) => {
             super::generics::type_parameter_bound_at(unit, receiver.span.start, &parameter).cloned()
+        }
+        _ => None,
+    }
+}
+
+/// A callable local takes the call slot. A non-callable local can share a
+/// spelling with a function: `print; wrapped` and `wrapped; x` differ.
+pub(super) fn named_function<'a>(
+    package: &'a SemanticPackage,
+    unit: &'a SemanticUnit,
+    name: &SyntaxNode,
+    is_unsafe: bool,
+) -> Option<&'a Symbol> {
+    let text = node_text(&unit.source, name);
+    let lookup = if is_unsafe {
+        std::borrow::Cow::Owned(format!("unsafe::{text}"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    let symbol = package.resolve_name_at(unit, name.span.start, &lookup)?;
+    match symbol.kind {
+        SymbolKind::Function => Some(symbol),
+        SymbolKind::Binding
+            if symbol
+                .declaration_span
+                .and_then(|span| unit.binding_by_span(span))
+                .is_some_and(|binding| !binding.is_callable()) =>
+        {
+            super::analysis::lexical_function(unit, &lookup, name.span.start)
+                .or_else(|| {
+                    package.resolve_name_with_prelude(&unit.namespace, &lookup, unit.prelude)
+                })
+                .filter(|symbol| symbol.kind == SymbolKind::Function)
         }
         _ => None,
     }

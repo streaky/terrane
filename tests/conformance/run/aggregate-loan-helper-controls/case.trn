@@ -8,6 +8,9 @@ function empty of (T) list of T; ignored ref string
 function select-loan list of ref string; ignored ref string, retained ref string
     return list; retained
 
+function pick ref string; ignored ref string, retained ref string
+    return retained
+
 function append-loan; writer mutable ref list of ref string, item ref string, ignored ref string
     writer.append; item
 
@@ -33,6 +36,10 @@ function main;
     moved-discard = move discard
     print; selected[0]
     print; moved-discard
+    also-selected = select-loan; retained = kept, ignored = 'temporary'
+    print; also-selected[0]
+    direct = pick; retained = kept, ignored = 'temporary'
+    print; direct
 
     other string = 'ignored'
     other-loan = ref other
@@ -40,8 +47,10 @@ function main;
     writer = mutable ref bag
     forward-loan; writer, kept, other-loan
     moved-other = move other
+    forward-loan; writer, kept, 'temporary'
     print; bag[0]
     print; moved-other
+    print; bag[1]
 
     replacement string = 'replacement'
     replacement-loan = ref replacement

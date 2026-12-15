@@ -21,9 +21,9 @@ id,target,kind,name,active
 20,conformance cases [terrane_compiler],nested,check/global-write-string,1
 21,conformance cases [terrane_compiler],nested,check/global-write-typed-mismatch,1
 22,conformance cases [terrane_compiler],nested,check/global-write-variable,1
-23,conformance cases [terrane_compiler],nested,check/implicit-ref-binary-rejected,1
-24,conformance cases [terrane_compiler],nested,check/implicit-ref-call-result-rejected,1
-25,conformance cases [terrane_compiler],nested,check/implicit-ref-literal-rejected,1
+23,conformance cases [terrane_compiler],nested,check/implicit-ref-binary-rejected,0
+24,conformance cases [terrane_compiler],nested,check/implicit-ref-call-result-rejected,0
+25,conformance cases [terrane_compiler],nested,check/implicit-ref-literal-rejected,0
 26,conformance cases [terrane_compiler],nested,check/inexact-floating-constant,1
 27,conformance cases [terrane_compiler],nested,check/inferred-public-effects,1
 28,conformance cases [terrane_compiler],nested,check/invalid-float-math-receiver,1
@@ -360,19 +360,19 @@ id,target,kind,name,active
 359,conformance cases [terrane_compiler],nested,reject/field-default-bool-mismatch,1
 360,conformance cases [terrane_compiler],nested,reject/field-default-generic-mismatch,1
 361,conformance cases [terrane_compiler],nested,reject/field-default-type-mismatch,1
-362,conformance cases [terrane_compiler],nested,reject/field-index-arithmetic,1
-363,conformance cases [terrane_compiler],nested,reject/field-index-comparison,1
-364,conformance cases [terrane_compiler],nested,reject/field-index-deep-read,1
-365,conformance cases [terrane_compiler],nested,reject/field-index-list-element,1
-366,conformance cases [terrane_compiler],nested,reject/field-index-return-arithmetic,1
-367,conformance cases [terrane_compiler],nested,reject/field-indexed-nonclone-print,1
+362,conformance cases [terrane_compiler],nested,reject/field-index-arithmetic,0
+363,conformance cases [terrane_compiler],nested,reject/field-index-comparison,0
+364,conformance cases [terrane_compiler],nested,reject/field-index-deep-read,0
+365,conformance cases [terrane_compiler],nested,reject/field-index-list-element,0
+366,conformance cases [terrane_compiler],nested,reject/field-index-return-arithmetic,0
+367,conformance cases [terrane_compiler],nested,reject/field-indexed-nonclone-print,0
 368,conformance cases [terrane_compiler],nested,reject/field-indexed-nonclone-snapshot,1
 369,conformance cases [terrane_compiler],nested,reject/field-method-collision,1
-370,conformance cases [terrane_compiler],nested,reject/field-snapshot-enum-payload,1
-371,conformance cases [terrane_compiler],nested,reject/field-snapshot-for-iterator,1
-372,conformance cases [terrane_compiler],nested,reject/field-snapshot-index-position,1
-373,conformance cases [terrane_compiler],nested,reject/field-snapshot-switch-selector,1
-374,conformance cases [terrane_compiler],nested,reject/field-snapshot-type-membership,1
+370,conformance cases [terrane_compiler],nested,reject/field-snapshot-enum-payload,0
+371,conformance cases [terrane_compiler],nested,reject/field-snapshot-for-iterator,0
+372,conformance cases [terrane_compiler],nested,reject/field-snapshot-index-position,0
+373,conformance cases [terrane_compiler],nested,reject/field-snapshot-switch-selector,0
+374,conformance cases [terrane_compiler],nested,reject/field-snapshot-type-membership,0
 375,conformance cases [terrane_compiler],nested,reject/filesystem-capability-construction,1
 376,conformance cases [terrane_compiler],nested,reject/float-integer-operation-argument,1
 377,conformance cases [terrane_compiler],nested,reject/float-integer-written-coercion,1
@@ -719,12 +719,12 @@ id,target,kind,name,active
 718,conformance cases [terrane_compiler],nested,reject/native-try-catch-partial-rewrite,1
 719,conformance cases [terrane_compiler],nested,reject/native-try-catch-read-after-consume,1
 720,conformance cases [terrane_compiler],nested,reject/native-try-clone-view-finally,1
-721,conformance cases [terrane_compiler],nested,reject/native-try-conditional-rewrite,1
+721,conformance cases [terrane_compiler],nested,reject/native-try-conditional-rewrite,0
 722,conformance cases [terrane_compiler],nested,reject/native-try-finally-partial-rewrite,1
 723,conformance cases [terrane_compiler],nested,reject/native-try-finally-read-after-consume,1
-724,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-argument,1
-725,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-loop,1
-726,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-once,1
+724,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-argument,0
+725,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-loop,0
+726,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-once,0
 727,conformance cases [terrane_compiler],nested,reject/native-try-outer-view-catch,1
 728,conformance cases [terrane_compiler],nested,reject/native-unnameable-sum-selector,1
 729,conformance cases [terrane_compiler],nested,reject/native-unordered-map-entry-lender-write-after-loop,1
@@ -1054,7 +1054,7 @@ id,target,kind,name,active
 1053,conformance cases [terrane_compiler],nested,reject/reserved-this-inferred,1
 1054,conformance cases [terrane_compiler],nested,reject/resource-owning-append-unknown-name,1
 1055,conformance cases [terrane_compiler],nested,reject/resource-owning-borrowed-map-removal,1
-1056,conformance cases [terrane_compiler],nested,reject/resource-owning-by-value-iteration,1
+1056,conformance cases [terrane_compiler],nested,reject/resource-owning-by-value-iteration,0
 1057,conformance cases [terrane_compiler],nested,reject/resource-owning-call-transfer-use-after,1
 1058,conformance cases [terrane_compiler],nested,reject/resource-owning-class-transfer-use-after,1
 1059,conformance cases [terrane_compiler],nested,reject/resource-owning-constructor-transfer,1
@@ -3110,8 +3110,8 @@ id,target,kind,name,active
 3109,unittests src/lib.rs [terrane_collection_support],libtest,tests::map_removal_preserves_order_and_avoids_separating_misses,1
 3110,unittests src/lib.rs [terrane_collection_support],libtest,tests::owning_collection_iterators_preserve_order_and_shared_storage,1
 3111,unittests src/lib.rs [terrane_collection_support],libtest,tests::removal_clone_performance_witness,1
-3112,unittests src/lib.rs [terrane_collection_support],libtest,tests::scoped_list_append_rejects_shared_storage - should panic,1
-3113,unittests src/lib.rs [terrane_collection_support],libtest,tests::scoped_list_consumption_rejects_shared_storage - should panic,1
+3112,unittests src/lib.rs [terrane_collection_support],libtest,tests::scoped_list_append_rejects_shared_storage - should panic,0
+3113,unittests src/lib.rs [terrane_collection_support],libtest,tests::scoped_list_consumption_rejects_shared_storage - should panic,0
 3114,unittests src/lib.rs [terrane_collection_support],libtest,tests::stable_hasher_owns_its_algorithm,1
 3115,unittests src/lib.rs [terrane_collection_support],libtest,tests::stable_sort_performance_witness,1
 3116,unittests src/lib.rs [terrane_collection_support],libtest,tests::stable_sort_separates_shared_storage_once_and_retains_equal_order,1
@@ -3608,9 +3608,9 @@ id,target,kind,name,active
 3607,unittests src/lib.rs [terrane_language_server],libtest,tests::package_inputs_keep_encoded_alias_overlays,1
 3608,unittests src/lib.rs [terrane_language_server],libtest,tests::package_snapshots_include_and_analyze_terrane_library_sources,1
 3609,unittests src/lib.rs [terrane_language_server],libtest,tests::package_snapshots_resolve_definitions_across_source_units,1
-3610,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_async_completion_describes_execution_requirements,1
-3611,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_chain_completion_exposes_non_escaping_constraint,1
-3612,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_unsafe_completion_exposes_call_contract,1
+3610,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_async_completion_describes_execution_requirements,0
+3611,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_chain_completion_exposes_non_escaping_constraint,0
+3612,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_unsafe_completion_exposes_call_contract,0
 3613,unittests src/lib.rs [terrane_language_server],libtest,tests::trusted_package_navigates_unopened_policy_helper,1
 3614,unittests src/lib.rs [terrane_lexer],libtest,tests::body_scan_distinguishes_payload_and_local_comment_openers,1
 3615,unittests src/lib.rs [terrane_lexer],libtest,tests::hex_byte_escapes_decode_or_report_their_range,1
@@ -4112,3 +4112,43 @@ id,target,kind,name,active
 4111,conformance cases [terrane_compiler],nested,reject/async-method-local-static,1
 4112,conformance cases [terrane_compiler],nested,run/direct-async-method-loans,1
 4113,conformance cases [terrane_compiler],nested,run/trait-user-slot-futures,1
+4114,conformance cases [terrane_compiler],nested,reject/completion-explicit-move-fallible-restore,1
+4115,conformance cases [terrane_compiler],nested,reject/imported-conversion-error-bound,1
+4116,conformance cases [terrane_compiler],nested,reject/native-read-storage-deferred-write,1
+4117,conformance cases [terrane_compiler],nested,reject/native-read-storage-overlap,1
+4118,conformance cases [terrane_compiler],nested,reject/native-read-storage-readonly,1
+4119,conformance cases [terrane_compiler],nested,reject/native-read-storage-retained-reuse,1
+4120,conformance cases [terrane_compiler],nested,reject/projected-callback-native-integer-width,1
+4121,conformance cases [terrane_compiler],nested,reject/projected-invocation-scoped-unresolved-cycle,1
+4122,conformance cases [terrane_compiler],nested,reject/projected-invocation-scoped-wrong-return,1
+4123,conformance cases [terrane_compiler],nested,reject/resource-owning-ordinary-loop-mutation,1
+4124,conformance cases [terrane_compiler],nested,run/native-try-conditional-rewrite,1
+4125,conformance cases [terrane_compiler],nested,run/native-try-outer-holder-argument,1
+4126,conformance cases [terrane_compiler],nested,run/native-try-outer-holder-loop,1
+4127,conformance cases [terrane_compiler],nested,run/native-try-outer-holder-once,1
+4128,unittests src/lib.rs [terrane_collection_support],libtest,tests::unique_list_append_rejects_shared_storage - should panic,1
+4129,unittests src/lib.rs [terrane_collection_support],libtest,tests::unique_list_consumption_rejects_shared_storage - should panic,1
+4130,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::namespace_overlays::tests::resolved_version_gate,1
+4131,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::artifact_must_be_reachable,1
+4132,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::target_and_host_cache_edges,1
+4133,unittests src/lib.rs [terrane_compiler],libtest,semantics::tests::missing_binding_reports_chain_producer,1
+4134,tests/runtime_cancellation.rs [runtime_cancellation],libtest,native_group_drop::finalizer_waiters_follow_depth_and_release_cancelled_waits,1
+4135,tests/semantics.rs [semantics],libtest,indexed_reads_reject_unavailable_snapshots,1
+4136,tests/semantics.rs [semantics],libtest,resource_iteration_rejects_returned_and_stored_item_loans,1
+4137,tests/semantics.rs [semantics],libtest,temporary_reads_require_nonretaining_destinations,1
+4138,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::functions::tests::callback_loan_excludes_retention,1
+4139,tests/semantics.rs [semantics],libtest,reordered_arguments_borrow_and_transfer_the_selected_resource,1
+4140,conformance cases [terrane_compiler],nested,reject/completion-cancelled-replacement,1
+4141,conformance cases [terrane_compiler],nested,reject/completion-select-loser-move,1
+4142,conformance cases [terrane_compiler],nested,reject/completion-cancelled-local,1
+4143,conformance cases [terrane_compiler],nested,reject/completion-native-await-panic,1
+4144,conformance cases [terrane_compiler],nested,reject/completion-native-sync-panic,1
+4145,conformance cases [terrane_compiler],nested,reject/native-guarded-await-field,1
+4146,conformance cases [terrane_compiler],nested,reject/native-select-guarded-abort,1
+4147,conformance cases [terrane_compiler],nested,reject/native-select-promoted-owner,1
+4148,conformance cases [terrane_compiler],nested,reject/native-select-sequence-reuse,1
+4149,conformance cases [terrane_compiler],nested,reject/native-select-sequence-write,1
+4150,conformance cases [terrane_compiler],nested,run/native-select-guard-free,1
+4151,unittests src/lib.rs [terrane_compiler],libtest,semantics::ownership::evaluation_tests::nested_writes_respect_call_loans,1
+4152,tests/semantics.rs [semantics],libtest,shadowed_helper_results_retain_only_the_selected_lender,1
+4153,tests/semantics.rs [semantics],libtest,temporary_reads_follow_the_selected_shadowed_helper,1

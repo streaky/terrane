@@ -550,11 +550,7 @@ impl Worker {
 }
 impl witness::Worker for Worker {
     fn work(&self) -> bool {
-        let __terrane_boundary: Result<bool, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Worker>::work(&*self);
-            Ok(__terrane_value)
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+        <Worker>::work(&*self)
     }
 }
 pub use witness::Opaque;

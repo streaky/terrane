@@ -1,3 +1,4 @@
+use super::capabilities::has_closed_arguments;
 use super::native_cache as cache;
 
 use super::model::{ObjectIdentity, SemanticPackage, ValueType};
@@ -21,16 +22,7 @@ pub(super) fn implicit_record_constructor(
     if call.kind != SyntaxKind::CallExpression {
         return None;
     }
-    let mut callee = call.children.first()?;
-    while matches!(
-        callee.kind,
-        SyntaxKind::GroupExpression | SyntaxKind::TypeExpression
-    ) {
-        callee = callee.children.first()?;
-    }
-    if callee.kind == SyntaxKind::AppliedType {
-        callee = callee.children.first()?;
-    }
+    let callee = call.children.first()?.type_designator_head()?;
     if callee.kind != SyntaxKind::ConstructionExpression || call.children.len() != 2 {
         return None;
     }
@@ -39,15 +31,7 @@ pub(super) fn implicit_record_constructor(
         .projection
         .native_record(&identity.namespace, &identity.name)?;
     let fields = record.fields;
-    let object = package
-        .units
-        .iter()
-        .flat_map(|unit| &unit.descriptors)
-        .find(|object| {
-            object.identity.namespace == identity.namespace
-                && object.identity.name == identity.name
-                && object.identity.is_unsafe == identity.is_unsafe
-        })?;
+    let object = package.find_nominal_descriptor(&identity, |_| true)?;
     let substitutions = object
         .generic_parameters
         .iter()
@@ -84,7 +68,7 @@ pub(super) fn implicit_record_constructor(
         .collect::<Option<Vec<_>>>()?;
     let mut contract = FunctionContract {
         name: "construct".to_owned(),
-        span: call.span,
+        span: object.span,
         owner: Some(identity.name.clone()),
         owner_identity: Some(identity.clone()),
         is_anonymous: false,
@@ -118,29 +102,9 @@ fn set_native_constructor_effects(
     fields: &[crate::rust_interop::projection::ProjectedField],
     contract: &mut super::model::FunctionContract,
 ) {
-    use crate::syntax::SyntaxKind;
     let mut errors = BTreeSet::new();
-    let mut positional = 0;
-    let mut named_seen = false;
-    for argument in &call.children[1].children {
-        let name = argument
-            .children
-            .first()
-            .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-        let Ok((_, parameter)) = super::calls::resolve_call_parameter(
-            unit,
-            argument,
-            name,
-            contract,
-            &mut positional,
-            &mut named_seen,
-        ) else {
-            continue;
-        };
-        let Some(field) = fields.iter().find(|field| field.name == parameter.name) else {
-            continue;
-        };
-        let value = argument.children.last().unwrap_or(argument);
+    for (index, _, value) in unit.call_arguments(call, contract).flatten() {
+        let field = &fields[index];
         let actual = super::expressions::infer_value_type(unit, value, &unit.typed_bindings)
             .ok()
             .flatten();
@@ -276,7 +240,7 @@ fn projected_contract<'a>(
     projection: &'a crate::rust_interop::projection::Projection,
     namespace: &str,
     function: &super::model::FunctionContract,
-) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
+) -> Option<&'a crate::rust_interop::projection::NativeOperation> {
     use crate::rust_interop::projection::bound_operation;
     if let Some(owner) = &function.owner_identity {
         if function.name == "construct" {
@@ -821,7 +785,7 @@ fn applied_native_signature(
     unit: &super::model::SemanticUnit,
     application: &crate::syntax::SyntaxNode,
     contract: &super::model::FunctionContract,
-    native: &crate::rust_interop::projection::ProjectedFunction,
+    native: &crate::rust_interop::projection::NativeOperation,
     owner: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
 ) -> Result<Option<ValueType>, super::model::SemanticFailure> {
     use super::model::{CallableEffects, ElementType};
@@ -901,7 +865,7 @@ fn applied_native_signature(
     };
     let result = ElementType::new(result);
     let effects = CallableEffects::from_contract(contract);
-    Ok(Some(if native.is_async {
+    Ok(Some(if native.is_async() {
         ValueType::AsyncFunction(parameters, result, contract.task_transferability, effects)
     } else {
         ValueType::Function(parameters, result, effects)
@@ -930,6 +894,7 @@ fn cacheable_native_selection_input(value_type: &ValueType) -> bool {
         ValueType::Union(values) => values.iter().all(cacheable_native_selection_input),
         ValueType::Optional(value) => cacheable_native_selection_input(value),
         ValueType::Reference(value)
+        | ValueType::MutableReference(value)
         | ValueType::SharedReference(value)
         | ValueType::List(value)
         | ValueType::Set(value)
@@ -1034,20 +999,24 @@ fn selected_signature_type_uncached(
     associated: Option<&crate::rust_interop::projection::ProjectedType>,
 ) -> Option<ValueType> {
     use crate::rust_interop::projection::{ProjectedKind, ProjectedType};
-    if let ValueType::Reference(inner) | ValueType::SharedReference(inner) = current {
-        let selected = selected_signature_type(
+    // A native type refines the referent, never the caller's access to it.
+    let mut refine = |inner: &super::model::ElementType| {
+        selected_signature_type(
             native_cache,
             package,
             inner.value_type_ref(),
             projected,
             associated,
-        )?;
-        let element = super::model::ElementType::new(selected);
-        return Some(if matches!(current, ValueType::Reference(_)) {
-            ValueType::Reference(element)
-        } else {
-            ValueType::SharedReference(element)
-        });
+        )
+        .map(super::model::ElementType::new)
+    };
+    match current {
+        ValueType::Reference(inner) => return refine(inner).map(ValueType::Reference),
+        ValueType::MutableReference(inner) => {
+            return refine(inner).map(ValueType::MutableReference);
+        }
+        ValueType::SharedReference(inner) => return refine(inner).map(ValueType::SharedReference),
+        _ => {}
     }
     if let (ValueType::Object(identity), Some(associated)) = (current, associated)
         && package
@@ -1104,22 +1073,21 @@ fn selected_signature_type_uncached(
         };
     }
     if let ValueType::Object(identity) = current
-        && !contains_open_value_type(current)
-        && source_abi_nominal(package, identity)
+        && has_closed_arguments(identity)
     {
-        return Some(ValueType::Object(canonical_source_nominal(
-            package, identity,
-        )));
-    }
-    if let ValueType::Object(identity) = current
-        && !contains_open_value_type(current)
-        && package
+        if source_abi_nominal(package, identity) {
+            return Some(ValueType::Object(canonical_source_nominal(
+                package, identity,
+            )));
+        }
+        // Preserve authored nominal contracts; projected applications were normalized above.
+        if package
             .projection
             .item(&identity.namespace, &identity.name)
             .is_some_and(|item| matches!(item.kind, ProjectedKind::Interface(_)))
-    {
-        // Preserve authored nominal contracts; projected interface applications are normalized above.
-        return Some(current.clone());
+        {
+            return Some(current.clone());
+        }
     }
     cached_closed_projected_value_type(native_cache, package, projected)
 }
@@ -1174,6 +1142,8 @@ fn collect_inferred_native_selections(
         });
 }
 
+// Validate written arguments before the enclosing application, so a bad
+// inner selection is diagnosed at its own boundary.
 fn visit_native_objects<E>(
     value_type: &ValueType,
     visit: &mut impl FnMut(&ObjectIdentity) -> Result<(), E>,
@@ -1190,8 +1160,14 @@ fn visit_native_objects<E>(
             }
             visit(identity)?;
         }
+        ValueType::Union(items) => {
+            for item in items {
+                visit_native_objects(item, visit)?;
+            }
+        }
         ValueType::Optional(inner) => visit_native_objects(inner, visit)?,
         ValueType::Reference(inner)
+        | ValueType::MutableReference(inner)
         | ValueType::SharedReference(inner)
         | ValueType::List(inner)
         | ValueType::Set(inner)
@@ -1299,7 +1275,7 @@ fn validate_native_nominal_bounds(
         }
         let Some(selected) = selections.get(identity) else {
             if (!identity.type_arguments.is_empty() || identity.application.is_some())
-                && !contains_open_type_argument(identity)
+                && has_closed_arguments(identity)
             {
                 return Err(super::diagnostics::failure(
                     &package.units[*unit_index].source,
@@ -1421,95 +1397,13 @@ fn validate_native_nominal_bounds(
     Ok(())
 }
 
-fn contains_open_type_argument(identity: &ObjectIdentity) -> bool {
-    identity.type_arguments.iter().any(contains_open_value_type)
-        || identity
-            .application
-            .as_deref()
-            .is_some_and(contains_open_value_type)
-}
-
-fn contains_open_value_type(value_type: &ValueType) -> bool {
-    match value_type {
-        ValueType::TypeParameter(_) | ValueType::ProjectedGeneric(_) => true,
-        ValueType::Object(identity) => contains_open_type_argument(identity),
-        ValueType::Optional(inner) => contains_open_value_type(inner),
-        ValueType::Reference(inner)
-        | ValueType::SharedReference(inner)
-        | ValueType::List(inner)
-        | ValueType::Set(inner)
-        | ValueType::UnorderedSet(inner)
-        | ValueType::Tuple(inner, _)
-        | ValueType::Iterator(inner)
-        | ValueType::IterationStep(inner)
-        | ValueType::AsyncIterationStep(inner)
-        | ValueType::Task(inner, _)
-        | ValueType::ScopedTask(inner, _)
-        | ValueType::TaskOutcome(inner)
-        | ValueType::TaskGroup(inner)
-        | ValueType::ChannelPair(inner)
-        | ValueType::ChannelSender(inner)
-        | ValueType::ChannelReceiver(inner)
-        | ValueType::ChannelReceiveOutcome(inner)
-        | ValueType::ChannelSendOutcome(inner)
-        | ValueType::DocumentDecodeOutcome(inner) => {
-            contains_open_value_type(inner.value_type_ref())
-        }
-        ValueType::Map(key, value)
-        | ValueType::UnorderedMap(key, value)
-        | ValueType::Entry(key, value) => {
-            contains_open_value_type(key.value_type_ref())
-                || contains_open_value_type(value.value_type_ref())
-        }
-        _ => false,
-    }
-}
-
 fn normalize_type(
     value_type: &mut ValueType,
     selections: &BTreeMap<ObjectIdentity, ObjectIdentity>,
 ) {
-    match value_type {
-        ValueType::Object(identity) => {
-            if let Some(selected) = selections.get(identity) {
-                identity.clone_from(selected);
-            }
+    super::objects::visit_native_identities_mut(value_type, &mut |identity| {
+        if let Some(selected) = selections.get(identity) {
+            identity.clone_from(selected);
         }
-        ValueType::Optional(inner) => normalize_type(inner, selections),
-        ValueType::Reference(inner)
-        | ValueType::SharedReference(inner)
-        | ValueType::List(inner)
-        | ValueType::Set(inner)
-        | ValueType::UnorderedSet(inner)
-        | ValueType::Iterator(inner)
-        | ValueType::IterationStep(inner)
-        | ValueType::AsyncIterationStep(inner)
-        | ValueType::Tuple(inner, _)
-        | ValueType::Task(inner, _)
-        | ValueType::ScopedTask(inner, _)
-        | ValueType::TaskOutcome(inner)
-        | ValueType::TaskGroup(inner)
-        | ValueType::ChannelPair(inner)
-        | ValueType::ChannelSender(inner)
-        | ValueType::ChannelReceiver(inner)
-        | ValueType::ChannelReceiveOutcome(inner)
-        | ValueType::ChannelSendOutcome(inner)
-        | ValueType::DocumentDecodeOutcome(inner) => {
-            normalize_type(inner.value_type_mut(), selections);
-        }
-        ValueType::Map(key, value)
-        | ValueType::UnorderedMap(key, value)
-        | ValueType::Entry(key, value) => {
-            normalize_type(key.value_type_mut(), selections);
-            normalize_type(value.value_type_mut(), selections);
-        }
-        ValueType::Function(parameters, result, _)
-        | ValueType::AsyncFunction(parameters, result, _, _) => {
-            for parameter in parameters {
-                normalize_type(parameter.value_type_mut(), selections);
-            }
-            normalize_type(result.value_type_mut(), selections);
-        }
-        _ => {}
-    }
+    });
 }

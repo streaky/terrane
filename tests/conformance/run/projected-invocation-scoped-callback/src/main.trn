@@ -4,97 +4,103 @@ from /deps/witness import Application as WitnessApplication, Button, Label, Widg
 from /deps/witness import MutableState, mutable_state_label
 from /core/collections import list
 
-function exact-label host-invocation-scoped-native; state ref string
-    return borrowed_label; state
-
-function exact host-invocation-scoped-native; state ref string
+function exact; state ref string
     return exact-label; state
-function exact-nested host-invocation-scoped-native; state ref string
+
+function exact-nested; state ref string
     first = borrowed_label; state
     second = borrowed_button; state
     return borrowed_group; first, second
 
-function exact-typed host-invocation-scoped-native; state ref string
+function exact-typed; state ref string
     return borrowed_value; state
 
-function exact-recursive host-invocation-scoped-native; state ref string
+function exact-recursive; state ref string
     if state.length > 100
         return exact-recursive; state
     value = borrowed_label; state
     return value
 
-function exact-wrapped-binding host-invocation-scoped-native; state ref string
+function exact-wrapped-binding; state ref string
     value = borrowed_label; state
     return borrowed_label_group; value
 
-function exact-ping host-invocation-scoped-native; state ref string
+function exact-ping; state ref string
     if state.length > 100
         return exact-pong; state
     return borrowed_label; state
 
-function exact-pong host-invocation-scoped-native; state ref string
+function exact-pong; state ref string
     if state.length > 100
         return exact-ping; state
     return borrowed_label; state
 
-function exact-inner-label host-invocation-scoped-native; state ref string
+function exact-inner-label; state ref string
     return borrowed_label; state
 
-function exact-outer-group host-invocation-scoped-native; state ref string
+function exact-outer-group; state ref string
     return borrowed_label_group; (exact-inner-label; state)
 
-function exact-forwarded-binding host-invocation-scoped-native; state ref string
+function exact-forwarded-binding; state ref string
     value = exact-inner-label; state
     return value
 
-function exact-reassign-helper-then-producer host-invocation-scoped-native; state ref string
+function exact-reassign-helper-then-producer; state ref string
     value = exact-inner-label; state
     value = borrowed_label; state
     return value
 
-function exact-reassign-reverse host-invocation-scoped-native; state ref string
+function exact-reassign-reverse; state ref string
     value = borrowed_label; state
     value = exact-inner-label; state
     return value
 
-function exact-reassign-conditional host-invocation-scoped-native; state ref string
+function exact-reassign-conditional; state ref string
     value = borrowed_label; state
     if state.length > 0
         value = exact-inner-label; state
     return value
 
-function exact-reassign-alias host-invocation-scoped-native; state ref string
+function exact-reassign-alias; state ref string
     value = borrowed_label; state
     alias = value
     alias = exact-inner-label; state
     return alias
 
-function exact-bound-wrapped host-invocation-scoped-native; state ref string
+function exact-bound-wrapped; state ref string
     value = exact-inner-label; state
     return borrowed_label_group; value
 
-function exact-mixed-branch host-invocation-scoped-native; state ref string
+function exact-mixed-branch; state ref string
     if state.length > 1
         value = exact-inner-label; state
         return value
     return borrowed_label; state
 
-function exact-helper-aggregate host-invocation-scoped-native; state ref string
-    children list of host-invocation-scoped-native = list;
+function exact-helper-aggregate; state ref string
+    children = list;
     children.append; (exact-inner-label; state)
     children.append; (borrowed_label; state)
     return borrowed_row; children
 
-function exact-branch host-invocation-scoped-native; state ref string
+function exact-protected-aggregate; state ref string
+    children = list; (borrowed_label; state)
+    next = exact-inner-label; state
+    try
+        children.append; (next)
+        return borrowed_row; (children)
+    finally
+        print; 'row complete'
+
+function exact-branch; state ref string
     if state.length > 1
         intermediate = borrowed_label; state
         return borrowed_label_group; intermediate
     button-intermediate = borrowed_button; state
     return borrowed_button_group; button-intermediate
 
-function exact-aggregate host-invocation-scoped-native; state ref string
-    children list of host-invocation-scoped-native = list;
-    children.append; (borrowed_label; state)
+function exact-aggregate; state ref string
+    children = list; (borrowed_label; state)
     children.append; (borrowed_label; state)
     return borrowed_row; children
 
@@ -126,7 +132,7 @@ class DemoApplication implements WitnessApplication
     function title string;
         return 'ui'
 
-function borrowed-title host-invocation-scoped-native; title ref string
+function borrowed-title; title ref string
     return borrowed_label; title
 
 function boot MutableState;
@@ -136,11 +142,18 @@ function update; state mutable ref MutableState, message int
     if message == 1
         state.mark;
 
-function application-view host-invocation-scoped-native; state ref MutableState
+function update-exact; state mutable ref MutableState, message int64
+    if message == 1
+        state.mark;
+
+function application-view; state ref MutableState
     return mutable_state_label; state
 
 function application-title string; state ref MutableState
     return 'ui'
+
+function reset;
+    reset_trace;
 
 function main;
     state int64 = 40
@@ -160,6 +173,7 @@ function main;
     print; (render_exact; exact-state, 'message', true, exact-bound-wrapped)
     print; (render_exact; exact-state, 'message', true, exact-mixed-branch)
     print; (render_exact; exact-state, 'message', true, exact-helper-aggregate)
+    print; (render_exact; exact-state, 'message', true, exact-protected-aggregate)
     print; (render_exact; exact-state, 'message', true, exact-reassign-helper-then-producer)
     print; (render_exact; exact-state, 'message', true, exact-reassign-reverse)
     print; (render_exact; exact-state, 'message', true, exact-reassign-conditional)
@@ -173,8 +187,9 @@ function main;
     print; (render_scoped; state, 'message', true, branch)
     zero int64 = 0
     print; (render_scoped; zero, 'message', true, branch)
-    reset_trace;
+    reset;
     print; (render_scoped; state, 'message', true, aggregate)
     application = instance DemoApplication;
     print; (launch; application, borrowed-title)
     print; (run_application; boot, update, application-view, application-title)
+    print; (run_application; title = application-title, view = application-view, update = update-exact, boot = boot)

@@ -547,39 +547,23 @@ mod __terrane_trace {
     }
 }
 async fn __terrane_await<F: Future>(future: F) -> F::Output {
-    struct YieldOnce(bool);
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: std::pin::Pin<&mut Self>,
-            context: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<Self::Output> {
-            if self.0 {
-                std::task::Poll::Ready(())
-            } else {
-                self.0 = true;
-                context.waker().wake_by_ref();
-                std::task::Poll::Pending
-            }
-        }
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
     }
-    YieldOnce(false).await;
+    yield_once().await;
     let output = future.await;
-    YieldOnce(false).await;
+    yield_once().await;
     output
-}
-#[allow(
-    dead_code,
-    clippy::unused_async,
-    reason = "executor shutdown uses one hook for both simple and cancellation-aware runtimes"
-)]
-async fn __terrane_wait_projected_cleanups() {}
-#[allow(
-    dead_code,
-    reason = "async entry support is emitted for libraries without an entrypoint"
-)]
-async fn __terrane_async_entry<F: Future>(future: F) -> F::Output {
-    future.await
 }
 #[allow(
     dead_code,
@@ -713,86 +697,48 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("Terrane async runtime must initialize");
-    let future = Box::pin(future);
-    tokio::task::LocalSet::new()
-        .block_on(
-            &runtime,
-            async move {
-                let output = __terrane_async_entry(future).await;
-                __terrane_wait_projected_cleanups().await;
-                output
-            },
-        )
+    tokio::task::LocalSet::new().block_on(&runtime, future)
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_run<F: Future>(future: F) -> F::Output {
+    let future = Box::pin(future);
+    __terrane_block_on(future)
+}
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 // Source: <terrane>/projected/deps/terrane-chain-witness.trn
 // Namespace: deps/terrane-chain-witness
 pub use terrane_chain_witness::Database;
 pub type LineBuilder<'a> = terrane_chain_witness::LineBuilder<'a>;
 pub type ScalarLookup<'q> = terrane_chain_witness::ScalarLookup<'q>;
-pub fn line<'view>(
-    prefix: &'view str,
-) -> Result<terrane_chain_witness::LineBuilder<'view>, crate::TerraneForeignError> {
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_chain_witness::line(prefix)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-chain-witness",
-                    "terrane_chain_witness::line",
-                ),
-            )
-        }
-    }
-}
-pub fn lookup_scalar<'view>(
-    database: &'view Database,
-    key: String,
-) -> Result<terrane_chain_witness::ScalarLookup<'view>, crate::TerraneForeignError> {
-    let key = key;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| terrane_chain_witness::lookup_scalar(
-            database,
-            key,
-        )),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-chain-witness",
-                    "terrane_chain_witness::lookup_scalar",
-                ),
-            )
-        }
-    }
-}
 pub async fn memory_database() -> Result<Database, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            terrane_chain_witness::memory_database(),
+            crate::__terrane_dependency_unwind(|| terrane_chain_witness::memory_database()),
+            std::convert::identity,
         )
         .await
     {

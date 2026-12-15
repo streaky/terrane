@@ -2,10 +2,10 @@ namespace app
 
 from /deps/witness import first_widget, render_scoped, second_widget
 
-function helper host-invocation-scoped-native; state ref string
+function helper; state ref string
     return first_widget; state
 
-function view host-invocation-scoped-native; state ref string
+function view; state ref string
     value = helper; state
     value = second_widget; state
     return value

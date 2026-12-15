@@ -4,7 +4,7 @@
 use terrane_interface_ir::native::operations::{self, NativeFailure};
 pub(crate) use terrane_interface_ir::native::operations::{NativeExecution, OperandStorage};
 
-use super::{ProjectedField, ProjectedFunction, ProjectedParameter, ProjectedType, Receiver};
+use super::{ProjectedFunction, ProjectedParameter, ProjectedType};
 
 pub(crate) type InputConversion<'a> =
     operations::InputConversion<'a, ProjectedType, super::OwningCarrier>;
@@ -46,6 +46,17 @@ impl ProjectedType {
             },
             Self::Tuple(items) => InputConversion::Tuple(items),
             _ => InputConversion::Pass,
+        }
+    }
+
+    /// A list can lend its vector only when no element conversion is needed,
+    /// including on a write or a failing call.
+    pub(crate) fn compatible_vector_item(&self) -> Option<&Self> {
+        match self.native_input() {
+            InputConversion::Sequence {
+                item, vector: true, ..
+            } if item.has_identity_representation() => Some(item),
+            _ => None,
         }
     }
 
@@ -116,24 +127,26 @@ impl ProjectedParameter {
         }
     }
 
-    pub(crate) fn preserves_borrowed_storage(&self) -> bool {
+    pub(crate) fn borrows_sequence(&self) -> bool {
         self.borrowed
-            && match &self.ty {
-                ProjectedType::String | ProjectedType::Bytes | ProjectedType::Foreign { .. } => {
-                    true
-                }
-                ProjectedType::Sequence { rust_path, item } => {
-                    is_native_vector(rust_path) && item.has_identity_representation()
-                }
-                _ => false,
-            }
+            && (matches!(self.ty, ProjectedType::Bytes)
+                || self.ty.compatible_vector_item().is_some())
+    }
+
+    pub(crate) fn preserves_borrowed_storage(&self) -> bool {
+        self.borrows_sequence()
+            || self.borrowed
+                && matches!(
+                    self.ty,
+                    ProjectedType::String | ProjectedType::Foreign { .. }
+                )
     }
 }
 
-pub(crate) const fn native_failure(
-    error: Option<&str>,
+pub(crate) fn native_failure<T>(
+    error: Option<T>,
     optional_depth: usize,
-) -> NativeFailure<Option<&str>> {
+) -> NativeFailure<Option<T>> {
     if optional_depth == 1 {
         NativeFailure::OptionalResult(error)
     } else if error.is_some() {
@@ -153,32 +166,6 @@ impl ProjectedFunction {
             NativeExecution::Future
         } else {
             NativeExecution::Immediate
-        }
-    }
-
-    pub(crate) fn native_failure(&self) -> NativeFailure<Option<&str>> {
-        native_failure(self.error.as_deref(), self.error_optional_depth)
-    }
-
-    pub(crate) const fn native_receiver(&self) -> Option<Receiver> {
-        self.receiver
-    }
-}
-
-/// Bind the native field slot and its input conversion together. The caller
-/// still chooses the concrete record application and orders source expressions.
-pub(crate) struct FieldInput<'a> {
-    pub(crate) source_name: &'a str,
-    pub(crate) rust_name: &'a str,
-    pub(crate) ty: &'a ProjectedType,
-}
-
-impl ProjectedField {
-    pub(crate) fn native_field_input(&self) -> FieldInput<'_> {
-        FieldInput {
-            source_name: &self.name,
-            rust_name: &self.rust_name,
-            ty: &self.ty,
         }
     }
 }

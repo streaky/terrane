@@ -216,21 +216,20 @@ fn recover(
         reason: "not initially projectable".to_owned(),
     });
     let aliases = vec![BTreeMap::new(); rustdocs.len()];
-    let package_names = dependencies
-        .iter()
-        .map(|dependency| &dependency.name)
-        .collect::<Vec<_>>();
-    let metadata = serde_json::json!({
-        "packages": package_names.iter().map(|name| serde_json::json!({"id": name})).collect::<Vec<_>>(),
-        "resolve": {"root": "root", "nodes": [{"id": "root", "deps": package_names.iter().map(
-            |name| serde_json::json!({"name": name, "pkg": name})
-        ).collect::<Vec<_>>()}]}
-    });
+    let mut cargo_packages = Vec::new();
+    let mut edges = Vec::new();
+    for dependency in &dependencies {
+        let name = dependency.name.as_str();
+        cargo_packages.push((name, name, "1.0.0", name));
+        edges.push(("root", name, name));
+    }
+    let metadata = super::test_support::cargo_metadata(&cargo_packages, &edges);
+    let graph = metadata.graph();
     let artifacts = trait_artifact_package
         .into_iter()
         .map(|package| ("/traits.rmeta".into(), package.to_owned()))
         .collect();
-    let packages = super::package_identities::Packages::new(&metadata, artifacts);
+    let packages = super::package_identities::Packages::new(&graph, artifacts);
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,

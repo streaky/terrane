@@ -389,11 +389,7 @@ fn collect_native_types(
     types: &mut BTreeMap<String, (usize, Span)>,
 ) {
     walk_value_type(value_type, &mut |value_type| match value_type {
-        ValueType::Object(identity)
-            if identity.application.as_deref().is_none_or(is_closed)
-                && identity.type_arguments.iter().all(is_closed)
-                && identity.additional_native_arguments().all(is_closed) =>
-        {
+        ValueType::Object(identity) if has_closed_arguments(identity) => {
             if let Some(native) = &identity.native_projection {
                 types.entry(native.clone()).or_insert((unit_index, span));
             }
@@ -417,7 +413,7 @@ fn collect_objects<'a>(value_type: &'a ValueType, objects: &mut Vec<&'a ObjectId
     });
 }
 
-pub(super) fn walk_value_type<'a>(
+pub(crate) fn walk_value_type<'a>(
     value_type: &'a ValueType,
     visit: &mut impl FnMut(&'a ValueType),
 ) {
@@ -500,6 +496,12 @@ fn is_borrowed_native_type(
                     }
                 )
         })
+}
+
+pub(super) fn has_closed_arguments(identity: &ObjectIdentity) -> bool {
+    identity.application.as_deref().is_none_or(is_closed)
+        && identity.type_arguments.iter().all(is_closed)
+        && identity.additional_native_arguments().all(is_closed)
 }
 
 fn is_closed(value_type: &ValueType) -> bool {

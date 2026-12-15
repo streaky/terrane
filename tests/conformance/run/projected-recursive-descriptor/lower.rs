@@ -117,7 +117,7 @@ fn main() {
     let config3: Descriptor;
     let unique: UniqueDescriptor;
     let result: String;
-    let failing: UniqueDescriptor;
+    let mut failing: Option<UniqueDescriptor> = None;
     let mut __trn_626f78: TransferBox;
     let extracted: Option<String>;
     let pair: terrane_collection_support::Tuple<String>;
@@ -276,24 +276,27 @@ fn main() {
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(ticket_drops(),
         20 /* terrane-site: src/main.trn:40:13-40:26 */))
     );
-    failing = {
-        let __terrane_conversion_input_0 = __terrane_raised(
-            ticket(),
-            21 /* terrane-site: src/main.trn:41:52-41:59 */,
-        );
-        let __terrane_conversion_input_1 = String::from("failure");
-        __terrane_raised(
-            UniqueDescriptor::terrane_construct(
-                __terrane_conversion_input_0,
-                __terrane_conversion_input_1,
-            ),
-            22 /* terrane-site: src/main.trn:41:15-41:78 */,
-        )
-    };
+    let _ = failing
+        .insert({
+            let __terrane_conversion_input_0 = __terrane_raised(
+                ticket(),
+                21 /* terrane-site: src/main.trn:41:52-41:59 */,
+            );
+            let __terrane_conversion_input_1 = String::from("failure");
+            __terrane_raised(
+                UniqueDescriptor::terrane_construct(
+                    __terrane_conversion_input_0,
+                    __terrane_conversion_input_1,
+                ),
+                22 /* terrane-site: src/main.trn:41:15-41:78 */,
+            )
+        });
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             {
-                let __terrane_conversion_input_0 = failing;
+                let __terrane_conversion_input_0 = failing
+                    .take()
+                    .expect("flow-proven availability");
                 __terrane_raised_completion!(
                     fail_unique(__terrane_conversion_input_0), 23 /* terrane-site: src/main.trn:43:9-43:34 */
                 )
@@ -355,27 +358,11 @@ fn main() {
             String::from("data")])
         ],
     );
-    first = {
-        let __terrane_conversion_input_0 = String::from("one");
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Observed {
-                    name: __terrane_conversion_input_0,
-                })
-            }(),
-            25 /* terrane-site: src/main.trn:53:13-53:44 */,
-        )
+    first = terrane_recursive_descriptor_witness::Observed {
+        name: String::from("one"),
     };
-    second = {
-        let __terrane_conversion_input_0 = String::from("two");
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_recursive_descriptor_witness::Observed {
-                    name: __terrane_conversion_input_0,
-                })
-            }(),
-            26 /* terrane-site: src/main.trn:54:14-54:45 */,
-        )
+    second = terrane_recursive_descriptor_witness::Observed {
+        name: String::from("two"),
     };
     mixed = {
         let __terrane_conversion_input_2 = Some(pair);
@@ -395,51 +382,51 @@ fn main() {
                 __terrane_conversion_input_1,
                 __terrane_conversion_input_2,
             ),
-            27 /* terrane-site: src/main.trn:55:13-55:116 */,
+            25 /* terrane-site: src/main.trn:55:13-55:116 */,
         )
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(inspect_mixed(&mixed),
-        28 /* terrane-site: src/main.trn:56:13-56:33 */))
+        26 /* terrane-site: src/main.trn:56:13-56:33 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(rows
         .length()))
     );
-    __terrane_raised(reset_clones(), 29 /* terrane-site: src/main.trn:58:5-58:18 */);
+    __terrane_raised(reset_clones(), 27 /* terrane-site: src/main.trn:58:5-58:18 */);
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         mixed; __terrane_raised(take_mixed(__terrane_conversion_input_0),
-        30 /* terrane-site: src/main.trn:59:13-59:35 */) })
+        28 /* terrane-site: src/main.trn:59:13-59:35 */) })
     );
     window = terrane_collection_support::Tuple::<u32>::new(vec![800, 600]);
     reused = __terrane_traced(
         configuration_for(window.clone()),
-        31 /* terrane-site: src/main.trn:61:25-61:50 */,
+        29 /* terrane-site: src/main.trn:61:25-61:50 */,
     );
     repeated = __terrane_traced(
         configuration_for(window),
-        32 /* terrane-site: src/main.trn:62:27-62:52 */,
+        30 /* terrane-site: src/main.trn:62:27-62:52 */,
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(inspect(&reused),
-        33 /* terrane-site: src/main.trn:63:13-63:28 */))
+        31 /* terrane-site: src/main.trn:63:13-63:28 */))
     );
     retained_name = __terrane_raised(
         borrow_name(&reused),
-        34 /* terrane-site: src/main.trn:64:21-64:40 */,
+        32 /* terrane-site: src/main.trn:64:21-64:40 */,
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         reused; __terrane_raised(consume(__terrane_conversion_input_0),
-        35 /* terrane-site: src/main.trn:65:13-65:33 */) })
+        33 /* terrane-site: src/main.trn:65:13-65:33 */) })
     );
     println!("{}", terrane_scalar_support::scalar_text(&retained_name));
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         repeated; __terrane_raised(consume(__terrane_conversion_input_0),
-        36 /* terrane-site: src/main.trn:67:13-67:35 */) })
+        34 /* terrane-site: src/main.trn:67:13-67:35 */) })
     );
     numbers = terrane_collection_support::Tuple::<
         terrane_int_support::Int,
@@ -452,28 +439,28 @@ fn main() {
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         numbers.clone(); __terrane_raised(pair_sum(__terrane_conversion_input_0),
-        37 /* terrane-site: src/main.trn:69:13-69:30 */) })
+        35 /* terrane-site: src/main.trn:69:13-69:30 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         numbers.clone(); __terrane_raised(pair_sum(__terrane_conversion_input_0),
-        38 /* terrane-site: src/main.trn:70:13-70:30 */) })
+        36 /* terrane-site: src/main.trn:70:13-70:30 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         numbers.clone(); __terrane_raised(window_sum(__terrane_conversion_input_0),
-        39 /* terrane-site: src/main.trn:71:13-71:32 */) })
+        37 /* terrane-site: src/main.trn:71:13-71:32 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         numbers; __terrane_raised(window_sum(__terrane_conversion_input_0),
-        40 /* terrane-site: src/main.trn:72:13-72:32 */) })
+        38 /* terrane-site: src/main.trn:72:13-72:32 */) })
     );
     too_short = terrane_collection_support::Tuple::<u32>::new(vec![800]);
     let __terrane_completion_2: TerraneCompletion<()> = (|| {
         let __terrane_try_2: TerraneCompletion<()> = (|| {
             __terrane_traced_completion!(
-                configuration_for(too_short), 41 /* terrane-site: src/main.trn:75:9-75:37 */
+                configuration_for(too_short), 39 /* terrane-site: src/main.trn:75:9-75:37 */
             );
             TerraneCompletion::Normal
         })();
@@ -510,7 +497,7 @@ fn main() {
     let __terrane_completion_3: TerraneCompletion<()> = (|| {
         let __terrane_try_3: TerraneCompletion<()> = (|| {
             __terrane_traced_completion!(
-                configuration_for(too_long), 42 /* terrane-site: src/main.trn:80:9-80:36 */
+                configuration_for(too_long), 40 /* terrane-site: src/main.trn:80:9-80:36 */
             );
             TerraneCompletion::Normal
         })();
@@ -547,13 +534,13 @@ fn main() {
         Ticket,
     >::new(
         vec![
-            __terrane_raised(ticket(), 43 /* terrane-site: src/main.trn:83:23-83:30 */), __terrane_raised(ticket(),
-            44 /* terrane-site: src/main.trn:83:34-83:41 */)
+            __terrane_raised(ticket(), 41 /* terrane-site: src/main.trn:83:23-83:30 */), __terrane_raised(ticket(),
+            42 /* terrane-site: src/main.trn:83:34-83:41 */)
         ],
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         tickets; __terrane_raised(take_pair(__terrane_conversion_input_0),
-        45 /* terrane-site: src/main.trn:84:13-84:36 */) })
+        43 /* terrane-site: src/main.trn:84:13-84:36 */) })
     );
 }

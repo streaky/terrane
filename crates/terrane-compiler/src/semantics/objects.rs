@@ -2669,7 +2669,7 @@ fn validate_object_conformance(
                         .and_then(|method| {
                             if method.parameters.iter().any(|parameter| parameter.borrowed) {
                                 Some("borrowed parameters are deferred")
-                            } else if method.error.is_some() {
+                            } else if method.fallible() {
                                 Some("Result-returning methods are deferred")
                             } else if method.result.contains_borrowed_result() {
                                 Some("borrowed results require native default implementation")
@@ -4000,7 +4000,7 @@ pub(super) fn prepare_type_declarations(
         }
         let mut alias_history = descriptor_construct_alias_history(package, unit);
         let mut functions = Vec::new();
-        collect_type_declarations(&package.identity, unit, &mut alias_history, &mut functions)?;
+        collect_type_declarations(package, unit, &mut alias_history, &mut functions)?;
         for function in &mut functions {
             if function.owner.is_none() {
                 continue;
@@ -4394,7 +4394,7 @@ fn projected_constructor_result(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    constructor: &crate::rust_interop::projection::ProjectedFunction,
+    constructor: &crate::rust_interop::projection::NativeOperation,
 ) -> Result<Option<ValueType>, SemanticFailure> {
     let Some(arguments) = node.children.get(1) else {
         return Ok(None);
@@ -4499,7 +4499,7 @@ fn scoped_receiver_result(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     callee: &SyntaxNode,
-    function: &crate::rust_interop::projection::ProjectedFunction,
+    function: &crate::rust_interop::projection::NativeOperation,
     mut projected: crate::rust_interop::projection::ProjectedType,
 ) -> crate::rust_interop::projection::ProjectedType {
     use crate::rust_interop::projection::{ChainRole, ProjectedType};
@@ -4797,8 +4797,13 @@ fn refine_projected_call_result(
     } else {
         callee
     };
-    let projected_function =
-        projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node));
+    let projected_function = super::calls::resolve_native_call(
+        package,
+        unit,
+        callee,
+        crate::syntax::call_is_unsafe(node),
+    )?
+    .and_then(crate::rust_interop::projection::checked_calls::BoundNativeCall::operation);
     if super::namespaces::function_contract_for_call_with_safety(
         package,
         unit,
@@ -4819,9 +4824,9 @@ fn refine_projected_call_result(
             node,
             crate::syntax::call_is_unsafe(node),
         )
-        && let Some(value_type) = contract.return_type
+        && let Some(value_type) = contract.return_type.as_ref()
     {
-        let mut value_type = match value_type {
+        let mut value_type = match value_type.clone() {
             ValueType::Object(identity) => ValueType::Object(
                 close_written_native_nominal(package, &identity).unwrap_or(identity),
             ),
@@ -4917,14 +4922,19 @@ fn refine_projected_call_result(
             function
                 .parameters
                 .iter()
-                .zip(&arguments.children)
-                .filter_map(|(parameter, argument)| {
+                .enumerate()
+                .filter_map(|(index, parameter)| {
                     let crate::rust_interop::projection::ProjectedType::Generic(name) =
                         &parameter.ty
                     else {
                         return None;
                     };
-                    let value = argument.children.last().unwrap_or(argument);
+                    let value = super::ownership::argument_for_parameter_name(
+                        unit,
+                        arguments,
+                        &parameter.name,
+                        index,
+                    )?;
                     let value_type = infer_value_type(unit, value, &unit.typed_bindings)
                         .ok()
                         .flatten()?;
@@ -5061,13 +5071,11 @@ fn refine_projected_call_result(
                     }
                 }
             }
-            let callback_scoped = unit.functions.iter().any(|contract| {
-                contract.span.start <= node.span.start
-                    && node.span.end <= contract.span.end
-                    && matches!(
-                        contract.return_type,
-                        Some(ValueType::InvocationScopedNative { .. })
-                    )
+            let callback_scoped = unit.containing_function(node.span).is_some_and(|contract| {
+                matches!(
+                    contract.return_type,
+                    Some(ValueType::InvocationScopedNative { .. })
+                )
             });
             if !expression_scoped
                 && !callback_scoped
@@ -5220,7 +5228,7 @@ fn collect_projected_generic_names(
             parameters, result, ..
         } => {
             for parameter in parameters {
-                collect_projected_generic_names(parameter, names);
+                collect_projected_generic_names(&parameter.ty, names);
             }
             collect_projected_generic_names(result, names);
         }
@@ -5247,7 +5255,7 @@ fn collect_projected_generic_names(
 }
 
 fn checked_pointer_integer_candidate(
-    function: &crate::rust_interop::projection::ProjectedFunction,
+    function: &crate::rust_interop::projection::NativeOperation,
     explicit: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
     bindings: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
     bounds: &[PendingProjectedBound],
@@ -5280,8 +5288,7 @@ fn checked_pointer_integer_candidate(
     };
     if parameter.borrowed
         || function.receiver != Some(Receiver::Borrow)
-        || function.is_async
-        || function.into_future
+        || !function.immediate()
         || function.destination_result.is_some()
         || !function.receiver_bounds.is_empty()
         || !function.operation_owner_generics.is_empty()
@@ -5325,7 +5332,10 @@ fn checked_pointer_integer_candidate(
     if result_generics.contains(name) || type_uses_input(&function.result.rust_type()) {
         return None;
     }
-    (!function.error.as_deref().is_some_and(type_uses_input)
+    (!function
+        .native_failure()
+        .error_type()
+        .is_some_and(type_uses_input)
         && !function.generic_parameters[0]
             .rust_bounds
             .iter()
@@ -5423,7 +5433,7 @@ fn receiver_input_bounds(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     callee: &SyntaxNode,
-    function: &crate::rust_interop::projection::ProjectedFunction,
+    function: &crate::rust_interop::projection::NativeOperation,
     replacements: &BTreeMap<String, String>,
     bindings: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
     callable_lifetimes: &BTreeSet<String>,
@@ -5613,18 +5623,7 @@ fn projected_specialization_count(package: &SemanticPackage) -> usize {
 fn specialize_projected_result_batch(
     package: &mut SemanticPackage,
 ) -> Result<Option<(usize, Span)>, SemanticFailure> {
-    for unit_index in 0..package.units.len() {
-        let plans = {
-            let unit = &package.units[unit_index];
-            resolve_callback_function_results(package, unit)
-                .into_iter()
-                .map(|(span, result)| ((span.file, span.start, span.end), result.value_type))
-                .collect::<Vec<_>>()
-        };
-        package.units[unit_index]
-            .invocation_scoped_function_results
-            .extend(plans);
-    }
+    resolve_callback_function_results(package);
     let mut pending = Vec::new();
     for (unit_index, unit) in package.units.iter().enumerate() {
         if let Err(error) = collect_projected_destinations(
@@ -6131,31 +6130,22 @@ fn oracle_diagnostic_summary(message: &str) -> String {
 }
 
 fn merge_projected_callback_shape(
-    template: &crate::rust_interop::projection::ProjectedType,
+    template: &mut crate::rust_interop::projection::ProjectedType,
     actual: &crate::rust_interop::projection::ProjectedType,
-) -> crate::rust_interop::projection::ProjectedType {
+) {
     use crate::rust_interop::projection::ProjectedType;
     let (
         ProjectedType::Callback {
-            carrier,
-            rust_name,
             native_bound,
-            native_method,
             native_result,
-            native_substitutions,
             parameters: template_parameters,
-            admitted_shapes: template_admitted_shapes,
             result: template_result,
-            parameters_destination_selected,
-            parameter_rust_types,
-            retained,
-            send,
-            sync,
+            is_async: template_async,
+            invocation_mode: template_mode,
             ..
         },
         ProjectedType::Callback {
             parameters,
-            parameter_borrows,
             result,
             is_async,
             invocation_mode,
@@ -6163,73 +6153,63 @@ fn merge_projected_callback_shape(
         },
     ) = (template, actual)
     else {
-        return actual.clone();
+        return;
     };
-    let mut parameter_replacements = template_parameters
+    let parameter_replacements = template_parameters
         .iter()
         .zip(parameters)
         .filter_map(|(template, actual)| {
-            let ProjectedType::Generic(name) = template else {
+            let ProjectedType::Generic(name) = &template.ty else {
                 return None;
             };
-            Some((name.clone(), actual.rust_type()))
+            Some((name.clone(), actual.ty.rust_type()))
         })
         .collect::<BTreeMap<_, _>>();
-    for (native, actual) in parameter_rust_types.iter().zip(parameters) {
-        let mut generic = native.trim();
-        if let Some(rest) = generic.strip_prefix('&') {
-            generic = rest.trim_start();
-            if generic.starts_with('\'') {
-                generic = generic
-                    .split_once(char::is_whitespace)
-                    .map_or(generic, |(_, rest)| rest.trim_start());
-            }
-            generic = generic.strip_prefix("mut ").unwrap_or(generic);
+    // The selected native signature supplies access and view storage; a
+    // source function supplies only the concrete payload of an open slot.
+    for (input, actual) in template_parameters.iter_mut().zip(parameters) {
+        if input.ty.contains_open_generic() {
+            input.ty.clone_from(&actual.ty);
+            input.normalize();
         }
-        if generic
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_')
-            && generic.chars().next().is_some_and(char::is_uppercase)
-        {
-            parameter_replacements
-                .entry(generic.to_owned())
-                .or_insert_with(|| actual.rust_type());
+        if !parameter_replacements.is_empty() {
+            input.rust_type = crate::rust_ir::instantiate_rust_generics(
+                &input.rust_type,
+                &parameter_replacements,
+            );
         }
     }
-    ProjectedType::Callback {
-        carrier: *carrier,
-        rust_name: rust_name.clone(),
-        native_bound: native_bound
-            .as_ref()
-            .map(|bound| crate::rust_ir::instantiate_rust_generics(bound, &parameter_replacements)),
-        native_method: native_method.clone(),
-        native_result: native_result.as_ref().map(|result| {
-            crate::rust_ir::instantiate_rust_generics(result, &parameter_replacements)
-        }),
-        native_substitutions: native_substitutions.clone(),
-        admitted_shapes: template_admitted_shapes.clone(),
-        parameters_destination_selected: *parameters_destination_selected,
-        parameters: parameters.clone(),
-        parameter_borrows: parameter_borrows.clone(),
-        parameter_rust_types: parameter_rust_types
-            .iter()
-            .map(|rust_type| {
-                crate::rust_ir::instantiate_rust_generics(rust_type, &parameter_replacements)
-            })
-            .collect(),
-        result: if matches!(
-            template_result.as_ref(),
-            ProjectedType::InvocationScoped { .. }
-        ) {
-            template_result.clone()
-        } else {
-            result.clone()
-        },
-        invocation_mode: *invocation_mode,
-        is_async: *is_async,
-        retained: *retained,
-        send: *send,
-        sync: *sync,
+    if !parameter_replacements.is_empty() {
+        for native in [native_bound, native_result].into_iter().flatten() {
+            *native = crate::rust_ir::instantiate_rust_generics(native, &parameter_replacements);
+        }
+    }
+    if !matches!(
+        template_result.as_ref(),
+        ProjectedType::InvocationScoped { .. }
+    ) {
+        template_result.clone_from(result);
+    }
+    *template_async = *is_async;
+    *template_mode = *invocation_mode;
+}
+
+impl ProjectedCallSpecialization {
+    pub(crate) fn lends_callback(&self, index: usize) -> bool {
+        self.direct_projected_call
+            && matches!(
+                self.value_parameters.get(index),
+                Some(Some(ValueType::Function(_, _, effects))) if effects.borrowed_environment
+            )
+            && matches!(
+                self.projected_parameters
+                    .get(index)
+                    .map(|parameter| &parameter.ty),
+                Some(crate::rust_interop::projection::ProjectedType::Callback {
+                    invocation_local: true,
+                    ..
+                })
+            )
     }
 }
 
@@ -6279,9 +6259,9 @@ fn merge_projected_callback_value_shape(
     }
 }
 
-fn validate_projected_callback_source_shape(
+fn select_projected_callback_source_shape(
     package: &SemanticPackage,
-    projected: &crate::rust_interop::projection::ProjectedType,
+    projected: &mut crate::rust_interop::projection::ProjectedType,
     actual: &ValueType,
 ) -> Result<(), String> {
     use crate::rust_interop::projection::ProjectedType;
@@ -6300,39 +6280,51 @@ fn validate_projected_callback_source_shape(
         _ => return Err(format!("expected a callback, actual `{actual}`")),
     };
     let shapes = if admitted_shapes.is_empty() {
-        std::slice::from_ref(parameters)
+        std::slice::from_mut(parameters)
     } else {
-        admitted_shapes.as_slice()
+        admitted_shapes.as_mut_slice()
     };
-    let accepted = actual_async == *is_async
-        && shapes.iter().any(|shape| {
-            if shape.len() != actual_parameters.len() {
-                return false;
-            }
-            let mut bindings = BTreeMap::new();
-            shape
-                .iter()
-                .zip(actual_parameters)
-                .all(|(expected, actual)| {
-                    let Some(expected) = closed_projected_value_type(package, expected) else {
-                        return false;
-                    };
-                    let expected = &expected;
-                    let actual = actual.value_type_ref();
-                    // Borrow authority and exact native producer types are checked
-                    // by the selected callback ABI; match payload shapes here.
-                    let actual = match actual {
-                        ValueType::Reference(inner)
-                        | ValueType::MutableReference(inner)
-                        | ValueType::SharedReference(inner) => inner.value_type_ref(),
-                        _ => actual,
-                    };
-                    value_types_compatible(&[], expected, actual)
-                        && super::calls::bind_projected_generics(expected, actual, &mut bindings)
-                            .is_ok()
-                })
-        });
-    if accepted {
+    let accepted = shapes.iter_mut().position(|shape| {
+        if actual_async != *is_async || shape.len() != actual_parameters.len() {
+            return false;
+        }
+        let mut bindings = BTreeMap::new();
+        shape
+            .iter_mut()
+            .zip(actual_parameters)
+            .all(|(input, actual)| {
+                // A written exact integer can keep the native width instead
+                // of widening to int. Never change a borrowed input's ABI.
+                if !input.native_reference()
+                    && matches!(input.ty, ProjectedType::Int | ProjectedType::RustInt(_))
+                    && let ValueType::Scalar(scalar) = actual.value_type_ref()
+                    && let Some(width) = integer_rust_type(&input.ty)
+                    && scalar.rust_type() == Some(width)
+                {
+                    input.ty = ProjectedType::FixedInt(width.to_owned());
+                }
+                let Some(expected) = closed_projected_value_type(package, &input.ty) else {
+                    return false;
+                };
+                let expected = &expected;
+                let actual = actual.value_type_ref();
+                // Borrow authority and exact native producer types are checked
+                // by the selected callback ABI; match payload shapes here.
+                let actual = match actual {
+                    ValueType::Reference(inner)
+                    | ValueType::MutableReference(inner)
+                    | ValueType::SharedReference(inner) => inner.value_type_ref(),
+                    _ => actual,
+                };
+                value_types_compatible(&[], expected, actual)
+                    && super::calls::bind_projected_generics(expected, actual, &mut bindings)
+                        .is_ok()
+            })
+    });
+    if let Some(index) = accepted {
+        if !admitted_shapes.is_empty() {
+            *parameters = std::mem::take(admitted_shapes).swap_remove(index);
+        }
         return Ok(());
     }
     let shapes = shapes
@@ -6340,7 +6332,7 @@ fn validate_projected_callback_source_shape(
         .map(|shape| {
             let parameters = shape
                 .iter()
-                .map(ProjectedType::terrane_name)
+                .map(|input| input.ty.terrane_name())
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("({parameters})")
@@ -6433,8 +6425,13 @@ fn contextual_scoped_replacements(
             }
         }
         for child in &node.children {
-            collect(unit, child, template_arguments, replacements);
+            if !is_function_node(child) {
+                collect(unit, child, template_arguments, replacements);
+            }
         }
+    }
+    if !template.contains('<') {
+        return BTreeMap::new();
     }
     let template_arguments = crate::rust_ir::rust_type_arguments(template);
     let mut replacements = BTreeMap::new();
@@ -6500,7 +6497,6 @@ fn projected_call_result<'a>(
     )
 }
 
-#[derive(Clone)]
 struct CallbackFunctionResult {
     projected: crate::rust_interop::projection::ProjectedType,
     value_type: ValueType,
@@ -6511,28 +6507,7 @@ fn callback_expression_result(
     unit: &SemanticUnit,
     node: &SyntaxNode,
 ) -> Option<CallbackFunctionResult> {
-    let mut node = node;
-    while node.kind == SyntaxKind::GroupExpression {
-        node = node.children.first()?;
-    }
-    if node.kind == SyntaxKind::CallExpression
-        && let Some(callee) = node.children.first()
-        && callee.kind == SyntaxKind::Name
-        && unit.functions.iter().any(|contract| {
-            contract.name == node_text(&unit.source, callee)
-                && matches!(
-                    contract.return_type,
-                    Some(ValueType::InvocationScopedNative {
-                        concrete: false,
-                        ..
-                    })
-                )
-        })
-    {
-        // A call within the same unresolved scoped-function graph contributes no new concrete
-        // producer. Concrete return sites in that graph establish the converged result.
-        return None;
-    }
+    let node = ungrouped_expression(node);
     let value_type = unit
         .selected_expression_types
         .get(&(node.span.file, node.span.start, node.span.end))
@@ -6542,6 +6517,9 @@ fn callback_expression_result(
                 .ok()
                 .flatten()
         })?;
+    let ValueType::InvocationScopedNative { concrete: true, .. } = value_type else {
+        return None;
+    };
     let projected = projected_call_result(package, unit, node)
         .or_else(|| destination_projected_type(package, &value_type).ok())?;
     Some(CallbackFunctionResult {
@@ -6555,10 +6533,7 @@ fn forwarded_callback_function_span(
     value: &SyntaxNode,
     visited_bindings: &mut BTreeSet<(u32, usize, usize)>,
 ) -> Option<Span> {
-    let mut value = value;
-    while value.kind == SyntaxKind::GroupExpression {
-        value = value.children.first()?;
-    }
+    let value = ungrouped_expression(value);
     if value.kind == SyntaxKind::CallExpression
         && let Some(callee) = value.children.first()
         && callee.kind == SyntaxKind::Name
@@ -6571,32 +6546,25 @@ fn forwarded_callback_function_span(
                 ..
             })
         )
-        && find_node_by_span(&unit.tree.root, contract.span)
-            .is_some_and(|node| node.kind == SyntaxKind::FunctionDeclaration)
     {
         return Some(contract.span);
     }
     if value.kind != SyntaxKind::Name {
         return None;
     }
-    let binding = unit
-        .typed_bindings
-        .iter()
-        .filter(|binding| {
-            binding.name == node_text(&unit.source, value)
-                && binding.is_visible_at(unit.source.id(), value.span.start)
-        })
-        .max_by_key(|binding| binding.visible_from)?;
+    let binding = unit.visible_binding_in(
+        &unit.typed_bindings,
+        node_text(&unit.source, value),
+        value.span.start,
+    )?;
     let key = (binding.span.file, binding.span.start, binding.span.end);
     if !visited_bindings.insert(key) {
         return None;
     }
-    let declaration = find_node_by_span(&unit.tree.root, binding.span)?;
-    let initializer = declaration.children.last()?;
+    let initializer = find_binding_initializer(&unit.tree.root, binding.span)?;
     forwarded_callback_function_span(unit, initializer, visited_bindings)
 }
 
-#[derive(Clone)]
 struct CallbackFunctionFacts {
     span: Span,
     direct_results: Vec<CallbackFunctionResult>,
@@ -6608,11 +6576,17 @@ fn collect_callback_function_facts(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     facts: &mut CallbackFunctionFacts,
+    declarations: &BTreeMap<Span, (&SemanticUnit, &SyntaxNode)>,
 ) {
+    if node.span != facts.span && is_function_node(node) {
+        return;
+    }
     if node.kind == SyntaxKind::ReturnStatement
         && let Some(value) = node.children.first()
     {
-        if let Some(span) = forwarded_callback_function_span(unit, value, &mut BTreeSet::new()) {
+        if let Some(span) = forwarded_callback_function_span(unit, value, &mut BTreeSet::new())
+            && declarations.contains_key(&span)
+        {
             facts.forwarded_returns.push(span);
         } else if let Some(result) = callback_expression_result(package, unit, value) {
             facts.direct_results.push(result);
@@ -6620,33 +6594,8 @@ fn collect_callback_function_facts(
         return;
     }
     for child in &node.children {
-        collect_callback_function_facts(package, unit, child, facts);
+        collect_callback_function_facts(package, unit, child, facts, declarations);
     }
-}
-
-fn anonymous_callback_node<'a>(
-    unit: &'a SemanticUnit,
-    value: &'a SyntaxNode,
-) -> Option<&'a SyntaxNode> {
-    if value.kind == SyntaxKind::AnonymousFunction {
-        return Some(value);
-    }
-    if value.kind != SyntaxKind::Name {
-        return None;
-    }
-    let name = node_text(&unit.source, value);
-    let binding = unit
-        .typed_bindings
-        .iter()
-        .filter(|binding| {
-            binding.name == name && binding.is_visible_at(unit.source.id(), value.span.start)
-        })
-        .max_by_key(|binding| binding.visible_from)?;
-    let binding = find_node_by_span(&unit.tree.root, binding.span)?;
-    binding
-        .children
-        .iter()
-        .find(|child| child.kind == SyntaxKind::AnonymousFunction)
 }
 
 pub(super) fn same_projected_native_family(
@@ -6677,7 +6626,7 @@ fn contextual_results(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    results: &mut BTreeMap<(u32, usize, usize), Vec<CallbackFunctionResult>>,
+    results: &mut BTreeMap<Span, Vec<CallbackFunctionResult>>,
 ) {
     use crate::rust_interop::projection::ProjectedType;
     if node.kind == SyntaxKind::CallExpression
@@ -6685,7 +6634,7 @@ fn contextual_results(
         && let Some(function) =
             projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
     {
-        for (parameter, argument) in function.parameters.iter().zip(&arguments.children) {
+        for (index, parameter) in function.parameters.iter().enumerate() {
             let ProjectedType::Callback {
                 result,
                 native_result,
@@ -6712,24 +6661,34 @@ fn contextual_results(
                 continue;
             }
             let native = native_result.as_ref().unwrap_or(rust_type);
-            let value = argument.children.last().unwrap_or(argument);
-            if value.kind != SyntaxKind::Name {
-                continue;
-            }
-            let Some(contract) =
-                resolved_function_contract(unit, node_text(&unit.source, value), value.span.start)
-            else {
+            let Some(value) = super::bindings::projected_argument_for_parameter(
+                unit,
+                &function.parameters,
+                arguments,
+                index,
+            ) else {
                 continue;
             };
-            let base = owned.rust_type();
+            let Some(contract) = super::bindings::callback_contract(package, unit, value) else {
+                continue;
+            };
+            if contract.is_anonymous
+                || !matches!(
+                    contract.return_type,
+                    Some(ValueType::InvocationScopedNative { .. })
+                )
+            {
+                continue;
+            }
+            let mut base = owned.rust_type();
+            if let Some(index) = base.find('<') {
+                base.truncate(index);
+            }
             let value_type = ValueType::InvocationScopedNative {
                 rust_type: native.clone(),
                 concrete: true,
                 family: ObjectIdentity::new(unit.namespace.clone(), name.clone())
-                    .with_native_projection(
-                        base.split_once('<')
-                            .map_or(base.clone(), |(base, _)| base.to_owned()),
-                    ),
+                    .with_native_projection(base),
                 lifetimes: lifetimes.clone(),
                 expression_scoped: false,
                 region: None,
@@ -6739,7 +6698,7 @@ fn contextual_results(
                 rust_type.clone_from(native);
             }
             results
-                .entry((contract.span.file, contract.span.start, contract.span.end))
+                .entry(contract.span)
                 .or_default()
                 .push(CallbackFunctionResult {
                     projected,
@@ -6751,171 +6710,122 @@ fn contextual_results(
         contextual_results(package, unit, child, results);
     }
 }
-fn resolve_callback_function_results(
+
+fn scoped_result_declarations(
     package: &SemanticPackage,
-    unit: &SemanticUnit,
-) -> Vec<(Span, CallbackFunctionResult)> {
-    let mut contexts = BTreeMap::new();
-    contextual_results(package, unit, &unit.tree.root, &mut contexts);
-    let mut facts = unit
-        .functions
+) -> BTreeMap<Span, (&SemanticUnit, &SyntaxNode)> {
+    package
+        .units
         .iter()
-        .filter(|contract| {
-            matches!(
-                contract.return_type,
-                Some(ValueType::InvocationScopedNative {
-                    concrete: false,
-                    ..
-                })
-            )
-        })
-        .filter_map(|contract| {
-            let function = find_node_by_span(&unit.tree.root, contract.span)?;
-            let mut facts = CallbackFunctionFacts {
-                span: contract.span,
-                direct_results: Vec::new(),
-                forwarded_returns: Vec::new(),
-            };
-            collect_callback_function_facts(package, unit, function, &mut facts);
-            // A scoped function's consumer selects its result, even when the
-            // producer is a different native builder closed through Into.
-            if let Some(context) =
-                contexts.get(&(contract.span.file, contract.span.start, contract.span.end))
-            {
-                facts.direct_results.clone_from(context);
-            }
-            for result in &mut facts.direct_results {
-                contextualize_callback_value_type(unit, &mut result.value_type, &[contract.span]);
-            }
-            Some(facts)
-        })
-        .collect::<Vec<_>>();
-    facts.sort_by_key(|facts| (facts.span.file, facts.span.start, facts.span.end));
-    let mut candidates = facts
-        .iter()
-        .map(|facts| {
-            facts.direct_results.iter().fold(
-                Vec::<CallbackFunctionResult>::new(),
-                |mut results, result| {
-                    if !results.iter().any(|candidate| {
-                        same_projected_native_family(&candidate.projected, &result.projected)
-                    }) {
-                        results.push(result.clone());
-                    }
-                    results
-                },
-            )
-        })
-        .collect::<Vec<_>>();
-    loop {
-        let previous = candidates.clone();
-        for (index, function) in facts.iter().enumerate() {
-            for forwarded in &function.forwarded_returns {
-                let Some(callee) = facts.iter().position(|facts| facts.span == *forwarded) else {
-                    continue;
+        .filter(|unit| !unit.bundled || !unit.namespace.starts_with("/deps/"))
+        .flat_map(|unit| {
+            unit.local_functions().filter_map(move |contract| {
+                let Some(ValueType::InvocationScopedNative {
+                    concrete: false, ..
+                }) = &contract.return_type
+                else {
+                    return None;
                 };
-                for result in &previous[callee] {
-                    if !candidates[index].iter().any(|candidate| {
-                        same_projected_native_family(&candidate.projected, &result.projected)
-                    }) {
-                        candidates[index].push(result.clone());
-                    }
-                }
-            }
-        }
-        if candidates
-            .iter()
-            .zip(&previous)
-            .all(|(current, previous)| current.len() == previous.len())
-        {
-            break;
-        }
-    }
-    facts
-        .into_iter()
-        .zip(candidates)
-        .filter_map(|(facts, mut candidates)| {
-            (candidates.len() == 1).then(|| (facts.span, candidates.remove(0)))
+                let node = find_node_by_span(&unit.tree.root, contract.span)?;
+                is_function_node(node).then_some((contract.span, (unit, node)))
+            })
         })
         .collect()
 }
 
-fn projected_callback_function_result(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    value: &SyntaxNode,
-) -> Option<CallbackFunctionResult> {
-    let name = node_text(&unit.source, value);
-    let span = resolved_function_contract(unit, name, value.span.start)?.span;
-    let value_type = unit
-        .invocation_scoped_function_results
-        .get(&(span.file, span.start, span.end))?
-        .clone();
-    let projected = destination_projected_type(package, &value_type).ok()?;
-    Some(CallbackFunctionResult {
-        projected,
-        value_type,
-    })
-}
-
-fn contextualize_callback_value_type(
-    unit: &SemanticUnit,
-    value_type: &mut ValueType,
-    callback_spans: &[Span],
-) {
-    fn collect(
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        template_arguments: &[String],
-        replacements: &mut BTreeMap<String, String>,
-    ) {
-        if let Ok(Some(ValueType::InvocationScopedNative {
-            rust_type: actual, ..
-        })) = infer_value_type(unit, node, &unit.typed_bindings)
-        {
-            let actual_arguments = crate::rust_ir::rust_type_arguments(&actual);
-            if actual_arguments.len() == template_arguments.len() {
-                for (template, actual) in template_arguments.iter().zip(actual_arguments) {
-                    if template
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-                        && template != &actual
-                    {
-                        replacements.entry(template.clone()).or_insert(actual);
-                    }
+// A callback's selecting call and any forwarding helpers need not be in
+// the declaration's file. Solve the source graph once per specialization
+// round; native declarations are producers, never forwarding edges.
+fn resolve_callback_function_results(package: &mut SemanticPackage) {
+    if package.projection.dependencies.is_empty() {
+        return;
+    }
+    let declarations = scoped_result_declarations(package);
+    if declarations.is_empty() {
+        return;
+    }
+    let mut contexts = BTreeMap::new();
+    for unit in &package.units {
+        contextual_results(package, unit, &unit.tree.root, &mut contexts);
+    }
+    let mut callers = BTreeMap::<Span, Vec<Span>>::new();
+    let mut pending = Vec::new();
+    for (&span, &(unit, node)) in &declarations {
+        let mut facts = CallbackFunctionFacts {
+            span,
+            direct_results: Vec::new(),
+            forwarded_returns: Vec::new(),
+        };
+        collect_callback_function_facts(package, unit, node, &mut facts, &declarations);
+        for callee in facts.forwarded_returns {
+            callers.entry(callee).or_default().push(span);
+        }
+        // A selected native destination can require conversion from one
+        // builder type (including opaque macro expansions). It must never
+        // hide a conflict between distinct producers in this body.
+        let results = match contexts.remove(&span) {
+            Some(context)
+                if facts.direct_results.windows(2).all(|pair| {
+                    same_projected_native_family(&pair[0].projected, &pair[1].projected)
+                }) =>
+            {
+                context
+            }
+            _ => facts.direct_results,
+        };
+        for mut result in results {
+            if let ValueType::InvocationScopedNative { rust_type, .. } = &mut result.value_type {
+                let replacements = contextual_scoped_replacements(unit, node, rust_type);
+                if !replacements.is_empty() {
+                    *rust_type =
+                        crate::rust_ir::instantiate_rust_generics(rust_type, &replacements);
                 }
             }
-        }
-        for child in &node.children {
-            collect(unit, child, template_arguments, replacements);
+            pending.push((span, result));
         }
     }
-
-    let ValueType::InvocationScopedNative { rust_type, .. } = value_type else {
-        return;
-    };
-    let template_arguments = crate::rust_ir::rust_type_arguments(rust_type);
-    let mut replacements = BTreeMap::new();
-    for span in callback_spans {
-        if let Some(function) = find_node_by_span(&unit.tree.root, *span) {
-            collect(unit, function, &template_arguments, &mut replacements);
+    // Forward candidate indices, not cloned projected types. A second
+    // distinct candidate proves a conflict, including through recursion.
+    let mut candidates = BTreeMap::<Span, Option<usize>>::new();
+    let mut work = Vec::new();
+    for (index, (span, result)) in pending.iter().enumerate() {
+        work.push(*span);
+        while let Some(target) = work.pop() {
+            match candidates.entry(target) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(Some(index));
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    let Some(previous) = *slot.get() else {
+                        continue;
+                    };
+                    if same_projected_native_family(
+                        &pending[previous].1.projected,
+                        &result.projected,
+                    ) {
+                        continue;
+                    }
+                    slot.insert(None);
+                }
+            }
+            if let Some(forward) = callers.get(&target) {
+                work.extend_from_slice(forward);
+            }
         }
     }
-    *rust_type = crate::rust_ir::instantiate_rust_generics(rust_type, &replacements);
-}
-
-fn substitute_native_type_parameters(
-    value_type: &mut ValueType,
-    bindings: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
-) {
-    let ValueType::InvocationScopedNative { rust_type, .. } = value_type else {
-        return;
-    };
-    let replacements = bindings
-        .iter()
-        .map(|(name, projected)| (name.clone(), projected.rust_type()))
-        .collect();
-    *rust_type = crate::rust_ir::instantiate_rust_generics(rust_type, &replacements);
+    for unit in &mut package.units {
+        unit.invocation_scoped_function_results.clear();
+        for (&span, index) in &candidates {
+            let key = super::bindings::span_key(span);
+            if let Some(index) = index
+                && (span.file == unit.source.id()
+                    || unit.function_contracts_by_span.contains_key(&key))
+            {
+                unit.invocation_scoped_function_results
+                    .insert(key, pending[*index].1.value_type.clone());
+            }
+        }
+    }
 }
 
 fn native_generic_argument(
@@ -7570,13 +7480,13 @@ fn specialize_projected_destination(
     }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
-        && let Ok(Some(binding)) = super::bindings::projected_function_binding_for_call(
+        && let Some(binding) = super::calls::resolve_native_call(
             package,
             unit,
             callee,
             crate::syntax::call_is_unsafe(node),
-        )
-        && let function = binding.operation.as_ref()
+        )?
+        && let Some(function) = binding.operation()
         && (function.conditional_factory.is_some()
             || function.scoped_await.is_some()
             || function
@@ -7609,6 +7519,9 @@ fn specialize_projected_destination(
                     parameter.ty,
                     crate::rust_interop::projection::ProjectedType::Callback {
                         native_result: Some(_),
+                        ..
+                    } | crate::rust_interop::projection::ProjectedType::Callback {
+                        invocation_local: true,
                         ..
                     }
                 )
@@ -7707,13 +7620,14 @@ fn specialize_projected_destination(
         } else {
             function.clone()
         };
-        function.result = specialize_owner(&function.result);
-        function.rust_generic_arguments = function
+        let invocation = std::sync::Arc::make_mut(&mut function.invocation);
+        invocation.result = specialize_owner(&invocation.result);
+        invocation.rust_generic_arguments = invocation
             .rust_generic_arguments
             .iter()
             .map(&specialize_owner)
             .collect();
-        for parameter in &mut function.parameters {
+        for parameter in &mut invocation.parameters {
             parameter.ty = specialize_owner(&parameter.ty);
             parameter.generic_bounds = parameter
                 .generic_bounds
@@ -7726,7 +7640,7 @@ fn specialize_projected_destination(
                 *associated_type.ty = specialize_owner(&associated_type.ty);
             }
         }
-        for generic in &mut function.generic_parameters {
+        for generic in &mut invocation.generic_parameters {
             generic.rust_bounds = generic
                 .rust_bounds
                 .iter()
@@ -7763,40 +7677,23 @@ fn specialize_projected_destination(
         for (parameter_index, (parameter, projected_parameter)) in contract
             .parameters
             .iter()
-            .zip(&function.parameters)
+            .zip(&mut invocation.parameters)
             .enumerate()
         {
-            let argument = arguments
-                .children
-                .iter()
-                .find(|argument| {
-                    argument.children.first().is_some_and(|name| {
-                        name.kind == SyntaxKind::Name
-                            && argument.children.len() > 1
-                            && node_text(&unit.source, name) == parameter.name
-                    })
-                })
-                .or_else(|| {
-                    arguments
-                        .children
-                        .iter()
-                        .filter(|argument| {
-                            !argument.children.first().is_some_and(|name| {
-                                name.kind == SyntaxKind::Name && argument.children.len() > 1
-                            })
-                        })
-                        .nth(parameter_index)
-                });
-            let Some(argument) = argument else {
+            let Some(value) = super::ownership::argument_for_parameter_name(
+                unit,
+                arguments,
+                &parameter.name,
+                parameter_index,
+            ) else {
                 continue;
             };
-            let value = argument.children.last().unwrap_or(argument);
             let actual_projected =
                 projected_call_result(package, unit, value).filter(|projected| {
                     // A symbolic native result is not proof of an input ABI. Prefer
                     // the source binding's closed type when selecting a generic loan;
                     // the connected native graph still checks deferred owner constraints.
-                    function.chain_role.is_none()
+                    invocation.chain_role.is_none()
                         || projected_parameter.generic_parameter.is_none()
                         || !projected.contains_open_generic()
                 });
@@ -7845,26 +7742,26 @@ fn specialize_projected_destination(
                 &projected_parameter.ty,
                 crate::rust_interop::projection::ProjectedType::Callback { .. }
             ) {
-                validate_projected_callback_source_shape(package, &projected_parameter.ty, &actual)
-                    .map_err(|reason| failure(&unit.source, "T0129", reason, value.span))?;
+                select_projected_callback_source_shape(
+                    package,
+                    &mut projected_parameter.ty,
+                    &actual,
+                )
+                .map_err(|reason| failure(&unit.source, "T0129", reason, value.span))?;
             }
             if let (
                 crate::rust_interop::projection::ProjectedType::Callback {
                     parameters_destination_selected,
                     native_result: Some(_),
-                    native_substitutions: callback_native_substitutions,
                     result: projected_callback_result,
                     ..
                 },
-                _,
                 ValueType::Function(..) | ValueType::AsyncFunction(..),
-            ) = (
-                &projected_parameter.ty,
-                projected_parameter.generic_parameter.as_ref(),
-                &actual,
-            ) && actual_invocation_scoped_callback
+            ) = (&projected_parameter.ty, &actual)
+                && actual_invocation_scoped_callback
             {
-                if anonymous_callback_node(unit, value).is_some() {
+                let source = super::bindings::callback_contract(package, unit, value);
+                if source.is_some_and(|contract| contract.is_anonymous) {
                     return Err(failure(
                         &unit.source,
                         "T0129",
@@ -7873,8 +7770,11 @@ fn specialize_projected_destination(
                     ));
                 }
                 let destination_selected_parameters = *parameters_destination_selected;
-                let Some(actual_callback_result) =
-                    projected_callback_function_result(package, unit, value)
+                let callback_region =
+                    source.map(|contract| super::bindings::span_key(contract.span));
+                let Some(actual_projected_result) = callback_region
+                    .and_then(|key| unit.invocation_scoped_function_results.get(&key))
+                    .and_then(|result| destination_projected_type(package, result).ok())
                 else {
                     return Err(failure(
                         &unit.source,
@@ -7883,25 +7783,17 @@ fn specialize_projected_destination(
                         value.span,
                     ));
                 };
-                let actual_projected_result = Some(actual_callback_result.projected.clone());
-                let mut callback_value_type = actual_callback_result.value_type;
-                substitute_native_type_parameters(
-                    &mut callback_value_type,
-                    callback_native_substitutions,
-                );
                 if let (
                     crate::rust_interop::projection::ProjectedType::InvocationScoped {
                         name: expected_name,
                         ..
                     },
-                    Some(crate::rust_interop::projection::ProjectedType::InvocationScoped {
+                    crate::rust_interop::projection::ProjectedType::InvocationScoped {
                         name: actual_name,
                         ..
-                    }),
-                ) = (
-                    projected_callback_result.as_ref(),
-                    actual_projected_result.as_ref(),
-                ) && expected_name != actual_name
+                    },
+                ) = (projected_callback_result.as_ref(), &actual_projected_result)
+                    && expected_name != actual_name
                 {
                     return Err(failure(
                         &unit.source,
@@ -7914,9 +7806,7 @@ fn specialize_projected_destination(
                 }
                 bind_projected_native_generics(
                     projected_callback_result,
-                    actual_projected_result
-                        .as_ref()
-                        .expect("callback convergence was checked above"),
+                    &actual_projected_result,
                     &mut native_bindings,
                 )
                 .map_err(|reason| {
@@ -7948,14 +7838,24 @@ fn specialize_projected_destination(
                         value.span,
                     )
                 })?;
-                let mut callback = match &actual {
+                callback_value_bindings.insert(
+                    parameter_index,
+                    merge_projected_callback_value_shape(
+                        &expected,
+                        &actual,
+                        Some(&actual_projected_result),
+                        &unit.namespace,
+                        callback_region,
+                    ),
+                );
+                let callback = match &actual {
                     ValueType::Function(parameters, result, _) => destination_projected_callback(
                         package,
                         parameters,
                         result,
                         false,
                         true,
-                        actual_projected_result.clone(),
+                        Some(actual_projected_result),
                     ),
                     ValueType::AsyncFunction(parameters, result, transferability, _) => {
                         destination_projected_callback(
@@ -7964,7 +7864,7 @@ fn specialize_projected_destination(
                             result,
                             true,
                             *transferability != TaskTransferability::Local,
-                            actual_projected_result.clone(),
+                            Some(actual_projected_result),
                         )
                     }
                     _ => unreachable!("callback pattern checked above"),
@@ -7977,44 +7877,7 @@ fn specialize_projected_destination(
                         value.span,
                     )
                 })?;
-                if let (
-                    crate::rust_interop::projection::ProjectedType::Callback {
-                        native_bound: template_bound,
-                        native_method: template_method,
-                        native_result: template_result,
-                        native_substitutions: template_substitutions,
-                        ..
-                    },
-                    crate::rust_interop::projection::ProjectedType::Callback {
-                        native_bound,
-                        native_method,
-                        native_result,
-                        native_substitutions,
-                        ..
-                    },
-                ) = (&projected_parameter.ty, &mut callback)
-                {
-                    native_bound.clone_from(template_bound);
-                    native_method.clone_from(template_method);
-                    native_result.clone_from(template_result);
-                    native_substitutions.clone_from(template_substitutions);
-                }
                 callback_bindings.insert(parameter_index, callback);
-                let callback_region = unit
-                    .functions
-                    .iter()
-                    .find(|contract| contract.name == node_text(&unit.source, value))
-                    .map(|contract| (contract.span.file, contract.span.start, contract.span.end));
-                callback_value_bindings.insert(
-                    parameter_index,
-                    merge_projected_callback_value_shape(
-                        &expected,
-                        &actual,
-                        actual_projected_result.as_ref(),
-                        &unit.namespace,
-                        callback_region,
-                    ),
-                );
                 continue;
             }
             let destination_selected_parameters = matches!(
@@ -8035,7 +7898,25 @@ fn specialize_projected_destination(
                     true,
                 )
             } else {
-                super::calls::bind_projected_generics(&expected, &actual, &mut value_bindings)
+                // Infer the native type from the place being lent. The call
+                // contract independently checks authority over that place.
+                let (expected, actual) = match &expected {
+                    ValueType::Reference(inner) | ValueType::MutableReference(inner) => {
+                        let actual = match &actual {
+                            ValueType::Reference(place)
+                            | ValueType::MutableReference(place)
+                            | ValueType::SharedReference(place) => place.value_type_ref(),
+                            other => other,
+                        };
+                        (inner.value_type_ref(), actual)
+                    }
+                    _ => (&expected, &actual),
+                };
+                super::calls::bind_projected_generics(
+                    expected,
+                    actual,
+                    &mut value_bindings,
+                )
             }
             .map_err(|generic| {
                 failure(
@@ -8278,24 +8159,27 @@ fn specialize_projected_destination(
                     {
                         parameter.generic_parameter = Some(name.clone());
                     }
-                    parameter.ty = if let Some(actual) = callback_bindings.get(&index) {
-                        specialize(&merge_projected_callback_shape(&parameter.ty, actual))
-                    } else if let Some(actual) = native_projected_parameters.get(&index) {
-                        if matches!(
-                            parameter.ty,
-                            crate::rust_interop::projection::ProjectedType::Sequence { .. }
-                        ) {
-                            specialize(&parameter.ty)
-                        } else if matches!(
-                            parameter.ty,
-                            crate::rust_interop::projection::ProjectedType::Callback { .. }
-                        ) {
-                            specialize(&merge_projected_callback_shape(&parameter.ty, actual))
-                        } else {
-                            actual.clone()
+                    let actual = callback_bindings
+                        .get(&index)
+                        .or_else(|| native_projected_parameters.get(&index));
+                    parameter.ty = match (&mut parameter.ty, actual) {
+                        (
+                            template @ crate::rust_interop::projection::ProjectedType::Callback {
+                                ..
+                            },
+                            Some(actual),
+                        ) => {
+                            merge_projected_callback_shape(template, actual);
+                            specialize(template)
                         }
-                    } else {
-                        specialize(&parameter.ty)
+                        (
+                            template @ crate::rust_interop::projection::ProjectedType::Sequence {
+                                ..
+                            },
+                            _,
+                        )
+                        | (template, None) => specialize(template),
+                        (_, Some(actual)) => actual.clone(),
                     };
                     parameter.generic_bounds.clear();
                     parameter
@@ -8339,21 +8223,21 @@ fn specialize_projected_destination(
             for parameter in &mut projected_parameters {
                 if let crate::rust_interop::projection::ProjectedType::Callback {
                     parameters,
-                    parameter_rust_types,
                     native_bound,
                     result,
                     ..
                 } = &mut parameter.ty
                 {
-                    *parameter_rust_types = parameters
-                        .iter()
-                        .map(|parameter| {
-                            projected_reference_type(parameter.clone(), true).rust_type()
-                        })
-                        .collect();
+                    for input in parameters.iter_mut() {
+                        input.lend(true);
+                    }
                     *native_bound = Some(format!(
                         "FnOnce({}) -> {}",
-                        parameter_rust_types.join(", "),
+                        parameters
+                            .iter()
+                            .map(|input| input.rust_type.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
                         result.rust_type(),
                     ));
                 }
@@ -8385,7 +8269,7 @@ fn specialize_projected_destination(
                         };
                         Some(ValueType::List(ElementType::new(
                             ValueType::InvocationScopedNative {
-                                rust_type: "host-invocation-scoped-native".to_owned(),
+                                rust_type: "_".to_owned(),
                                 concrete: false,
                                 family: ObjectIdentity::new("/deps", name.clone()),
                                 lifetimes: lifetimes.clone(),
@@ -8403,16 +8287,19 @@ fn specialize_projected_destination(
                         })
                     })
                     .map(|mut selected| {
-                        if matches!(
-                            projected_parameters[index].ty,
-                            crate::rust_interop::projection::ProjectedType::Callback { .. }
-                        ) && let Some(argument) =
-                            super::bindings::projected_argument_for_parameter(
-                                unit,
-                                &projected_parameters,
-                                arguments,
-                                index,
-                            )
+                        if let crate::rust_interop::projection::ProjectedType::Callback {
+                            parameters: inputs,
+                            invocation_local,
+                            result,
+                            ..
+                        } = &projected_parameters[index].ty
+                            && let Some(argument) =
+                                super::bindings::projected_argument_for_parameter(
+                                    unit,
+                                    &projected_parameters,
+                                    arguments,
+                                    index,
+                                )
                             && let Some(actual) =
                                 infer_value_type(unit, argument, &unit.typed_bindings)
                                     .ok()
@@ -8420,9 +8307,22 @@ fn specialize_projected_destination(
                         {
                             super::calls::refine_native_callback_access(
                                 &mut selected,
-                                &projected_parameters[index].ty,
+                                inputs,
                                 &actual,
                             );
+                            if *invocation_local
+                                && function.immediate()
+                                && function.chain_role.is_none()
+                                // A fresh result binder can still close over a loan.
+                                && !result.contains_open_generic()
+                                && !result.contains_opaque()
+                                && let ValueType::Function(_, output, _) = &actual
+                                && !matches!(output.value_type_ref(), ValueType::InvocationScopedNative { .. })
+                                && super::bindings::value_type_is_owned_static(output.value_type_ref())
+                                && let ValueType::Function(_, _, effects) = &mut selected
+                            {
+                                effects.borrowed_environment = true;
+                            }
                         }
                         selected
                     })
@@ -8430,7 +8330,7 @@ fn specialize_projected_destination(
             .collect();
         if function.conditional_factory.is_some() {
             let native_path = binding
-                .target_path
+                .target_path()
                 .expect("checked native factory has a Rust call target");
             let projected_result = specialize(&function.result);
             let question = native_factories::construction_question(
@@ -8558,7 +8458,11 @@ fn specialize_projected_destination(
         } else {
             package
                 .projection
-                .normalize_associated_result(&function, &projected_bindings, Some(&native_oracle))
+                .normalize_associated_result(
+                    &function.result,
+                    &projected_bindings,
+                    Some(&native_oracle),
+                )
                 .map_err(|reason| {
                     native_associated::normalization_failure(unit, node.span, reason)
                 })?
@@ -9454,7 +9358,7 @@ fn closed_projected_foreign_value_type(
     Some(ValueType::Object(identity))
 }
 
-pub(super) fn closed_projected_value_type(
+pub(crate) fn closed_projected_value_type(
     package: &SemanticPackage,
     projected: &crate::rust_interop::projection::ProjectedType,
 ) -> Option<ValueType> {
@@ -9649,9 +9553,25 @@ pub(crate) fn canonicalize_native_value_type(
     package: &SemanticPackage,
     value_type: &mut ValueType,
 ) {
+    visit_native_identities_mut(value_type, &mut |identity| {
+        canonicalize_native_object_identity(package, identity);
+    });
+}
+
+/// Visit each nominal in a source type. The operation owns its application's
+/// arguments: selection replaces the whole identity, substitution rebuilds it.
+pub(super) fn visit_native_identities_mut(
+    value_type: &mut ValueType,
+    visit: &mut impl FnMut(&mut ObjectIdentity),
+) {
     match value_type {
-        ValueType::Object(identity) => canonicalize_native_object_identity(package, identity),
-        ValueType::Optional(inner) => canonicalize_native_value_type(package, inner),
+        ValueType::Object(identity) => visit(identity),
+        ValueType::Union(items) => {
+            for item in items {
+                visit_native_identities_mut(item, visit);
+            }
+        }
+        ValueType::Optional(inner) => visit_native_identities_mut(inner, visit),
         ValueType::Reference(inner)
         | ValueType::MutableReference(inner)
         | ValueType::SharedReference(inner)
@@ -9672,20 +9592,20 @@ pub(crate) fn canonicalize_native_value_type(
         | ValueType::ChannelReceiveOutcome(inner)
         | ValueType::ChannelSendOutcome(inner)
         | ValueType::DocumentDecodeOutcome(inner) => {
-            canonicalize_native_value_type(package, inner.value_type_mut());
+            visit_native_identities_mut(inner.value_type_mut(), visit);
         }
         ValueType::Map(key, value)
         | ValueType::UnorderedMap(key, value)
         | ValueType::Entry(key, value) => {
-            canonicalize_native_value_type(package, key.value_type_mut());
-            canonicalize_native_value_type(package, value.value_type_mut());
+            visit_native_identities_mut(key.value_type_mut(), visit);
+            visit_native_identities_mut(value.value_type_mut(), visit);
         }
         ValueType::Function(parameters, result, _)
         | ValueType::AsyncFunction(parameters, result, _, _) => {
             for parameter in parameters {
-                canonicalize_native_value_type(package, parameter.value_type_mut());
+                visit_native_identities_mut(parameter.value_type_mut(), visit);
             }
-            canonicalize_native_value_type(package, result.value_type_mut());
+            visit_native_identities_mut(result.value_type_mut(), visit);
         }
         _ => {}
     }
@@ -10336,27 +10256,19 @@ fn projected_callback_with_alias_use(
     if parameters.iter().any(CallableParameterType::is_variadic) {
         return Err("variadic source callables have no fixed Rust callback representation".into());
     }
-    let parameter_borrows = parameters
-        .iter()
-        .map(|parameter| {
-            matches!(
-                parameter.element_type().value_type_ref(),
-                ValueType::Reference(_) | ValueType::SharedReference(_)
-            )
-        })
-        .collect::<Vec<_>>();
     let parameters = parameters
         .iter()
         .map(|parameter| {
-            let element_type = parameter.element_type();
-            let value_type = element_type.value_type_ref();
-            let value_type = match value_type {
+            let (payload, borrow) = match parameter.value_type_ref() {
                 ValueType::Reference(inner) | ValueType::SharedReference(inner) => {
-                    inner.value_type_ref()
+                    (inner.value_type_ref(), Some(false))
                 }
-                _ => value_type,
+                ValueType::MutableReference(inner) => (inner.value_type_ref(), Some(true)),
+                value => (value, None),
             };
-            projected_type_with_alias_use(package, value_type, alias_use)
+            projected_type_with_alias_use(package, payload, alias_use).map(|ty| {
+                crate::rust_interop::projection::ProjectedCallbackInput::source(ty, borrow)
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
     let result = if let Some(projected_result) = projected_result {
@@ -10366,7 +10278,7 @@ fn projected_callback_with_alias_use(
     };
     let parameters_rust = parameters
         .iter()
-        .map(crate::rust_interop::projection::ProjectedType::rust_type)
+        .map(|input| input.rust_type.as_str())
         .collect::<Vec<_>>()
         .join(", ");
     let rust_name = if is_async {
@@ -10378,10 +10290,6 @@ fn projected_callback_with_alias_use(
     } else {
         format!("fn({parameters_rust}) -> {}", result.rust_type())
     };
-    let parameter_rust_types = parameters
-        .iter()
-        .map(crate::rust_interop::projection::ProjectedType::rust_type)
-        .collect();
     Ok(crate::rust_interop::projection::ProjectedType::Callback {
         carrier: None,
         rust_name,
@@ -10390,33 +10298,31 @@ fn projected_callback_with_alias_use(
         native_result: None,
         native_substitutions: BTreeMap::new(),
         parameters,
-        parameter_rust_types,
         admitted_shapes: Vec::new(),
         parameters_destination_selected: false,
         result: Box::new(result),
         invocation_mode: InvocationMode::Shared,
         is_async,
         retained: false,
-        parameter_borrows,
+        invocation_local: false,
         send,
         sync: true,
     })
+}
+
+fn integer_rust_type(projected: &crate::rust_interop::projection::ProjectedType) -> Option<&str> {
+    use crate::rust_interop::projection::ProjectedType;
+    match projected {
+        ProjectedType::Int => Some("i64"),
+        ProjectedType::FixedInt(name) | ProjectedType::RustInt(name) => Some(name),
+        _ => None,
+    }
 }
 
 fn projected_types_share_concrete_rust_representation(
     left: &crate::rust_interop::projection::ProjectedType,
     right: &crate::rust_interop::projection::ProjectedType,
 ) -> bool {
-    use crate::rust_interop::projection::ProjectedType;
-
-    fn integer_rust_type(projected: &ProjectedType) -> Option<&str> {
-        match projected {
-            ProjectedType::Int => Some("i64"),
-            ProjectedType::FixedInt(name) | ProjectedType::RustInt(name) => Some(name),
-            _ => None,
-        }
-    }
-
     left == right
         || integer_rust_type(left)
             .zip(integer_rust_type(right))
@@ -10577,7 +10483,7 @@ fn select_projected_generic_destinations(
                 },
             ) if template_parameters.len() == expected_parameters.len() => {
                 for (template, expected) in template_parameters.iter().zip(expected_parameters) {
-                    if !collect(template, parameters, expected, destinations)? {
+                    if !collect(&template.ty, parameters, &expected.ty, destinations)? {
                         return Ok(false);
                     }
                 }
@@ -10788,71 +10694,57 @@ pub(super) fn substitute_projected_generic(
             native_substitutions,
             parameters,
             admitted_shapes,
-            parameter_rust_types,
-            parameter_borrows,
             parameters_destination_selected,
             result,
             invocation_mode,
             is_async,
             retained,
+            invocation_local,
             send,
             sync,
-        } => ProjectedType::Callback {
-            carrier: *carrier,
-            rust_name: rust_name.clone(),
-            native_bound: native_bound.as_ref().map(|bound| {
-                crate::rust_ir::instantiate_rust_generics(
-                    bound,
-                    &BTreeMap::from([(parameter.to_owned(), destination.rust_type())]),
-                )
-            }),
-            native_method: native_method.clone(),
-            native_result: native_result.as_ref().map(|result| {
-                crate::rust_ir::instantiate_rust_generics(
-                    result,
-                    &BTreeMap::from([(parameter.to_owned(), destination.rust_type())]),
-                )
-            }),
-            native_substitutions: native_substitutions
-                .iter()
-                .map(|(name, ty)| {
-                    (
-                        name.clone(),
-                        substitute_projected_generic(ty, parameter, destination),
+        } => {
+            let replacements = BTreeMap::from([(parameter.to_owned(), destination.rust_type())]);
+            let specialize_input =
+                |input: &crate::rust_interop::projection::ProjectedCallbackInput| {
+                    input.specialized(
+                        substitute_projected_generic(&input.ty, parameter, destination),
+                        crate::rust_ir::instantiate_rust_generics(&input.rust_type, &replacements),
                     )
-                })
-                .collect(),
-            admitted_shapes: admitted_shapes
-                .iter()
-                .map(|shape| {
-                    shape
-                        .iter()
-                        .map(|ty| substitute_projected_generic(ty, parameter, destination))
-                        .collect()
-                })
-                .collect(),
-            parameters_destination_selected: *parameters_destination_selected,
-            parameter_rust_types: parameter_rust_types
-                .iter()
-                .map(|rust_type| {
-                    crate::rust_ir::instantiate_rust_generics(
-                        rust_type,
-                        &BTreeMap::from([(parameter.to_owned(), destination.rust_type())]),
-                    )
-                })
-                .collect(),
-            parameter_borrows: parameter_borrows.clone(),
-            parameters: parameters
-                .iter()
-                .map(|item| substitute_projected_generic(item, parameter, destination))
-                .collect(),
-            result: Box::new(substitute_projected_generic(result, parameter, destination)),
-            invocation_mode: *invocation_mode,
-            is_async: *is_async,
-            retained: *retained,
-            send: *send,
-            sync: *sync,
-        },
+                };
+            ProjectedType::Callback {
+                carrier: *carrier,
+                rust_name: rust_name.clone(),
+                native_bound: native_bound
+                    .as_ref()
+                    .map(|bound| crate::rust_ir::instantiate_rust_generics(bound, &replacements)),
+                native_method: native_method.clone(),
+                native_result: native_result
+                    .as_ref()
+                    .map(|result| crate::rust_ir::instantiate_rust_generics(result, &replacements)),
+                native_substitutions: native_substitutions
+                    .iter()
+                    .map(|(name, ty)| {
+                        (
+                            name.clone(),
+                            substitute_projected_generic(ty, parameter, destination),
+                        )
+                    })
+                    .collect(),
+                admitted_shapes: admitted_shapes
+                    .iter()
+                    .map(|shape| shape.iter().map(specialize_input).collect())
+                    .collect(),
+                parameters_destination_selected: *parameters_destination_selected,
+                parameters: parameters.iter().map(specialize_input).collect(),
+                result: Box::new(substitute_projected_generic(result, parameter, destination)),
+                invocation_mode: *invocation_mode,
+                is_async: *is_async,
+                retained: *retained,
+                invocation_local: *invocation_local,
+                send: *send,
+                sync: *sync,
+            }
+        }
         ProjectedType::Reference {
             inner,
             mutable,

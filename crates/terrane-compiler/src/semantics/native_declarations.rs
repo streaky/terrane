@@ -1,9 +1,10 @@
 use super::prelude::*;
 use crate::rust_interop::projection::{
-    BindingNominals, ChainRole, ProjectedFunction, ProjectedItem, ProjectedKind,
+    BindingNominals, ChainRole, NamespaceCallable, ProjectedFunction, ProjectedItem, ProjectedKind,
     ProjectedMemberDemands, ProjectedNamespace, ProjectedType, Projection, Receiver,
-    binding_namespace, binding_nominal_namespace, checked_calls::CallableKind as BindingKind,
-    projected_member_is_demanded,
+    binding_namespace, binding_nominal_namespace,
+    checked_calls::{CallableKind as BindingKind, PublishedSignature},
+    projected_member_filter,
 };
 use terrane_interface_ir::native::CallableSignature;
 
@@ -87,10 +88,11 @@ impl<'a> BindingDeclarations<'a> {
         item: &ProjectedItem,
         function: &ProjectedFunction,
         kind: BindingKind,
+        imports: &mut BTreeMap<String, String>,
     ) -> Result<FunctionContract, String> {
         #[cfg(test)]
         crate::rust_interop::projection::work::typed_declaration_production();
-        let plan = binding_namespace(&self.nominals, self.projection, item, function);
+        let plan = binding_namespace(&self.nominals, self.projection, item, function, imports);
         let owner = object_identity(&item.namespace, &item.name, Some(item));
         let kind = match kind {
             BindingKind::Function | BindingKind::UnsafeFunction => CallableKind::Free,
@@ -100,7 +102,25 @@ impl<'a> BindingDeclarations<'a> {
             BindingKind::Protocol => CallableKind::Protocol(&owner, false),
             BindingKind::ProvidedProtocol => CallableKind::Protocol(&owner, true),
         };
-        Producer::new(self.projection, &plan, 0).projected_callable(function, kind)
+        let mut contract =
+            Producer::new(self.projection, &plan, 0).projected_callable(function, kind)?;
+        // Rust-owned callback entry moves the erased invocation into the
+        // runtime, even in a cooperative package.
+        if contract.is_async
+            && matches!(&item.kind, ProjectedKind::Interface(interface) if interface.send)
+        {
+            contract.task_transferability = TaskTransferability::RustProven;
+        }
+        // An open Self follows the selected owner, including its defaults.
+        // A different application of the same nominal does not.
+        if contract.is_static
+            && !function.operation_owner_generics.is_empty()
+            && let ProjectedType::Foreign { rust_path, .. } = &function.result
+            && function.native_owner.as_ref() == Some(rust_path)
+        {
+            contract.static_class_result = StaticClassResult::Effective;
+        }
+        Ok(contract)
     }
 
     pub(crate) fn nominal(&self, item: &ProjectedItem) -> Result<Option<NativeNominal>, String> {
@@ -205,18 +225,18 @@ pub(super) fn publish(
         let key = (*name, item.namespace.as_str(), item.name.as_str());
         imports.entry(key).or_insert_with(|| producer.span(name));
     }
-    for item in &plan.callables {
-        let contract = match &item.kind {
-            ProjectedKind::Function(function) => producer.callable(function, CallableKind::Free)?,
-            ProjectedKind::Macro(_) => {
+    for callable in &plan.callables {
+        let source = match callable {
+            NamespaceCallable::Published(source) => source,
+            NamespaceCallable::Inventory(item) => {
                 let span = producer.span(&item.name);
                 producer.symbol(&item.name, span, SymbolKind::Macro, false)?;
                 continue;
             }
-            _ => unreachable!("the producer selected a callable declaration"),
         };
+        let contract = producer.import_contract(source, None);
         producer.symbol(
-            &item.name,
+            &source.name,
             contract.span,
             SymbolKind::Function,
             contract.is_unsafe,
@@ -429,43 +449,6 @@ impl<'a> Producer<'a> {
         for field in &nominal.fields {
             descriptor.fields.push(self.field(field));
         }
-        let (methods, static_methods) = match &item.kind {
-            ProjectedKind::ForeignType {
-                constructor,
-                methods,
-                static_methods,
-                ..
-            } => {
-                if let Some(constructor) = constructor {
-                    let contract = self.callable(constructor, CallableKind::Constructor(owner))?;
-                    self.functions.push(contract);
-                }
-                (methods, static_methods)
-            }
-            ProjectedKind::Enum {
-                methods,
-                static_methods,
-                ..
-            } => (methods, static_methods),
-            ProjectedKind::Interface(interface) => {
-                for method in &interface.methods {
-                    let mut contract = self.callable(
-                        &method.function,
-                        CallableKind::Protocol(owner, method.provided),
-                    )?;
-                    // Rust-owned callback entry moves the erased invocation
-                    // into the runtime, even in a cooperative package.
-                    if contract.is_async && interface.send {
-                        contract.task_transferability = TaskTransferability::RustProven;
-                    }
-                    descriptor.members.insert(contract.name.clone());
-                    descriptor.methods.insert(contract.name.clone());
-                    self.functions.push(contract);
-                }
-                return Ok(());
-            }
-            _ => unreachable!("the producer selected a nominal declaration"),
-        };
         for field in &descriptor.fields {
             if field.is_static {
                 &mut descriptor.static_members
@@ -474,21 +457,35 @@ impl<'a> Producer<'a> {
             }
             .insert(field.name.clone());
         }
-        for (method, is_static) in methods
-            .iter()
-            .map(|method| (method, false))
-            .chain(static_methods.iter().map(|method| (method, true)))
-        {
-            if !projected_member_is_demanded(&owner.namespace, &owner.name, &method.name, demands) {
+        let requested = projected_member_filter(&owner.namespace, &owner.name, demands);
+        let protocol = descriptor.kind == ObjectKind::Interface;
+        let declarations = self
+            .projection
+            .checked_calls
+            .member_declarations(item, |name| protocol || requested(name));
+        for (name, kind, signature) in declarations {
+            let constructor = kind == BindingKind::Constructor;
+            let contract = match signature {
+                Some(PublishedSignature::Scalar(signature)) => {
+                    let mut contract = self.base_callable(name, CallableKind::Method(owner));
+                    self.checked_callable(&mut contract, signature)?;
+                    contract
+                }
+                Some(PublishedSignature::Contract(source, _)) => {
+                    self.import_contract(source, Some(owner))
+                }
+                None => {
+                    return Err(format!(
+                        "missing published declaration for `{}::{name}`",
+                        owner.qualified()
+                    ));
+                }
+            };
+            if constructor {
+                self.functions.push(contract);
                 continue;
             }
-            let kind = if is_static {
-                CallableKind::Static(owner)
-            } else {
-                CallableKind::Method(owner)
-            };
-            let contract = self.callable(method, kind)?;
-            let (members, methods) = if is_static {
+            let (members, methods) = if contract.is_static {
                 (
                     &mut descriptor.static_members,
                     &mut descriptor.static_methods,
@@ -620,68 +617,15 @@ impl<'a> Producer<'a> {
         ))
     }
 
-    fn callable(
+    fn import_contract(
         &mut self,
-        function: &ProjectedFunction,
-        kind: CallableKind<'_>,
-    ) -> Result<FunctionContract, String> {
-        // The checked scalar slice has an independent public declaration paired
-        // with its binding; no ABI information is needed for checking a signature.
-        if let CallableKind::Method(owner) = kind
-            && let Some(callable) = self.projection.checked_calls.scalar_declaration_for(
-                &owner.namespace,
-                &owner.name,
-                function,
-            )
-        {
-            let mut contract = self.base_callable(&function.name, kind);
-            self.checked_callable(&mut contract, &callable.declaration.signature)?;
-            return Ok(contract);
-        }
-        let owner = kind.owner();
-        let namespace = owner.map_or(self.plan.namespace.as_str(), |owner| {
-            owner.namespace.as_str()
-        });
-        let binding_kind = match (kind, function.is_unsafe) {
-            (CallableKind::Free, false) => BindingKind::Function,
-            (CallableKind::Free, true) => BindingKind::UnsafeFunction,
-            (CallableKind::Method(_), false) => BindingKind::Method,
-            (CallableKind::Method(_), true) => BindingKind::UnsafeMethod,
-            (CallableKind::Static(_), false) => BindingKind::Static,
-            (CallableKind::Static(_), true) => BindingKind::UnsafeStatic,
-            (CallableKind::Protocol(_, false), _) => BindingKind::Protocol,
-            (CallableKind::Protocol(_, true), _) => BindingKind::ProvidedProtocol,
-            (CallableKind::Constructor(_), _) => BindingKind::Constructor,
-        };
-        let mut contract = self
-            .projection
-            .checked_calls
-            .declaration_for(
-                namespace,
-                owner.map(|owner| owner.name.as_str()),
-                function,
-                binding_kind,
-            )
-            .cloned()
-            .ok_or_else(|| {
-                format!(
-                    "missing published declaration for `{namespace}::{}`",
-                    function.name
-                )
-            })?;
+        source: &FunctionContract,
+        owner: Option<&ObjectIdentity>,
+    ) -> FunctionContract {
+        let mut contract = source.clone();
         contract.span = self.span(&contract.name);
         contract.owner = owner.map(|owner| owner.name.clone());
         contract.owner_identity = owner.cloned();
-        // An open `Self` result follows the selected owner, including its
-        // defaults. A different application of the same nominal does not.
-        // Restore this checker-only fact on both fresh and cached intake.
-        if contract.is_static
-            && !function.operation_owner_generics.is_empty()
-            && let ProjectedType::Foreign { rust_path, .. } = &function.result
-            && function.native_owner.as_ref() == Some(rust_path)
-        {
-            contract.static_class_result = StaticClassResult::Effective;
-        }
         contract.captures.clear();
         contract.escaping_throwables.clear();
         contract.exact_invocation_mode = contract.written_invocation_mode;
@@ -691,7 +635,7 @@ impl<'a> Producer<'a> {
         for generic in &mut contract.generic_parameters {
             generic.span = self.span(&generic.name);
         }
-        Ok(contract)
+        contract
     }
 
     fn projected_callable(
@@ -792,17 +736,12 @@ impl<'a> Producer<'a> {
                     identity.with_application(self.value_type(&associated.ty, false)?),
                 );
             }
-            let (borrowed, mutable) = match kind {
-                CallableKind::Protocol(_, provided) => {
-                    (!provided && parameter.borrowed, parameter.mutable_borrow)
-                }
-                _ => (
-                    parameter.mutable_borrow || (parameter.borrowed && scoped_result),
-                    parameter.mutable_borrow,
-                ),
+            let expose_loan = match kind {
+                CallableKind::Protocol(_, provided) => !provided,
+                _ => scoped_result,
             };
-            if borrowed {
-                value_type = reference(value_type, mutable);
+            if parameter.mutable_borrow || (parameter.borrowed && expose_loan) {
+                value_type = reference(value_type, parameter.mutable_borrow);
             }
             parameters.push(ParameterContract {
                 name: parameter.name.clone(),
@@ -985,35 +924,25 @@ impl<'a> Producer<'a> {
                         return nested(owned);
                     }
                 }
-                ValueType::InvocationScopedNative {
-                    rust_type: "host-invocation-scoped-native".to_owned(),
-                    concrete: false,
-                    family: ObjectIdentity::new("/deps", "invocation-scoped-native"),
-                    lifetimes: Vec::new(),
-                    expression_scoped: false,
-                    region: None,
-                }
+                super::types::unresolved_invocation_result()
             }
             ProjectedType::Callback {
                 parameters,
-                parameter_borrows,
-                parameter_rust_types,
                 result,
                 invocation_mode,
                 is_async,
                 ..
             } => {
-                let parameters = parameters.iter().enumerate().map(|(index, ty)| {
-                    let mut value_type = self.value_type(ty, false)?;
-                    if parameter_borrows.get(index) == Some(&true) {
-                        let mutable = parameter_rust_types.get(index).is_some_and(|rust| matches!(
-                            syn::parse_str::<syn::Type>(rust),
-                            Ok(syn::Type::Reference(reference)) if reference.mutability.is_some()
-                        ));
-                        value_type = reference(value_type, mutable);
-                    }
-                    Ok(CallableParameterType::fixed(ElementType::new(value_type)))
-                }).collect::<Result<Vec<_>, String>>()?;
+                let parameters = parameters
+                    .iter()
+                    .map(|input| {
+                        let mut value_type = self.value_type(&input.ty, false)?;
+                        if let Some(mutable) = input.borrow() {
+                            value_type = reference(value_type, mutable);
+                        }
+                        Ok(CallableParameterType::fixed(ElementType::new(value_type)))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
                 let result = ElementType::new(self.value_type(result, true)?);
                 let mut effects = CallableEffects::infallible();
                 effects.modes.written = *invocation_mode;

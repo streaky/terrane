@@ -49,6 +49,65 @@ mod native_group_drop {
     }
 
     #[test]
+    fn finalizer_waiters_follow_depth_and_release_cancelled_waits() {
+        use std::{
+            sync::{Arc, atomic::Ordering},
+            task::{Context, Waker},
+        };
+
+        let state = Arc::new(TerraneFinalizerState::new());
+        let outer = state.register();
+        let inner = state.register();
+        let mut first = std::pin::pin!(state.reaches(1));
+        let mut last = std::pin::pin!(state.reaches(0));
+        let mut abandoned = Box::pin(state.reaches(0));
+        let wake = || {
+            let counter = Arc::new(WakeCounter::default());
+            (Waker::from(counter.clone()), counter)
+        };
+        let (a, a_count) = wake();
+        let (b, b_count) = wake();
+        let (c, c_count) = wake();
+        assert!(
+            first
+                .as_mut()
+                .poll(&mut Context::from_waker(&a))
+                .is_pending()
+        );
+        assert!(
+            last.as_mut()
+                .poll(&mut Context::from_waker(&b))
+                .is_pending()
+        );
+        assert!(
+            abandoned
+                .as_mut()
+                .poll(&mut Context::from_waker(&c))
+                .is_pending()
+        );
+        drop(abandoned);
+        drop(inner);
+        assert_eq!(c_count.0.load(Ordering::Relaxed), 0);
+        assert_eq!(a_count.0.load(Ordering::Relaxed), 1);
+        assert_eq!(b_count.0.load(Ordering::Relaxed), 1);
+        assert!(first.as_mut().poll(&mut Context::from_waker(&a)).is_ready());
+        assert!(
+            last.as_mut()
+                .poll(&mut Context::from_waker(&b))
+                .is_pending()
+        );
+        let late = state.reaches(0);
+        drop(outer);
+        assert_eq!(b_count.0.load(Ordering::Relaxed), 2);
+        assert!(last.as_mut().poll(&mut Context::from_waker(&b)).is_ready());
+        assert!(
+            std::pin::pin!(late)
+                .poll(&mut Context::from_waker(&a))
+                .is_ready()
+        );
+    }
+
+    #[test]
     fn cancellation_releases_dropped_waiter() {
         use std::{sync::Arc, task::Context};
 

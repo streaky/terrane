@@ -513,7 +513,7 @@ mod __terrane_trace {
         "/app::forget-token",
         "/app::main",
     ];
-    pub static SITES: [Site; 61] = [
+    pub static SITES: [Site; 60] = [
         /* terrane-site-row: site 0: /app::add-tracked (src/main.trn:21:13-21:25) */
         { Site { function: 0, file: 0, line: 21, column: 13, end_line: 21, end_column: 25 } },
         /* terrane-site-row: site 1: /app::add-tracked (src/main.trn:23:55-23:69) */
@@ -536,8 +536,8 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 38, column: 17, end_line: 38, end_column: 54 } },
         /* terrane-site-row: site 10: /app::main (src/main.trn:39:13-39:40) */
         { Site { function: 2, file: 0, line: 39, column: 13, end_line: 39, end_column: 40 } },
-        /* terrane-site-row: site 11: /app::main (src/main.trn:40:22-40:47) */
-        { Site { function: 2, file: 0, line: 40, column: 22, end_line: 40, end_column: 47 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:40:46-40:47) */
+        { Site { function: 2, file: 0, line: 40, column: 46, end_line: 40, end_column: 47 } },
         /* terrane-site-row: site 12: /app::main (src/main.trn:40:5-40:48) */
         { Site { function: 2, file: 0, line: 40, column: 5, end_line: 40, end_column: 48 } },
         /* terrane-site-row: site 13: /app::main (src/main.trn:42:13-42:26) */
@@ -548,14 +548,14 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 44, column: 13, end_line: 44, end_column: 36 } },
         /* terrane-site-row: site 16: /app::main (src/main.trn:45:13-45:41) */
         { Site { function: 2, file: 0, line: 45, column: 13, end_line: 45, end_column: 41 } },
-        /* terrane-site-row: site 17: /app::main (src/main.trn:46:22-46:47) */
-        { Site { function: 2, file: 0, line: 46, column: 22, end_line: 46, end_column: 47 } },
+        /* terrane-site-row: site 17: /app::main (src/main.trn:46:46-46:47) */
+        { Site { function: 2, file: 0, line: 46, column: 46, end_line: 46, end_column: 47 } },
         /* terrane-site-row: site 18: /app::main (src/main.trn:46:5-46:48) */
         { Site { function: 2, file: 0, line: 46, column: 5, end_line: 46, end_column: 48 } },
         /* terrane-site-row: site 19: /app::main (src/main.trn:50:13-50:27) */
         { Site { function: 2, file: 0, line: 50, column: 13, end_line: 50, end_column: 27 } },
-        /* terrane-site-row: site 20: /app::main (src/main.trn:51:67-51:92) */
-        { Site { function: 2, file: 0, line: 51, column: 67, end_line: 51, end_column: 92 } },
+        /* terrane-site-row: site 20: /app::main (src/main.trn:51:91-51:92) */
+        { Site { function: 2, file: 0, line: 51, column: 91, end_line: 51, end_column: 92 } },
         /* terrane-site-row: site 21: /app::main (src/main.trn:51:13-51:93) */
         { Site { function: 2, file: 0, line: 51, column: 13, end_line: 51, end_column: 93 } },
         /* terrane-site-row: site 22: /app::main (src/main.trn:53:13-53:27) */
@@ -564,8 +564,8 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 54, column: 13, end_line: 54, end_column: 43 } },
         /* terrane-site-row: site 24: /app::main (src/main.trn:57:13-57:29) */
         { Site { function: 2, file: 0, line: 57, column: 13, end_line: 57, end_column: 29 } },
-        /* terrane-site-row: site 25: /app::main (src/main.trn:58:22-58:47) */
-        { Site { function: 2, file: 0, line: 58, column: 22, end_line: 58, end_column: 47 } },
+        /* terrane-site-row: site 25: /app::main (src/main.trn:58:46-58:47) */
+        { Site { function: 2, file: 0, line: 58, column: 46, end_line: 58, end_column: 47 } },
         /* terrane-site-row: site 26: /app::main (src/main.trn:58:5-58:48) */
         { Site { function: 2, file: 0, line: 58, column: 5, end_line: 58, end_column: 48 } },
         /* terrane-site-row: site 27: /app::main (src/main.trn:59:18-59:39) */
@@ -574,8 +574,8 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 61, column: 9, end_line: 61, end_column: 26 } },
         /* terrane-site-row: site 29: /app::main (src/main.trn:63:23-63:52) */
         { Site { function: 2, file: 0, line: 63, column: 23, end_line: 63, end_column: 52 } },
-        /* terrane-site-row: site 30: /app::main (src/main.trn:64:22-64:47) */
-        { Site { function: 2, file: 0, line: 64, column: 22, end_line: 64, end_column: 47 } },
+        /* terrane-site-row: site 30: /app::main (src/main.trn:64:46-64:47) */
+        { Site { function: 2, file: 0, line: 64, column: 46, end_line: 64, end_column: 47 } },
         /* terrane-site-row: site 31: /app::main (src/main.trn:64:5-64:48) */
         { Site { function: 2, file: 0, line: 64, column: 5, end_line: 64, end_column: 48 } },
         /* terrane-site-row: site 32: /app::main (src/main.trn:65:13-65:29) */
@@ -590,52 +590,50 @@ mod __terrane_trace {
         { Site { function: 2, file: 0, line: 72, column: 13, end_line: 72, end_column: 45 } },
         /* terrane-site-row: site 37: /app::main (src/main.trn:73:13-73:27) */
         { Site { function: 2, file: 0, line: 73, column: 13, end_line: 73, end_column: 27 } },
-        /* terrane-site-row: site 38: /app::main (src/main.trn:81:22-81:60) */
-        { Site { function: 2, file: 0, line: 81, column: 22, end_line: 81, end_column: 60 } },
-        /* terrane-site-row: site 39: /app::main (src/main.trn:82:5-82:44) */
+        /* terrane-site-row: site 38: /app::main (src/main.trn:82:5-82:44) */
         { Site { function: 2, file: 0, line: 82, column: 5, end_line: 82, end_column: 44 } },
-        /* terrane-site-row: site 40: /app::main (src/main.trn:85:5-85:51) */
+        /* terrane-site-row: site 39: /app::main (src/main.trn:85:5-85:51) */
         { Site { function: 2, file: 0, line: 85, column: 5, end_line: 85, end_column: 51 } },
-        /* terrane-site-row: site 41: /app::main (src/main.trn:87:23-87:38) */
+        /* terrane-site-row: site 40: /app::main (src/main.trn:87:23-87:38) */
         { Site { function: 2, file: 0, line: 87, column: 23, end_line: 87, end_column: 38 } },
-        /* terrane-site-row: site 42: /app::main (src/main.trn:89:28-89:49) */
+        /* terrane-site-row: site 41: /app::main (src/main.trn:89:28-89:49) */
         { Site { function: 2, file: 0, line: 89, column: 28, end_line: 89, end_column: 49 } },
-        /* terrane-site-row: site 43: /app::main (src/main.trn:91:5-91:61) */
+        /* terrane-site-row: site 42: /app::main (src/main.trn:91:5-91:61) */
         { Site { function: 2, file: 0, line: 91, column: 5, end_line: 91, end_column: 61 } },
-        /* terrane-site-row: site 44: /app::main (src/main.trn:95:32-95:58) */
-        { Site { function: 2, file: 0, line: 95, column: 32, end_line: 95, end_column: 58 } },
-        /* terrane-site-row: site 45: /app::main (src/main.trn:95:5-95:59) */
+        /* terrane-site-row: site 43: /app::main (src/main.trn:95:56-95:58) */
+        { Site { function: 2, file: 0, line: 95, column: 56, end_line: 95, end_column: 58 } },
+        /* terrane-site-row: site 44: /app::main (src/main.trn:95:5-95:59) */
         { Site { function: 2, file: 0, line: 95, column: 5, end_line: 95, end_column: 59 } },
-        /* terrane-site-row: site 46: /app::main (src/main.trn:96:34-96:60) */
-        { Site { function: 2, file: 0, line: 96, column: 34, end_line: 96, end_column: 60 } },
-        /* terrane-site-row: site 47: /app::main (src/main.trn:96:5-96:61) */
+        /* terrane-site-row: site 45: /app::main (src/main.trn:96:58-96:60) */
+        { Site { function: 2, file: 0, line: 96, column: 58, end_line: 96, end_column: 60 } },
+        /* terrane-site-row: site 46: /app::main (src/main.trn:96:5-96:61) */
         { Site { function: 2, file: 0, line: 96, column: 5, end_line: 96, end_column: 61 } },
-        /* terrane-site-row: site 48: /app::main (src/main.trn:97:52-97:77) */
-        { Site { function: 2, file: 0, line: 97, column: 52, end_line: 97, end_column: 77 } },
-        /* terrane-site-row: site 49: /app::main (src/main.trn:97:13-97:78) */
+        /* terrane-site-row: site 47: /app::main (src/main.trn:97:76-97:77) */
+        { Site { function: 2, file: 0, line: 97, column: 76, end_line: 97, end_column: 77 } },
+        /* terrane-site-row: site 48: /app::main (src/main.trn:97:13-97:78) */
         { Site { function: 2, file: 0, line: 97, column: 13, end_line: 97, end_column: 78 } },
-        /* terrane-site-row: site 50: /app::main (src/main.trn:99:35-99:60) */
-        { Site { function: 2, file: 0, line: 99, column: 35, end_line: 99, end_column: 60 } },
-        /* terrane-site-row: site 51: /app::main (src/main.trn:99:13-99:61) */
+        /* terrane-site-row: site 49: /app::main (src/main.trn:99:59-99:60) */
+        { Site { function: 2, file: 0, line: 99, column: 59, end_line: 99, end_column: 60 } },
+        /* terrane-site-row: site 50: /app::main (src/main.trn:99:13-99:61) */
         { Site { function: 2, file: 0, line: 99, column: 13, end_line: 99, end_column: 61 } },
-        /* terrane-site-row: site 52: /app::main (src/main.trn:102:50-102:76) */
-        { Site { function: 2, file: 0, line: 102, column: 50, end_line: 102, end_column: 76 } },
-        /* terrane-site-row: site 53: /app::main (src/main.trn:102:5-102:77) */
+        /* terrane-site-row: site 51: /app::main (src/main.trn:102:74-102:76) */
+        { Site { function: 2, file: 0, line: 102, column: 74, end_line: 102, end_column: 76 } },
+        /* terrane-site-row: site 52: /app::main (src/main.trn:102:5-102:77) */
         { Site { function: 2, file: 0, line: 102, column: 5, end_line: 102, end_column: 77 } },
-        /* terrane-site-row: site 54: /app::main (src/main.trn:103:40-103:66) */
-        { Site { function: 2, file: 0, line: 103, column: 40, end_line: 103, end_column: 66 } },
-        /* terrane-site-row: site 55: /app::main (src/main.trn:103:5-103:67) */
+        /* terrane-site-row: site 53: /app::main (src/main.trn:103:64-103:66) */
+        { Site { function: 2, file: 0, line: 103, column: 64, end_line: 103, end_column: 66 } },
+        /* terrane-site-row: site 54: /app::main (src/main.trn:103:5-103:67) */
         { Site { function: 2, file: 0, line: 103, column: 5, end_line: 103, end_column: 67 } },
-        /* terrane-site-row: site 56: /app::main (src/main.trn:106:5-106:36) */
-        { Site { function: 2, file: 0, line: 106, column: 5, end_line: 106, end_column: 36 } },
-        /* terrane-site-row: site 57: /app::main (src/main.trn:109:13-109:48) */
-        { Site { function: 2, file: 0, line: 109, column: 13, end_line: 109, end_column: 48 } },
-        /* terrane-site-row: site 58: /app::main (src/main.trn:110:24-110:50) */
-        { Site { function: 2, file: 0, line: 110, column: 24, end_line: 110, end_column: 50 } },
-        /* terrane-site-row: site 59: /app::main (src/main.trn:114:17-114:32) */
-        { Site { function: 2, file: 0, line: 114, column: 17, end_line: 114, end_column: 32 } },
-        /* terrane-site-row: site 60: /app::main (src/main.trn:117:22-117:48) */
-        { Site { function: 2, file: 0, line: 117, column: 22, end_line: 117, end_column: 48 } },
+        /* terrane-site-row: site 55: /app::main (src/main.trn:107:13-107:44) */
+        { Site { function: 2, file: 0, line: 107, column: 13, end_line: 107, end_column: 44 } },
+        /* terrane-site-row: site 56: /app::main (src/main.trn:110:13-110:48) */
+        { Site { function: 2, file: 0, line: 110, column: 13, end_line: 110, end_column: 48 } },
+        /* terrane-site-row: site 57: /app::main (src/main.trn:111:48-111:50) */
+        { Site { function: 2, file: 0, line: 111, column: 48, end_line: 111, end_column: 50 } },
+        /* terrane-site-row: site 58: /app::main (src/main.trn:115:17-115:32) */
+        { Site { function: 2, file: 0, line: 115, column: 17, end_line: 115, end_column: 32 } },
+        /* terrane-site-row: site 59: /app::main (src/main.trn:118:46-118:48) */
+        { Site { function: 2, file: 0, line: 118, column: 46, end_line: 118, end_column: 48 } },
     ];
     #[cold]
     #[inline(never)]
@@ -872,6 +870,52 @@ impl<A0, Output> Clone for TerraneOwnedMutableInputsR<A0, Output> {
         }
     }
 }
+trait TerraneOwnedMutableInputsRRMBody<A0, A1, A2, Output>: Send {
+    fn call(&mut self, arguments: (&A0, &A1, &mut A2)) -> Output;
+    fn clone_box(
+        &self,
+    ) -> std::boxed::Box<dyn TerraneOwnedMutableInputsRRMBody<A0, A1, A2, Output>>;
+}
+impl<A0, A1, A2, Output, Function> TerraneOwnedMutableInputsRRMBody<A0, A1, A2, Output>
+for Function
+where
+    Function: FnMut((&A0, &A1, &mut A2)) -> Output + Clone + Send + 'static,
+{
+    fn call(&mut self, arguments: (&A0, &A1, &mut A2)) -> Output {
+        self(arguments)
+    }
+    fn clone_box(
+        &self,
+    ) -> std::boxed::Box<dyn TerraneOwnedMutableInputsRRMBody<A0, A1, A2, Output>> {
+        std::boxed::Box::new(self.clone())
+    }
+}
+pub struct TerraneOwnedMutableInputsRRM<A0, A1, A2, Output> {
+    body: std::sync::Mutex<
+        std::boxed::Box<dyn TerraneOwnedMutableInputsRRMBody<A0, A1, A2, Output>>,
+    >,
+}
+impl<A0, A1, A2, Output> TerraneOwnedMutableInputsRRM<A0, A1, A2, Output> {
+    pub fn new<Function>(function: Function) -> Self
+    where
+        Function: FnMut((&A0, &A1, &mut A2)) -> Output + Clone + Send + 'static,
+    {
+        Self {
+            body: std::sync::Mutex::new(std::boxed::Box::new(function)),
+        }
+    }
+    pub fn call(&self, arguments: (&A0, &A1, &mut A2)) -> Output {
+        self.body.lock().expect("mutable callable lock poisoned").call(arguments)
+    }
+}
+impl<A0, A1, A2, Output> Clone for TerraneOwnedMutableInputsRRM<A0, A1, A2, Output> {
+    fn clone(&self) -> Self {
+        let body = self.body.lock().expect("mutable callable lock poisoned").clone_box();
+        Self {
+            body: std::sync::Mutex::new(body),
+        }
+    }
+}
 trait TerraneOwnedMutableInputsMBody<A0, Output>: Send {
     fn call(&mut self, arguments: (&mut A0,)) -> Output;
     fn clone_box(
@@ -970,16 +1014,21 @@ impl Sink {
 }
 impl terrane_retained_callback_api::Sink for Sink {
     fn accept(&self, event: &terrane_retained_callback_api::Event) -> i64 {
-        let __terrane_boundary: Result<i64, crate::TerraneForeignError> = (|| {
-            let __terrane_value = <Sink>::accept(&*self, event);
-            Ok(
-                terrane_int_support::coerce::<i64>(&__terrane_value)
+        {
+            let callback_value = <Sink>::accept(&*self, event);
+            (|| Ok::<
+                _,
+                crate::TerraneForeignError,
+            >(
+                terrane_int_support::coerce::<i64>(&callback_value)
                     .map_err(|error| crate::TerraneForeignError(
                         crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                     ))?,
-            )
-        })();
-        __terrane_boundary.unwrap_or_else(|error| panic!("{}", error.render()))
+            ))()
+                .unwrap_or_else(|error| std::panic::resume_unwind(
+                    std::boxed::Box::new(error.render()),
+                ))
+        }
     }
 }
 pub use terrane_retained_callback_api::Event;
@@ -1070,13 +1119,7 @@ pub fn invoke_borrowed_once(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     match std::panic::catch_unwind(
@@ -1104,13 +1147,7 @@ pub fn invoke_mut(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &mut terrane_retained_callback_api::MutableEvent| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     match std::panic::catch_unwind(
@@ -1136,15 +1173,7 @@ pub fn invoke_number(
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     let callback = std::boxed::Box::new({
         let callback = callback;
-        move |callback_argument_0: &mut i64| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
-        }
+        move |callback_argument_0: &mut i64| { callback.call((callback_argument_0,)) }
     });
     match std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| terrane_retained_callback_api::invoke_number(
@@ -1170,13 +1199,7 @@ pub fn invoke_object_alias(
     let callback = std::sync::Arc::new({
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(callback_argument_0);
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback(callback_argument_0)
         }
     });
     match std::panic::catch_unwind(
@@ -1204,13 +1227,7 @@ pub fn invoke_once(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     let event = event;
@@ -1239,13 +1256,7 @@ pub fn invoke_send_mut(
     let callback = std::boxed::Box::new({
         let callback = callback;
         move |callback_argument_0: &mut terrane_retained_callback_api::MutableEvent| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((callback_argument_0,));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback.call((callback_argument_0,))
         }
     });
     match std::panic::catch_unwind(
@@ -1273,13 +1284,7 @@ pub fn invoke_shared(
     let callback = std::sync::Arc::new({
         let callback = callback;
         move |callback_argument_0: &terrane_retained_callback_api::Event| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback(callback_argument_0);
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+            callback(callback_argument_0)
         }
     });
     match std::panic::catch_unwind(
@@ -1327,18 +1332,23 @@ pub fn invoke_sink<
     }
 }
 pub fn invoke_text(
-    callback: TerraneOwnedMutableInputsR<String, ()>,
-) -> Result<(), crate::TerraneForeignError> {
+    callback: TerraneOwnedMutableInputsRRM<String, String, String, ()>,
+) -> Result<String, crate::TerraneForeignError> {
     let callback = std::boxed::Box::new({
         let callback = callback;
-        move |callback_argument_0: &str| {
-            match || -> Result<_, crate::TerraneForeignError> {
-                let callback_value = callback.call((&callback_argument_0.to_owned(),));
-                Ok(callback_value)
-            }() {
-                Ok(value) => value,
-                Err(error) => std::panic::panic_any(error.0),
-            }
+        move |
+            callback_argument_0: &str,
+            callback_argument_1: &terrane_retained_callback_api::TextView,
+            callback_argument_2: &mut terrane_retained_callback_api::TextInput<
+                std::string::String,
+            >|
+        {
+            callback
+                .call((
+                    &callback_argument_0.to_owned(),
+                    &callback_argument_1.to_owned(),
+                    callback_argument_2,
+                ))
         }
     });
     match std::panic::catch_unwind(

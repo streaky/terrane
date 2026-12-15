@@ -516,6 +516,7 @@ fn project_signature<'a>(
     for (parameter_index, (name, ty)) in inputs.iter().enumerate() {
         let parameter_index = parameter_index + usize::from(self_type.is_some());
         let reference = Reference::direct(ty);
+        let mutable_borrow = reference.is_some_and(|reference| reference.loan.mutable);
         let (borrow_lifetime, static_str_reference) =
             input_loan(ty, reference, index, paths, &generic_types, name)?;
         if scoped.is_some()
@@ -564,18 +565,16 @@ fn project_signature<'a>(
             } else {
                 (ProjectedType::Generic(generic.clone()), Some(generic), None)
             }
-        } else if let Some(element) = reference.and_then(Reference::shared_slice) {
+        } else if let Some(Type::Slice(element)) = reference.map(|reference| reference.target) {
             let item =
                 project_type_with_proofs(element, index, paths, &generic_types, future_proofs)
                     .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
-            (
-                ProjectedType::Sequence {
-                    rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
-                    item: Box::new(item),
-                },
-                None,
-                None,
-            )
+            let ty = if mutable_borrow && super::types::is_byte_vector_item(&item) {
+                ProjectedType::Bytes
+            } else {
+                ProjectedType::vector(item)
+            };
+            (ty, None, None)
         } else if view_input == LifetimeInput::ScopedResult {
             (
                 project_invocation_scoped_type(ty, index, paths, &generic_types, future_proofs)?,
@@ -590,10 +589,30 @@ fn project_signature<'a>(
                 None,
             )
         };
-        let mutable_borrow = reference.is_some_and(|reference| reference.loan.mutable);
+        if let Some(reference) = reference
+            && matches!(
+                projected_type,
+                ProjectedType::Sequence { .. } | ProjectedType::Bytes
+            )
+            && type_contains_borrowed_ref_after_aliases(
+                reference.target,
+                index,
+                paths,
+                &generic_types,
+            )?
+        {
+            return Err(format!(
+                "parameter `{name}`: a native sequence cannot borrow its elements through a Terrane list"
+            ));
+        }
         let borrowed = reference.is_some() || static_str_reference;
         if mutable_borrow
-            && !matches!(projected_type, ProjectedType::Foreign { .. })
+            && !matches!(
+                projected_type,
+                ProjectedType::Foreign { .. } | ProjectedType::Bytes
+            )
+            && (projected_type.compatible_vector_item().is_none()
+                || projected_type.contains_open_generic())
             && !(matches!(projected_type, ProjectedType::Generic(_))
                 && function.generics.params.iter().any(|parameter| {
                     type_mentions_generic(ty, &parameter.name)
@@ -606,6 +625,11 @@ fn project_signature<'a>(
                         .is_ok()
                 }))
         {
+            if matches!(projected_type, ProjectedType::Sequence { .. }) {
+                return Err(format!(
+                    "parameter `{name}`: mutable native sequences require the same element storage as a Terrane list"
+                ));
+            }
             return Err("mutable borrowed primitive parameters are not representable".to_owned());
         }
         let boxed_adapter = match &projected_type {
@@ -1418,6 +1442,79 @@ mod tests {
             has_body: true,
             default_unstable: None,
         }
+    }
+
+    #[test]
+    fn callback_loan_excludes_retention() {
+        let paths = HashMap::from([(
+            Id(1),
+            ItemSummary {
+                crate_id: 1,
+                path: "core::ops::function::Fn"
+                    .split("::")
+                    .map(str::to_owned)
+                    .collect(),
+                kind: rustdoc_types::ItemKind::Trait,
+            },
+        )]);
+        let call = GenericBound::TraitBound {
+            trait_: rustdoc_types::Path {
+                id: Id(1),
+                path: "Fn".into(),
+                args: Some(Box::new(rustdoc_types::GenericArgs::Parenthesized {
+                    inputs: vec![],
+                    output: None,
+                })),
+            },
+            generic_params: vec![],
+            modifier: rustdoc_types::TraitBoundModifier::None,
+        };
+        let callback = Type::Generic("F".into());
+        let mut function = output_function(Type::Tuple(vec![]));
+        function
+            .sig
+            .inputs
+            .push(("callback".into(), callback.clone()));
+        let permits_loan = |function: &Function, bounds: &[GenericBound]| {
+            let selected = super::super::callable::project_callback_bounds(
+                "F",
+                bounds,
+                Some(function),
+                &HashMap::new(),
+                &paths,
+                &BTreeMap::new(),
+                false,
+                None,
+            )
+            .unwrap();
+            let Some(ProjectedType::Callback {
+                invocation_local, ..
+            }) = selected
+            else {
+                panic!("the shared Fn must remain callable with an owned environment");
+            };
+            invocation_local
+        };
+        let direct = std::slice::from_ref(&call);
+        assert!(permits_loan(&function, direct));
+        assert!(!permits_loan(
+            &function,
+            &[call.clone(), GenericBound::Outlives("'store".into())],
+        ));
+        function.sig.output = Some(callback.clone());
+        assert!(!permits_loan(&function, direct));
+        function.sig.output = Some(Type::ImplTrait(vec![call.clone()]));
+        assert!(!permits_loan(&function, direct));
+        function.sig.output = None;
+        function.sig.inputs.push((
+            "slot".into(),
+            Type::BorrowedRef {
+                lifetime: None,
+                is_mutable: true,
+                type_: Box::new(callback),
+            },
+        ));
+        assert!(!permits_loan(&function, direct));
     }
 
     #[test]

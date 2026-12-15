@@ -429,12 +429,12 @@ fn reexported_owner_is_version_exact() {
     assert_eq!(opaque.error.as_deref(), Some("Error"));
     assert!(
         projection
-            .method(facade, "OldValue", "extra", false)
+            .native_method_slot(facade, "OldValue", None, "extra", false, false)
             .is_some()
     );
     assert!(
         projection
-            .method(facade, "NewValue", "extra", false)
+            .native_method_slot(facade, "NewValue", None, "extra", false, false)
             .is_none()
     );
     assert_versioned_descriptor_views(&projection, facade);
@@ -470,7 +470,7 @@ fn assert_versioned_descriptor_views(projection: &Projection, facade: &str) {
     assert_eq!(fields, &[]);
     assert!(
         projection
-            .method(facade, "OwnedDescriptor", "new", true)
+            .native_method_slot(facade, "OwnedDescriptor", None, "new", true, false)
             .is_some()
     );
 }
@@ -1290,7 +1290,7 @@ fn callback_future_requires_send() {
         })
         .collect::<Vec<_>>();
     let metadata = resolved_dependency_metadata(&workspace).unwrap();
-    let package_id = metadata["resolve"]["root"].as_str().unwrap();
+    let package_id = metadata.resolve.root.as_deref().unwrap();
     let mut answers = BTreeMap::new();
     for evidence in &evidence {
         assert!(evidence.matches_future(package_id));

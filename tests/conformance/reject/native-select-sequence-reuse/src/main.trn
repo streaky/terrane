@@ -1,0 +1,13 @@
+namespace app
+from /deps/witness import tickets, check_tickets, check_after_yield
+
+async function ready;
+    print; 'fallback'
+
+async function main;
+    tokens = tickets;
+    select
+        case result = await ((check_after_yield; tokens))
+            print; result
+        case await (ready;)
+            print; (check_tickets; tokens)

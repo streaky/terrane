@@ -1041,22 +1041,22 @@ fn main() {
             __terrane_string_argument_0), 57 /* terrane-site: case.trn:134:13-134:45 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = shared.clone();
-            Holder::__terrane_shared_async_indexed_read(__terrane_shared_call_handle) }).
-            await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = shared.clone();
+            __terrane_await(Holder::__terrane_shared_async_indexed_read(__terrane_shared_call_handle))
+            . await })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = shared.clone();
-            Holder::__terrane_shared_async_indexed_contains(__terrane_shared_call_handle)
-            }). await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = shared.clone();
+            __terrane_await(Holder::__terrane_shared_async_indexed_contains(__terrane_shared_call_handle))
+            . await })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
-            __terrane_shared_call_handle = shared.clone();
-            Holder::__terrane_shared_async_keyed_read(__terrane_shared_call_handle) }).
-            await)
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_call_handle
+            = shared.clone();
+            __terrane_await(Holder::__terrane_shared_async_keyed_read(__terrane_shared_call_handle))
+            . await })
         );
     });
 }

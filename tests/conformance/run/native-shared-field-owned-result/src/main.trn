@@ -10,6 +10,8 @@ class Wrapped
 
 function go; w shared ref Wrapped
     print; (w.inner.label_len;)
+    w.inner.bump;
+    print; (w.inner.label_len;)
 
 function main;
     w = instance Wrapped; (Holder::new;)

@@ -365,16 +365,12 @@ fn main() {
                 let __terrane_shared_argument_1 = started.sender;
                 let __terrane_shared_argument_2 = gate.receiver;
                 let __terrane_shared_argument_3 = results.sender;
-                let __terrane_shared_argument_4 = __terrane_shared_argument_0;
-                let __terrane_shared_argument_5 = __terrane_shared_argument_1;
-                let __terrane_shared_argument_6 = __terrane_shared_argument_2;
-                let __terrane_shared_argument_7 = __terrane_shared_argument_3;
                 Base::__terrane_shared_async_accumulate(
                     __terrane_shared_call_handle,
-                    __terrane_shared_argument_4,
-                    __terrane_shared_argument_5,
-                    __terrane_shared_argument_6,
-                    __terrane_shared_argument_7,
+                    __terrane_shared_argument_0,
+                    __terrane_shared_argument_1,
+                    __terrane_shared_argument_2,
+                    __terrane_shared_argument_3,
                 )
             };
             TerraneScopedTask::spawn(async move {

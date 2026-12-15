@@ -8,7 +8,7 @@ use sha2::Digest as _;
 
 use crate::{CompilerOptions, Package};
 
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 struct Fingerprint(crate::cache_io::HashWriter);
 impl Fingerprint {

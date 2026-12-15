@@ -43,21 +43,16 @@ fn main() {
     owned = {
         let __terrane_conversion_input_0 = String::from("owned");
         let __terrane_conversion_input_1 = 7;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::Owned {
-                    label: __terrane_conversion_input_0,
-                    count: __terrane_conversion_input_1,
-                    note: None::<String>,
-                    index: None::<i64>,
-                })
-            }(),
-            1 /* terrane-site: src/main.trn:9:19-9:68 */,
-        )
+        terrane_borrowed_struct_witness::Owned {
+            label: __terrane_conversion_input_0,
+            count: __terrane_conversion_input_1,
+            note: None,
+            index: None,
+        }
     };
     first = __terrane_raised(
         summarize(&descriptor),
-        2 /* terrane-site: src/main.trn:10:20-10:41 */,
+        1 /* terrane-site: src/main.trn:10:20-10:41 */,
     );
     {
         let __terrane_value: u32 = 36;
@@ -66,11 +61,11 @@ fn main() {
     println!(
         "{}{}{}{}{}{}{}", terrane_scalar_support::scalar_text(&first), String::from(":"),
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_owned(&owned),
-        3 /* terrane-site: src/main.trn:12:25-12:47 */)), String::from(":"),
+        2 /* terrane-site: src/main.trn:12:25-12:47 */)), String::from(":"),
         terrane_scalar_support::scalar_text(&owned.count), String::from(":"),
         terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         descriptor; __terrane_raised(consume(__terrane_conversion_input_0),
-        4 /* terrane-site: src/main.trn:12:74-12:93 */) })
+        3 /* terrane-site: src/main.trn:12:74-12:93 */) })
     );
     defaults = {
         let __terrane_conversion_input_0 = String::from("defaults");
@@ -83,27 +78,26 @@ fn main() {
                 __terrane_conversion_input_0,
                 __terrane_conversion_input_1,
                 __terrane_conversion_input_2,
-                None::<String>,
-                None::<terrane_collection_support::List<String>>,
+                None,
+                None,
             ),
-            5 /* terrane-site: src/main.trn:13:27-13:107 */,
+            4 /* terrane-site: src/main.trn:13:27-13:107 */,
         )
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(summarize(&defaults),
-        6 /* terrane-site: src/main.trn:14:13-14:32 */))
+        5 /* terrane-site: src/main.trn:14:13-14:32 */))
     );
     indexed = {
         let __terrane_conversion_input_0 = String::from("indexed");
         let __terrane_conversion_input_1 = 8;
-        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(42_i128));
+        let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(42_i128),
+        );
         let __terrane_checked_native_input_3 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_3
                         .map(|value| -> Result<i64, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<i64>(&value)
@@ -115,62 +109,47 @@ fn main() {
                         .transpose()?,
                 )
             }(),
-            7 /* terrane-site: src/main.trn:15:82-15:84 */,
+            6 /* terrane-site: src/main.trn:15:82-15:84 */,
         );
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::Owned {
-                    label: __terrane_conversion_input_0,
-                    count: __terrane_conversion_input_1,
-                    note: None::<String>,
-                    index: __terrane_checked_native_input_3.into(),
-                })
-            }(),
-            8 /* terrane-site: src/main.trn:15:21-15:84 */,
-        )
+        terrane_borrowed_struct_witness::Owned {
+            label: __terrane_conversion_input_0,
+            count: __terrane_conversion_input_1,
+            note: None,
+            index: __terrane_checked_native_input_3,
+        }
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_owned(&indexed),
-        9 /* terrane-site: src/main.trn:16:13-16:37 */))
+        7 /* terrane-site: src/main.trn:16:13-16:37 */))
     );
     noted = {
         let __terrane_conversion_input_0 = String::from("noted");
         let __terrane_conversion_input_1 = 9;
         let __terrane_conversion_input_2 = Some(String::from("retained"));
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::Owned {
-                    label: __terrane_conversion_input_0,
-                    count: __terrane_conversion_input_1,
-                    note: {
-                        let __terrane_field_argument: Option<String> = __terrane_conversion_input_2;
-                        __terrane_field_argument
-                    }
-                        .into(),
-                    index: None::<i64>,
-                })
-            }(),
-            10 /* terrane-site: src/main.trn:17:19-17:87 */,
-        )
+        terrane_borrowed_struct_witness::Owned {
+            label: __terrane_conversion_input_0,
+            count: __terrane_conversion_input_1,
+            note: __terrane_conversion_input_2,
+            index: None,
+        }
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_owned(&noted),
-        11 /* terrane-site: src/main.trn:18:13-18:35 */))
+        8 /* terrane-site: src/main.trn:18:13-18:35 */))
     );
     zero = {
         let __terrane_conversion_input_0 = String::from("zero");
         let __terrane_conversion_input_1 = 10;
         let __terrane_conversion_input_2 = Some(String::from("both"));
-        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(0_i128));
+        let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(0_i128),
+        );
         let __terrane_checked_native_input_3 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_3
                         .map(|value| -> Result<i64, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<i64>(&value)
@@ -182,28 +161,19 @@ fn main() {
                         .transpose()?,
                 )
             }(),
-            12 /* terrane-site: src/main.trn:19:92-19:93 */,
+            9 /* terrane-site: src/main.trn:19:92-19:93 */,
         );
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::Owned {
-                    label: __terrane_conversion_input_0,
-                    count: __terrane_conversion_input_1,
-                    note: {
-                        let __terrane_field_argument: Option<String> = __terrane_conversion_input_2;
-                        __terrane_field_argument
-                    }
-                        .into(),
-                    index: __terrane_checked_native_input_3.into(),
-                })
-            }(),
-            13 /* terrane-site: src/main.trn:19:18-19:93 */,
-        )
+        terrane_borrowed_struct_witness::Owned {
+            label: __terrane_conversion_input_0,
+            count: __terrane_conversion_input_1,
+            note: __terrane_conversion_input_2,
+            index: __terrane_checked_native_input_3,
+        }
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_owned(&zero),
-        14 /* terrane-site: src/main.trn:20:13-20:34 */))
+        10 /* terrane-site: src/main.trn:20:13-20:34 */))
     );
     sizes = {
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(7_i128);
@@ -216,7 +186,7 @@ fn main() {
                         ))?,
                 )
             }(),
-            15 /* terrane-site: src/main.trn:21:43-21:44 */,
+            11 /* terrane-site: src/main.trn:21:43-21:44 */,
         );
         let __terrane_conversion_input_1 = terrane_int_support::Int::from(-2_i128);
         let __terrane_checked_native_input_1 = __terrane_raised(
@@ -228,16 +198,15 @@ fn main() {
                         ))?,
                 )
             }(),
-            16 /* terrane-site: src/main.trn:21:54-21:56 */,
+            12 /* terrane-site: src/main.trn:21:54-21:56 */,
         );
-        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
+        let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(3_i128),
+        );
         let __terrane_checked_native_input_3 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_3
                         .map(|value| -> Result<usize, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<usize>(&value)
@@ -249,7 +218,7 @@ fn main() {
                         .transpose()?,
                 )
             }(),
-            17 /* terrane-site: src/main.trn:21:69-21:70 */,
+            13 /* terrane-site: src/main.trn:21:69-21:70 */,
         );
         let __terrane_conversion_input_2 = terrane_collection_support::List::<
             terrane_int_support::Int,
@@ -263,6 +232,7 @@ fn main() {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -272,27 +242,22 @@ fn main() {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
-            18 /* terrane-site: src/main.trn:21:82-21:95 */,
+            14 /* terrane-site: src/main.trn:21:82-21:95 */,
         );
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::NativeSizes {
-                    count: __terrane_checked_native_input_0,
-                    delta: __terrane_checked_native_input_1,
-                    offsets: __terrane_checked_native_input_2,
-                    optional: __terrane_checked_native_input_3.into(),
-                })
-            }(),
-            19 /* terrane-site: src/main.trn:21:13-21:95 */,
-        )
+        terrane_borrowed_struct_witness::NativeSizes {
+            count: __terrane_checked_native_input_0,
+            delta: __terrane_checked_native_input_1,
+            offsets: __terrane_checked_native_input_2,
+            optional: __terrane_checked_native_input_3,
+        }
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_sizes(&sizes),
-        20 /* terrane-site: src/main.trn:22:13-22:35 */))
+        15 /* terrane-site: src/main.trn:22:13-22:35 */))
     );
     {
         let __terrane_value: usize = __terrane_raised(
@@ -309,7 +274,7 @@ fn main() {
                     )
                 }()
             },
-            21 /* terrane-site: src/main.trn:23:5-23:20 */,
+            16 /* terrane-site: src/main.trn:23:5-23:20 */,
         );
         sizes.count = __terrane_value;
     }
@@ -332,7 +297,7 @@ fn main() {
                     )
                 }()
             },
-            22 /* terrane-site: src/main.trn:24:5-24:26 */,
+            17 /* terrane-site: src/main.trn:24:5-24:26 */,
         );
         sizes.optional = __terrane_value;
     }
@@ -341,7 +306,7 @@ fn main() {
         String::from(":"), terrane_scalar_support::scalar_text(&sizes.delta),
         String::from(":"),
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_sizes(&sizes),
-        23 /* terrane-site: src/main.trn:25:49-25:71 */))
+        18 /* terrane-site: src/main.trn:25:49-25:71 */))
     );
     observed = terrane_int_support::Int::from_u128(*&sizes.count as u128);
     println!(
@@ -376,7 +341,7 @@ fn main() {
                     )
                 }()
             },
-            24 /* terrane-site: src/main.trn:30:5-30:24 */,
+            19 /* terrane-site: src/main.trn:30:5-30:24 */,
         );
         sizes.optional = __terrane_value;
     }
@@ -393,7 +358,7 @@ fn main() {
         __terrane_text); }, None => __terrane_text.push_str("none"), } __terrane_text }
     );
     {
-        let __terrane_value: Vec<isize> = __terrane_raised(
+        let __terrane_value: std::vec::Vec<isize> = __terrane_raised(
             {
                 let __terrane_field_value: terrane_collection_support::List<
                     terrane_int_support::Int,
@@ -408,6 +373,7 @@ fn main() {
                 || -> Result<_, crate::TerraneForeignError> {
                     Ok(
                         __terrane_field_value
+                            .into_vec()
                             .into_iter()
                             .map(|item| -> Result<_, crate::TerraneForeignError> {
                                 Ok(
@@ -417,18 +383,18 @@ fn main() {
                                         ))?,
                                 )
                             })
-                            .collect::<Result<Vec<isize>, _>>()?,
+                            .collect::<Result<std::vec::Vec<isize>, _>>()?,
                     )
                 }()
             },
-            25 /* terrane-site: src/main.trn:33:5-33:36 */,
+            20 /* terrane-site: src/main.trn:33:5-33:36 */,
         );
         sizes.offsets = __terrane_value;
     }
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_sizes(&sizes),
-        26 /* terrane-site: src/main.trn:34:13-34:35 */))
+        21 /* terrane-site: src/main.trn:34:13-34:35 */))
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -439,7 +405,7 @@ fn main() {
                     ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < usize >
                     (&__terrane_field_value).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } () }, 27 /* terrane-site: src/main.trn:36:9-36:25 */
+                    ::TERRANE_NO_SITE))) ?) } () }, 22 /* terrane-site: src/main.trn:36:9-36:25 */
                 );
                 sizes.count = __terrane_value;
             }
@@ -492,13 +458,13 @@ fn main() {
                 __terrane_conversion_input_1,
                 __terrane_conversion_input_2,
             ),
-            28 /* terrane-site: src/main.trn:40:22-40:90 */,
+            23 /* terrane-site: src/main.trn:40:22-40:90 */,
         )
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_borrowed_sizes(&borrowed_sizes),
-        29 /* terrane-site: src/main.trn:41:13-41:53 */))
+        24 /* terrane-site: src/main.trn:41:13-41:53 */))
     );
     borrowed_count = terrane_int_support::Int::from_u128(*&borrowed_sizes.count as u128);
     borrowed_delta = (&borrowed_sizes.delta)
@@ -534,7 +500,7 @@ fn main() {
                     )
                 }()
             },
-            30 /* terrane-site: src/main.trn:47:5-47:30 */,
+            25 /* terrane-site: src/main.trn:47:5-47:30 */,
         );
         borrowed_sizes.count = __terrane_value;
     }
@@ -557,14 +523,14 @@ fn main() {
                     )
                 }()
             },
-            31 /* terrane-site: src/main.trn:48:5-48:32 */,
+            26 /* terrane-site: src/main.trn:48:5-48:32 */,
         );
         borrowed_sizes.delta = __terrane_value;
     }
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_borrowed_sizes(&borrowed_sizes),
-        32 /* terrane-site: src/main.trn:49:13-49:53 */))
+        27 /* terrane-site: src/main.trn:49:13-49:53 */))
     );
     borrowed_delta = (&borrowed_sizes.delta)
         .as_ref()
@@ -573,27 +539,26 @@ fn main() {
         ))
         .clone();
     println!("{}", terrane_scalar_support::scalar_text(&(&borrowed_delta).is_none()));
-    __terrane_traced(field_errors(), 33 /* terrane-site: src/main.trn:52:5-52:18 */);
+    __terrane_traced(field_errors(), 28 /* terrane-site: src/main.trn:52:5-52:18 */);
     __terrane_traced(
         retarget_and_write(),
-        34 /* terrane-site: src/main.trn:53:5-53:24 */,
+        29 /* terrane-site: src/main.trn:53:5-53:24 */,
     );
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
             let _ = rejected
                 .insert({
-                    let __terrane_conversion_input_3 = Some(
+                    let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
                         terrane_int_support::Int::from(-1_i128),
                     );
                     let __terrane_checked_native_input_3 = __terrane_raised_completion!(
-                        | | -> Result < _, crate ::TerraneForeignError > { Ok({ let
-                        __terrane_field_argument : Option < terrane_int_support::Int > =
-                        __terrane_conversion_input_3; __terrane_field_argument } .map(|
-                        value | -> Result < usize, crate ::TerraneForeignError > {
-                        Ok(terrane_int_support::coerce:: < usize > (&value).map_err(|
-                        error | crate ::TerraneForeignError(crate
-                        ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) })
-                        .transpose() ?) } (), 35 /* terrane-site: src/main.trn:55:53-55:55 */
+                        | | -> Result < _, crate ::TerraneForeignError > {
+                        Ok(__terrane_conversion_input_3.map(| value | -> Result < usize,
+                        crate ::TerraneForeignError > { Ok(terrane_int_support::coerce::
+                        < usize > (&value).map_err(| error | crate
+                        ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
+                        ::TERRANE_NO_SITE))) ?) }).transpose() ?) } (),
+                        30 /* terrane-site: src/main.trn:55:53-55:55 */
                     );
                     let __terrane_conversion_input_1 = later();
                     let __terrane_checked_native_input_1 = __terrane_raised_completion!(
@@ -601,7 +566,7 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < isize >
                         (&__terrane_conversion_input_1).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 36 /* terrane-site: src/main.trn:55:65-55:73 */
+                        ::TERRANE_NO_SITE))) ?) } (), 31 /* terrane-site: src/main.trn:55:65-55:73 */
                     );
                     let __terrane_conversion_input_0 = terrane_int_support::Int::from(
                         1_i128,
@@ -611,36 +576,33 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < usize >
                         (&__terrane_conversion_input_0).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 37 /* terrane-site: src/main.trn:55:83-55:84 */
+                        ::TERRANE_NO_SITE))) ?) } (), 32 /* terrane-site: src/main.trn:55:83-55:84 */
                     );
                     let __terrane_conversion_input_2 = terrane_collection_support::List::<
                         terrane_int_support::Int,
                     >::new(vec![terrane_int_support::Int::from(2_i128)]);
                     let __terrane_checked_native_input_2 = __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_conversion_input_2.into_iter().map(| item | ->
-                        Result < _, crate ::TerraneForeignError > {
+                        Ok(__terrane_conversion_input_2.into_vec().into_iter().map(| item
+                        | -> Result < _, crate ::TerraneForeignError > {
                         Ok(terrane_int_support::coerce:: < isize > (&item).map_err(|
                         error | crate ::TerraneForeignError(crate
                         ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) })
-                        .collect:: < Result < Vec < isize >, _ > > () ?) } (),
-                        38 /* terrane-site: src/main.trn:55:96-55:105 */
+                        .collect:: < Result < std::vec::Vec < isize >, _ > > () ?) } (),
+                        33 /* terrane-site: src/main.trn:55:96-55:105 */
                     );
-                    __terrane_raised_completion!(
-                        | | -> Result < _, crate ::TerraneForeignError > {
-                        Ok(terrane_borrowed_struct_witness::NativeSizes { count :
-                        __terrane_checked_native_input_0, delta :
-                        __terrane_checked_native_input_1, offsets :
-                        __terrane_checked_native_input_2, optional :
-                        __terrane_checked_native_input_3.into() }) } (),
-                        39 /* terrane-site: src/main.trn:55:20-55:105 */
-                    )
+                    terrane_borrowed_struct_witness::NativeSizes {
+                        count: __terrane_checked_native_input_0,
+                        delta: __terrane_checked_native_input_1,
+                        offsets: __terrane_checked_native_input_2,
+                        optional: __terrane_checked_native_input_3,
+                    }
                 });
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(summarize_sizes(rejected
                 .as_ref().expect("flow-proven available binding")),
-                40 /* terrane-site: src/main.trn:56:17-56:42 */))
+                34 /* terrane-site: src/main.trn:56:17-56:42 */))
             );
             TerraneCompletion::Normal
         })();
@@ -685,7 +647,7 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < usize >
                         (&__terrane_conversion_input_0).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 41 /* terrane-site: src/main.trn:60:50-60:52 */
+                        ::TERRANE_NO_SITE))) ?) } (), 35 /* terrane-site: src/main.trn:60:50-60:52 */
                     );
                     let __terrane_conversion_input_1 = later();
                     let __terrane_checked_native_input_1 = __terrane_raised_completion!(
@@ -693,35 +655,33 @@ fn main() {
                         Ok(terrane_int_support::coerce:: < isize >
                         (&__terrane_conversion_input_1).map_err(| error | crate
                         ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                        ::TERRANE_NO_SITE))) ?) } (), 42 /* terrane-site: src/main.trn:60:62-60:70 */
+                        ::TERRANE_NO_SITE))) ?) } (), 36 /* terrane-site: src/main.trn:60:62-60:70 */
                     );
                     let __terrane_conversion_input_2 = terrane_collection_support::List::<
                         terrane_int_support::Int,
                     >::new(vec![terrane_int_support::Int::from(2_i128)]);
                     let __terrane_checked_native_input_2 = __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_conversion_input_2.into_iter().map(| item | ->
-                        Result < _, crate ::TerraneForeignError > {
+                        Ok(__terrane_conversion_input_2.into_vec().into_iter().map(| item
+                        | -> Result < _, crate ::TerraneForeignError > {
                         Ok(terrane_int_support::coerce:: < isize > (&item).map_err(|
                         error | crate ::TerraneForeignError(crate
                         ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) })
-                        .collect:: < Result < Vec < isize >, _ > > () ?) } (),
-                        43 /* terrane-site: src/main.trn:60:82-60:91 */
+                        .collect:: < Result < std::vec::Vec < isize >, _ > > () ?) } (),
+                        37 /* terrane-site: src/main.trn:60:82-60:91 */
                     );
-                    __terrane_raised_completion!(
-                        | | -> Result < _, crate ::TerraneForeignError > {
-                        Ok(terrane_borrowed_struct_witness::NativeSizes { count :
-                        __terrane_checked_native_input_0, delta :
-                        __terrane_checked_native_input_1, offsets :
-                        __terrane_checked_native_input_2, optional : None:: < usize > })
-                        } (), 44 /* terrane-site: src/main.trn:60:20-60:91 */
-                    )
+                    terrane_borrowed_struct_witness::NativeSizes {
+                        count: __terrane_checked_native_input_0,
+                        delta: __terrane_checked_native_input_1,
+                        offsets: __terrane_checked_native_input_2,
+                        optional: None,
+                    }
                 });
             println!(
                 "{}",
                 terrane_scalar_support::scalar_text(&__terrane_raised_completion!(summarize_sizes(rejected
                 .as_ref().expect("flow-proven available binding")),
-                45 /* terrane-site: src/main.trn:61:17-61:42 */))
+                38 /* terrane-site: src/main.trn:61:17-61:42 */))
             );
             TerraneCompletion::Normal
         })();
@@ -755,14 +715,13 @@ fn main() {
         }
     }
     accepted = {
-        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
+        let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(3_i128),
+        );
         let __terrane_checked_native_input_3 = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_3
                         .map(|value| -> Result<usize, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<usize>(&value)
@@ -774,7 +733,7 @@ fn main() {
                         .transpose()?,
                 )
             }(),
-            46 /* terrane-site: src/main.trn:64:49-64:50 */,
+            39 /* terrane-site: src/main.trn:64:49-64:50 */,
         );
         let __terrane_conversion_input_1 = later();
         let __terrane_checked_native_input_1 = __terrane_raised(
@@ -786,7 +745,7 @@ fn main() {
                         ))?,
                 )
             }(),
-            47 /* terrane-site: src/main.trn:64:60-64:68 */,
+            40 /* terrane-site: src/main.trn:64:60-64:68 */,
         );
         let __terrane_conversion_input_0 = terrane_int_support::Int::from(1_i128);
         let __terrane_checked_native_input_0 = __terrane_raised(
@@ -798,7 +757,7 @@ fn main() {
                         ))?,
                 )
             }(),
-            48 /* terrane-site: src/main.trn:64:78-64:79 */,
+            41 /* terrane-site: src/main.trn:64:78-64:79 */,
         );
         let __terrane_conversion_input_2 = terrane_collection_support::List::<
             terrane_int_support::Int,
@@ -807,6 +766,7 @@ fn main() {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -816,27 +776,22 @@ fn main() {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
-            49 /* terrane-site: src/main.trn:64:91-64:100 */,
+            42 /* terrane-site: src/main.trn:64:91-64:100 */,
         );
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::NativeSizes {
-                    count: __terrane_checked_native_input_0,
-                    delta: __terrane_checked_native_input_1,
-                    offsets: __terrane_checked_native_input_2,
-                    optional: __terrane_checked_native_input_3.into(),
-                })
-            }(),
-            50 /* terrane-site: src/main.trn:64:16-64:100 */,
-        )
+        terrane_borrowed_struct_witness::NativeSizes {
+            count: __terrane_checked_native_input_0,
+            delta: __terrane_checked_native_input_1,
+            offsets: __terrane_checked_native_input_2,
+            optional: __terrane_checked_native_input_3,
+        }
     };
     println!(
         "{}",
         terrane_scalar_support::scalar_text(&__terrane_raised(summarize_sizes(&accepted),
-        51 /* terrane-site: src/main.trn:65:13-65:38 */))
+        43 /* terrane-site: src/main.trn:65:13-65:38 */))
     );
 }
 fn later() -> terrane_int_support::Int {
@@ -857,7 +812,7 @@ fn field_errors() -> Result<(), TerraneError> {
                         ))?,
                 )
             }(),
-            52 /* terrane-site: src/main.trn:72:43-72:44 */,
+            44 /* terrane-site: src/main.trn:72:43-72:44 */,
         )?;
         let __terrane_conversion_input_1 = terrane_int_support::Int::from(0_i128);
         let __terrane_checked_native_input_1 = __terrane_raised_err(
@@ -869,16 +824,15 @@ fn field_errors() -> Result<(), TerraneError> {
                         ))?,
                 )
             }(),
-            53 /* terrane-site: src/main.trn:72:54-72:55 */,
+            45 /* terrane-site: src/main.trn:72:54-72:55 */,
         )?;
-        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
+        let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(3_i128),
+        );
         let __terrane_checked_native_input_3 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_3
                         .map(|value| -> Result<usize, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<usize>(&value)
@@ -890,7 +844,7 @@ fn field_errors() -> Result<(), TerraneError> {
                         .transpose()?,
                 )
             }(),
-            54 /* terrane-site: src/main.trn:72:68-72:69 */,
+            46 /* terrane-site: src/main.trn:72:68-72:69 */,
         )?;
         let __terrane_conversion_input_2 = terrane_collection_support::List::<
             terrane_int_support::Int,
@@ -899,6 +853,7 @@ fn field_errors() -> Result<(), TerraneError> {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -908,22 +863,17 @@ fn field_errors() -> Result<(), TerraneError> {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
-            55 /* terrane-site: src/main.trn:72:81-72:90 */,
+            47 /* terrane-site: src/main.trn:72:81-72:90 */,
         )?;
-        __terrane_raised_err(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::NativeSizes {
-                    count: __terrane_checked_native_input_0,
-                    delta: __terrane_checked_native_input_1,
-                    offsets: __terrane_checked_native_input_2,
-                    optional: __terrane_checked_native_input_3.into(),
-                })
-            }(),
-            56 /* terrane-site: src/main.trn:72:13-72:90 */,
-        )?
+        terrane_borrowed_struct_witness::NativeSizes {
+            count: __terrane_checked_native_input_0,
+            delta: __terrane_checked_native_input_1,
+            offsets: __terrane_checked_native_input_2,
+            optional: __terrane_checked_native_input_3,
+        }
     };
     numbers = terrane_collection_support::List::<
         terrane_int_support::Int,
@@ -940,13 +890,13 @@ fn field_errors() -> Result<(), TerraneError> {
                     { let __terrane_field_value : terrane_int_support::Int = { let
                     __terrane_index =
                     __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(4_i128)),
-                    57 /* terrane-site: src/main.trn:75:31-75:32 */);
+                    48 /* terrane-site: src/main.trn:75:31-75:32 */);
                     __terrane_raised_completion!(numbers.get_or_error(__terrane_index),
-                    58 /* terrane-site: src/main.trn:75:23-75:33 */) }; | | -> Result
+                    49 /* terrane-site: src/main.trn:75:23-75:33 */) }; | | -> Result
                     < _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce::
                     < usize > (&__terrane_field_value).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } () }, 59 /* terrane-site: src/main.trn:75:9-75:33 */
+                    ::TERRANE_NO_SITE))) ?) } () }, 50 /* terrane-site: src/main.trn:75:9-75:33 */
                 );
                 sizes.count = __terrane_value;
             }
@@ -988,13 +938,13 @@ fn field_errors() -> Result<(), TerraneError> {
                     { let __terrane_field_value : terrane_int_support::Int = { let
                     __terrane_index =
                     __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-                    60 /* terrane-site: src/main.trn:80:31-80:32 */);
+                    51 /* terrane-site: src/main.trn:80:31-80:32 */);
                     __terrane_raised_completion!(numbers.get_or_error(__terrane_index),
-                    61 /* terrane-site: src/main.trn:80:23-80:33 */) }; | | -> Result
+                    52 /* terrane-site: src/main.trn:80:23-80:33 */) }; | | -> Result
                     < _, crate ::TerraneForeignError > { Ok(terrane_int_support::coerce::
                     < usize > (&__terrane_field_value).map_err(| error | crate
                     ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
-                    ::TERRANE_NO_SITE))) ?) } () }, 62 /* terrane-site: src/main.trn:80:9-80:33 */
+                    ::TERRANE_NO_SITE))) ?) } () }, 53 /* terrane-site: src/main.trn:80:9-80:33 */
                 );
                 sizes.count = __terrane_value;
             }
@@ -1038,11 +988,11 @@ fn field_errors() -> Result<(), TerraneError> {
                         terrane_collection_support::index_from_int(
                             &terrane_int_support::Int::from(0_i128),
                         ),
-                        63 /* terrane-site: src/main.trn:84:27-84:28 */,
+                        54 /* terrane-site: src/main.trn:84:27-84:28 */,
                     )?;
                     __terrane_raised_err(
                         numbers.get_or_error(__terrane_index),
-                        64 /* terrane-site: src/main.trn:84:19-84:29 */,
+                        55 /* terrane-site: src/main.trn:84:19-84:29 */,
                     )?
                 };
                 || -> Result<_, crate::TerraneForeignError> {
@@ -1054,7 +1004,7 @@ fn field_errors() -> Result<(), TerraneError> {
                     )
                 }()
             },
-            65 /* terrane-site: src/main.trn:84:5-84:29 */,
+            56 /* terrane-site: src/main.trn:84:5-84:29 */,
         )?;
         sizes.count = __terrane_value;
     }
@@ -1081,7 +1031,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         ))?,
                 )
             }(),
-            66 /* terrane-site: src/main.trn:91:43-91:44 */,
+            57 /* terrane-site: src/main.trn:91:43-91:44 */,
         )?;
         let __terrane_conversion_input_1 = terrane_int_support::Int::from(0_i128);
         let __terrane_checked_native_input_1 = __terrane_raised_err(
@@ -1093,16 +1043,15 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         ))?,
                 )
             }(),
-            67 /* terrane-site: src/main.trn:91:54-91:55 */,
+            58 /* terrane-site: src/main.trn:91:54-91:55 */,
         )?;
-        let __terrane_conversion_input_3 = Some(terrane_int_support::Int::from(3_i128));
+        let __terrane_conversion_input_3: Option<terrane_int_support::Int> = Some(
+            terrane_int_support::Int::from(3_i128),
+        );
         let __terrane_checked_native_input_3 = __terrane_raised_err(
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
-                    {
-                        let __terrane_field_argument: Option<terrane_int_support::Int> = __terrane_conversion_input_3;
-                        __terrane_field_argument
-                    }
+                    __terrane_conversion_input_3
                         .map(|value| -> Result<usize, crate::TerraneForeignError> {
                             Ok(
                                 terrane_int_support::coerce::<usize>(&value)
@@ -1114,7 +1063,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                         .transpose()?,
                 )
             }(),
-            68 /* terrane-site: src/main.trn:91:68-91:69 */,
+            59 /* terrane-site: src/main.trn:91:68-91:69 */,
         )?;
         let __terrane_conversion_input_2 = terrane_collection_support::List::<
             terrane_int_support::Int,
@@ -1123,6 +1072,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -1132,22 +1082,17 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
-            69 /* terrane-site: src/main.trn:91:81-91:90 */,
+            60 /* terrane-site: src/main.trn:91:81-91:90 */,
         )?;
-        __terrane_raised_err(
-            || -> Result<_, crate::TerraneForeignError> {
-                Ok(terrane_borrowed_struct_witness::NativeSizes {
-                    count: __terrane_checked_native_input_0,
-                    delta: __terrane_checked_native_input_1,
-                    offsets: __terrane_checked_native_input_2,
-                    optional: __terrane_checked_native_input_3.into(),
-                })
-            }(),
-            70 /* terrane-site: src/main.trn:91:13-91:90 */,
-        )?
+        terrane_borrowed_struct_witness::NativeSizes {
+            count: __terrane_checked_native_input_0,
+            delta: __terrane_checked_native_input_1,
+            offsets: __terrane_checked_native_input_2,
+            optional: __terrane_checked_native_input_3,
+        }
     };
     numbers = terrane_collection_support::List::<
         terrane_int_support::Int,
@@ -1174,7 +1119,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                                 Err(error) => {
                                                     break '__terrane_catch_5 __terrane_fresh_error(
                                                         error,
-                                                        71 /* terrane-site: src/main.trn:96:31-96:32 */,
+                                                        61 /* terrane-site: src/main.trn:96:31-96:32 */,
                                                     );
                                                 }
                                             };
@@ -1183,7 +1128,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                                 Err(error) => {
                                                     break '__terrane_catch_5 __terrane_fresh_error(
                                                         error,
-                                                        72 /* terrane-site: src/main.trn:96:23-96:33 */,
+                                                        62 /* terrane-site: src/main.trn:96:23-96:33 */,
                                                     );
                                                 }
                                             }
@@ -1201,7 +1146,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                         Err(error) => {
                                             break '__terrane_catch_5 __terrane_fresh_error(
                                                 error,
-                                                73 /* terrane-site: src/main.trn:96:9-96:33 */,
+                                                63 /* terrane-site: src/main.trn:96:9-96:33 */,
                                             );
                                         }
                                     };

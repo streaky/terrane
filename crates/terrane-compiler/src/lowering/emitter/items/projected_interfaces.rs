@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use crate::{
     lowering::{
-        dependencies::{projected_callback_input_expression, projected_callback_output_expression},
+        dependencies::{projected_callback_body, projected_result_expression},
         emitter::Emitter,
         helpers::{effective_object_methods, rust_name, rust_object_type_name},
     },
@@ -198,11 +198,7 @@ impl Emitter<'_> {
                         {
                             return rust_name(&parameter.name);
                         }
-                        projected_callback_input_expression(
-                            &rust_name(&parameter.name),
-                            &parameter.ty,
-                            &parameter.ty.rust_type(),
-                        )
+                        projected_result_expression(&rust_name(&parameter.name), &parameter.ty)
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
@@ -262,23 +258,13 @@ impl Emitter<'_> {
                 } else {
                     terrane_call
                 };
-                let converted = projected_callback_output_expression(
-                    "__terrane_value",
+                self.line(&projected_callback_body(
+                    &terrane_call,
                     &method.result,
                     self.package,
-                );
-                if method.is_async {
-                    self.line(&format!(
-                    "let __terrane_boundary: Result<{rust_result}, crate::TerraneForeignError> = async {{ let __terrane_value = {terrane_call}; Ok({converted}) }}.await;"
+                    self.registry,
+                    false,
                 ));
-                } else {
-                    self.line(&format!(
-                    "let __terrane_boundary: Result<{rust_result}, crate::TerraneForeignError> = (|| {{ let __terrane_value = {terrane_call}; Ok({converted}) }})();"
-                ));
-                }
-                self.line(
-                    "__terrane_boundary.unwrap_or_else(|error| panic!(\"{}\", error.render()))",
-                );
                 self.indent -= 1;
                 self.line("}");
             }

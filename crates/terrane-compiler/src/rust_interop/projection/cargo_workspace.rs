@@ -247,7 +247,7 @@ fn run_cargo_with_fetch_root(
 
 pub(super) fn resolved_dependency_metadata(
     workspace: &Path,
-) -> Result<serde_json::Value, ProjectionError> {
+) -> Result<terrane_rust_analysis::cargo_graph::Metadata, ProjectionError> {
     let mut command = Command::new("cargo");
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let output = command
@@ -265,7 +265,7 @@ pub(super) fn resolved_dependency_metadata(
             ),
         });
     }
-    serde_json::from_slice::<serde_json::Value>(&output.stdout).map_err(|error| ProjectionError {
+    serde_json::from_slice(&output.stdout).map_err(|error| ProjectionError {
         message: format!("cannot decode Cargo dependency metadata: {error}"),
     })
 }
@@ -274,28 +274,16 @@ pub(super) fn resolved_package_versions(
 ) -> Result<BTreeMap<String, BTreeSet<String>>, ProjectionError> {
     let text = fs::read_to_string(workspace.join("Cargo.lock"))
         .map_err(io_error("read dependency projection lockfile"))?;
-    let lock = text
-        .parse::<toml::Value>()
-        .map_err(|error| ProjectionError {
+    let lock: terrane_rust_analysis::cargo_graph::CargoLock =
+        toml::from_str(&text).map_err(|error| ProjectionError {
             message: format!("invalid dependency projection lockfile: {error}"),
         })?;
     let mut versions = BTreeMap::<String, BTreeSet<String>>::new();
-    for package in lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let (Some(name), Some(version)) = (
-            package.get("name").and_then(toml::Value::as_str),
-            package.get("version").and_then(toml::Value::as_str),
-        ) else {
-            continue;
-        };
+    for package in lock.package {
         versions
-            .entry(name.replace('-', "_"))
+            .entry(package.name.replace('-', "_"))
             .or_default()
-            .insert(version.to_owned());
+            .insert(package.version);
     }
     Ok(versions)
 }

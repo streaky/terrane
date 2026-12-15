@@ -1,11 +1,11 @@
 namespace callable-field-reference
 class holder
-    f function to int
-    function construct; f function to int
+    f function from ref int to int
+    function construct; f function from ref int to int
         this.f = f
 function invoke int; h ref holder
-    return (h.f;)
+    return (h.f; 2 + 3)
 function test-scenario;
-    h = instance holder; function int;
-        return 5
+    h = instance holder; function int; value ref int
+        return value
     print; (invoke; h)

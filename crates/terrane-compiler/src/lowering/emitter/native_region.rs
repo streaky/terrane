@@ -4,53 +4,66 @@ use std::fmt::Write as _;
 use super::Emitter;
 use crate::{
     Span,
-    rust_interop::projection::{ChainRole, ProjectedEnumOperation, ProjectedFunction, Receiver},
+    rust_interop::projection::{ChainRole, NativeInvocation, ProjectedEnumOperation, Receiver},
     semantics::{ValueType, ungrouped_expression},
-    syntax::{SyntaxKind, SyntaxNode, call_is_unsafe},
+    syntax::{SyntaxKind, SyntaxNode},
 };
 
-pub(super) struct NativeRegion<'a> {
-    producers: Vec<Producer<'a>>,
+pub(super) struct NativeRegion {
+    producers: Vec<Producer>,
     prelude: String,
     stage_views: bool,
 }
 
-pub(super) struct Producer<'a> {
-    pub(super) operation: &'a ProjectedFunction,
+pub(super) struct Producer {
     site: Span,
     mutable: bool,
     pub(super) staged: Option<String>,
 }
 
-impl<'a> NativeRegion<'a> {
-    pub(super) fn producer(&self, site: Span) -> Option<&Producer<'a>> {
+impl NativeRegion {
+    pub(super) fn producer(&self, site: Span) -> Option<&Producer> {
         self.producers.iter().find(|producer| producer.site == site)
     }
 }
 
-impl<'a> Emitter<'a> {
+impl Emitter<'_> {
+    /// A raw producer has no completion boundary of its own. Keep it with
+    /// its consumer for both native inference and panic containment.
+    pub(super) fn unclosed_native_graph(&self, value: &SyntaxNode) -> bool {
+        let value = ungrouped_expression(value);
+        value.kind == SyntaxKind::CallExpression
+            && self
+                .unit
+                .checked_invocation_at(value.span)
+                .is_some_and(NativeInvocation::chain_producer)
+    }
+
     pub(super) fn plan_native_region(
         &self,
         head: &SyntaxNode,
-        mut operation: &'a ProjectedFunction,
-    ) -> Option<NativeRegion<'a>> {
+        operation: &NativeInvocation,
+    ) -> Option<NativeRegion> {
+        if !operation.immediate() || operation.chain_producer() {
+            return None;
+        }
+        let optional_sum_lookup = operation.native_path()
+            == Some("terrane_collection_support::get_cloned_borrowed_slice");
+        self.receiver_region(head, operation.receiver, optional_sum_lookup)
+    }
+
+    pub(super) fn receiver_region(
+        &self,
+        head: &SyntaxNode,
+        mut mode: Option<Receiver>,
+        optional_sum_lookup: bool,
+    ) -> Option<NativeRegion> {
         let mut receiver = head.type_designator_head()?;
         if receiver.kind != SyntaxKind::MemberExpression
             || ungrouped_expression(receiver.children.first()?).kind != SyntaxKind::CallExpression
         {
             return None;
         }
-        if operation.is_async
-            || operation.into_future
-            || matches!(
-                operation.chain_role,
-                Some(ChainRole::Root | ChainRole::Continue)
-            )
-        {
-            return None;
-        }
-        let optional_sum_lookup = operation.native_path.as_deref()
-            == Some("terrane_collection_support::get_cloned_borrowed_slice");
         let mut producers = Vec::new();
         let mut has_local_loan = false;
         while receiver.kind == SyntaxKind::MemberExpression {
@@ -59,20 +72,9 @@ impl<'a> Emitter<'a> {
                 break;
             }
             let receiver_head = lender.children.first()?;
-            let Some(producer) = self
-                .unit
-                .checked_native_call_at(lender.span)
-                .map(|checked| checked.operation.as_ref())
-                .or_else(|| {
-                    self.projected_function_for_call(receiver_head, call_is_unsafe(lender))
-                })
-            else {
+            let Some(producer) = self.unit.checked_invocation_at(lender.span) else {
                 break;
             };
-            let chain_producer = matches!(
-                producer.chain_role,
-                Some(ChainRole::Root | ChainRole::Continue)
-            );
             let optional_selector = matches!(
                 producer.enum_operation.as_ref(),
                 Some(ProjectedEnumOperation::SelectOptionalVariant { .. })
@@ -80,17 +82,16 @@ impl<'a> Emitter<'a> {
             let selected_sum_producer = !optional_sum_lookup
                 || (producer.chain_role == Some(ChainRole::Root)
                     && !optional_selector
-                    && producer.native_path.as_deref()
+                    && producer.native_path()
                         != Some("terrane_collection_support::get_cloned_borrowed_slice"));
             let scoped_receiver = self.value_type(lender);
-            let lends_scoped_receiver = matches!(
-                operation.receiver,
-                Some(Receiver::Borrow | Receiver::MutableBorrow)
-            ) && matches!(
-                scoped_receiver,
-                Some(ValueType::InvocationScopedNative { .. })
-            );
-            if !chain_producer && !lends_scoped_receiver {
+            let lends_scoped_receiver =
+                matches!(mode, Some(Receiver::Borrow | Receiver::MutableBorrow))
+                    && matches!(
+                        scoped_receiver,
+                        Some(ValueType::InvocationScopedNative { .. })
+                    );
+            if !producer.chain_producer() && !lends_scoped_receiver {
                 break;
             }
             has_local_loan |= matches!(
@@ -102,14 +103,12 @@ impl<'a> Emitter<'a> {
             );
             if selected_sum_producer {
                 producers.push(Producer {
-                    operation: producer,
                     site: lender.span,
-                    mutable: !optional_sum_lookup
-                        && operation.receiver == Some(Receiver::MutableBorrow),
+                    mutable: !optional_sum_lookup && mode == Some(Receiver::MutableBorrow),
                     staged: None,
                 });
             }
-            operation = producer;
+            mode = producer.receiver;
             receiver = receiver_head.type_designator_head()?;
         }
         // A local loan chained through another producer can need a lexical lender
@@ -138,24 +137,24 @@ impl<'a> Emitter<'a> {
         node: &SyntaxNode,
         setup: &str,
         call: String,
-        method: &ProjectedFunction,
+        method: &NativeInvocation,
     ) -> String {
         let site = node.span;
-        let call = if method.is_unsafe && method.error.is_none() {
+        let call = if method.is_unsafe && !method.fallible() {
             format!("unsafe {{ {call} }}")
         } else {
             call
         };
         let region = self.native_regions.last().expect("planned native region");
         // Nested expressions retain joint Rust inference until setup needs a lexical home.
-        if method.error.is_none()
+        if !method.fallible()
             && !region.stage_views
             && setup.is_empty()
             && region.prelude.is_empty()
         {
             return call;
         }
-        let call = if method.error.is_some() {
+        let call = if method.fallible() {
             self.fallible(call, node)
         } else if self.package.profile.panic == crate::package::PanicProfile::Abort {
             self.fallible(
@@ -163,14 +162,8 @@ impl<'a> Emitter<'a> {
                 node,
             )
         } else {
-            let origin = method.native_path.clone().unwrap_or_else(|| {
-                method.native_owner.as_ref().map_or_else(
-                    || method.name.clone(),
-                    |owner| format!("{owner}::{}", method.name),
-                )
-            });
-            let (dependency, member) = crate::rust_ir::rust_callable_origin(&origin)
-                .unwrap_or_else(|| ("dependency".to_owned(), origin));
+            let (dependency, member) = crate::rust_ir::rust_callable_origin(&method.target_path)
+                .unwrap_or_else(|| ("dependency".to_owned(), method.target_path.clone()));
             let dependency = self
                 .package
                 .projection
@@ -221,10 +214,12 @@ impl<'a> Emitter<'a> {
         use super::members::GuardScope;
 
         let receiver = ungrouped_expression(receiver);
-        let borrow = if mutable { "&mut " } else { "&" };
-        if !staged && let Some(place) = self.narrowed_storage_name(receiver, false, mutable) {
-            return (String::new(), place);
+        // A named operand may already be a loan into a protected slot or
+        // narrowed payload. Staging must not borrow that reference again.
+        if receiver.kind == SyntaxKind::Name {
+            return self.operand_reference_parts(receiver, mutable);
         }
+        let borrow = if mutable { "&mut " } else { "&" };
         if staged
             && receiver.kind == SyntaxKind::MemberExpression
             && let [holder, field] = receiver.children.as_slice()

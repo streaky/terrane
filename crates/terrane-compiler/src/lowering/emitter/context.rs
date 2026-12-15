@@ -1,6 +1,5 @@
 use super::super::prelude::*;
 use crate::Symbol;
-use std::fmt::Write as _;
 
 fn compiler_singleton_rust_name(symbol: Option<&Symbol>) -> Option<String> {
     let symbol = symbol?;
@@ -56,20 +55,14 @@ impl<'unit> Emitter<'unit> {
         if let Some(singleton) = compiler_singleton_rust_name(resolved) {
             return singleton;
         }
-        let Some(symbol) = self
-            .package
-            .resolve_name_at(self.unit, node.span.start, source_name)
-        else {
+        let Some(symbol) = resolved else {
             return rust_name(source_name);
         };
         if symbol.kind == SymbolKind::Function
             && let Some(contract) = self.contract_for_call(node, false)
             && contract.owner.is_none()
-            && self.package.units.iter().any(|unit| {
-                unit.source.id() == contract.span.file && !unit.namespace.starts_with("/deps/")
-            })
         {
-            return function_name(self.package, contract);
+            return self.free_function_item(contract);
         }
         if symbol.kind != SymbolKind::Binding {
             return rust_name(source_name);
@@ -266,7 +259,7 @@ impl<'unit> Emitter<'unit> {
             .get_or_init(|| crate::semantics::BindingStorage::new(self.unit))
     }
 
-    pub(super) fn local_typed_binding(&self, node: &SyntaxNode) -> Option<&TypedBinding> {
+    pub(super) fn local_typed_binding(&self, node: &SyntaxNode) -> Option<&'unit TypedBinding> {
         let identity = self.local_binding_identity(node)?;
         self.binding_storage().binding(identity)
     }
@@ -323,35 +316,19 @@ impl<'unit> Emitter<'unit> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
             && callee.kind == SyntaxKind::MemberExpression
-            && let [receiver, member] = callee.children.as_slice()
+            && let [receiver, _] = callee.children.as_slice()
             && self.local_binding_identity(receiver) == Some(identity)
             && (self
-                .contract_for_call(callee, false)
+                .unit
+                .checked_contract_at(self.package, node.span)
                 .is_some_and(|contract| {
                     contract.written_invocation_mode == InvocationMode::Consuming
                 })
                 || self
-                    .receiver_value_type(receiver)
-                    .is_some_and(|value_type| {
-                        let ValueType::Object(object) = value_type else {
-                            return false;
-                        };
-                        crate::rust_interop::projection::bound_operation(
-                            self.package.projection.bind_native_method(
-                                &object.namespace,
-                                &object.name,
-                                object.native_projection.as_deref(),
-                                self.text(member),
-                                false,
-                                false,
-                            ),
-                        )
-                        .is_some_and(|method| {
-                            method
-                                .receiver
-                                .is_some_and(crate::rust_interop::projection::Receiver::consumes)
-                        })
-                    }))
+                    .unit
+                    .checked_invocation_at(node.span)
+                    .and_then(|method| method.receiver)
+                    .is_some_and(crate::rust_interop::projection::Receiver::consumes))
         {
             return true;
         }
@@ -550,43 +527,37 @@ impl<'unit> Emitter<'unit> {
         (String::new(), reference)
     }
 
-    pub(super) fn staged_native_argument_reference(
+    /// Read a whole payload before adapting its representation. The slot
+    /// stays in the enclosing scope even when this use consumes the value.
+    pub(super) fn owned_slot_read(
         &mut self,
-        operand: &SyntaxNode,
-        mutable: bool,
-        setup: &mut String,
-        index: &mut usize,
+        node: &SyntaxNode,
+        binding: &TypedBinding,
+        ty: &ValueType,
     ) -> String {
-        let (owner_setup, reference) = self.operand_reference_parts(operand, mutable);
-        if owner_setup.is_empty() {
-            return reference;
+        if crate::semantics::destination_read_transfers(
+            self.package,
+            self.unit,
+            node,
+            binding,
+            ty,
+            ty,
+            true,
+        ) {
+            self.moved_name(node)
+        } else {
+            self.expression(node)
         }
-        let name = format!("__terrane_native_reference_{index}");
-        *index += 1;
-        write!(setup, "{owner_setup}let {name} = {reference}; ")
-            .expect("writing to a String cannot fail");
-        name
     }
 
     pub(super) fn owned_native_argument(&mut self, node: &SyntaxNode) -> String {
-        if node.kind == SyntaxKind::Name
-            && let Some(binding) = self.local_typed_binding(node)
-            && self.active_function_bindings.contains_key(&binding.span)
+        let value = crate::semantics::ungrouped_expression(node);
+        if value.kind == SyntaxKind::Name
+            && let Some(binding) = self.local_typed_binding(value)
             && self.binding_may_be_unassigned(binding)
-            && !self.reference_backed(binding)
-            && !self.binding_value_is_reused(node)
-            && !self.non_consuming_capture_read(node)
-            && !self.value_type_owns_resource(&self.flow_binding_type(binding))
-            && !matches!(
-                self.value_type(node),
-                Some(
-                    ValueType::Reference(_)
-                        | ValueType::MutableReference(_)
-                        | ValueType::SharedReference(_)
-                )
-            )
+            && let Some(actual) = self.value_type(value)
         {
-            self.moved_name(node)
+            self.owned_slot_read(value, binding, &actual)
         } else {
             self.expression(node)
         }
@@ -889,28 +860,19 @@ impl<'unit> Emitter<'unit> {
         ))
     }
 
-    pub(super) fn fresh_lists_referenced_by(&self, node: &SyntaxNode) -> Vec<crate::Span> {
-        fn uses_binding(emitter: &Emitter<'_>, node: &SyntaxNode, binding: &TypedBinding) -> bool {
-            (node.kind == SyntaxKind::Name
-                && emitter
-                    .local_typed_binding(node)
-                    .is_some_and(|resolved| resolved.span == binding.span))
-                || node
-                    .children
-                    .iter()
-                    .any(|child| uses_binding(emitter, child, binding))
-        }
+    pub(super) fn references_binding(&self, node: &SyntaxNode, binding: crate::Span) -> bool {
+        (node.kind == SyntaxKind::Name && self.local_binding_identity(node) == Some(binding))
+            || node
+                .children
+                .iter()
+                .any(|child| self.references_binding(child, binding))
+    }
 
+    pub(super) fn fresh_lists_referenced_by(&self, node: &SyntaxNode) -> Vec<crate::Span> {
         self.fresh_empty_lists
             .iter()
             .copied()
-            .filter(|span| {
-                self.unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| binding.span == *span)
-                    .is_some_and(|binding| uses_binding(self, node, binding))
-            })
+            .filter(|&span| self.references_binding(node, span))
             .collect()
     }
 

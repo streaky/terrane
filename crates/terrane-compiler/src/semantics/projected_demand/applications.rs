@@ -419,53 +419,23 @@ impl SourceResults<'_> {
                     self.expression_header(unit, receiver, imported, visited)?
                         .owner?
                 };
-                if let Some(result_owner) = self
-                    .projection
-                    .projected_member_scoped_family_owner(
-                        &owner.0,
-                        &owner.1,
-                        node_text(&unit.source, member),
-                    )
-                    .or_else(|| {
-                        self.projection.projected_member_result_owner(
-                            &owner.0,
-                            &owner.1,
-                            node_text(&unit.source, member),
-                        )
-                    })
-                {
+                if let Some(result_owner) = self.projection.projected_member_result_owner(
+                    &owner.0,
+                    &owner.1,
+                    node_text(&unit.source, member),
+                ) {
                     return Some(HeaderType {
                         name: result_owner.1.clone(),
                         owner: Some(result_owner),
                         arguments: Vec::new(),
                     });
                 }
-                let Some(callable) = self.callable(
+                self.callable(
                     &owner.0,
                     Some(&owner.1),
                     node_text(&unit.source, member),
                     node.span,
-                ) else {
-                    let function = self.projection.method(
-                        &owner.0,
-                        &owner.1,
-                        node_text(&unit.source, member),
-                        base.kind == SyntaxKind::StaticMemberExpression,
-                    )?;
-                    let crate::rust_interop::projection::ProjectedType::Foreign { name, .. } =
-                        &function.result
-                    else {
-                        return None;
-                    };
-                    let result_owner =
-                        self.projection.projected_owner_for_import(&owner.0, name)?;
-                    return Some(HeaderType {
-                        name: result_owner.1.clone(),
-                        owner: Some(result_owner),
-                        arguments: Vec::new(),
-                    });
-                };
-                callable
+                )?
             } else {
                 return None;
             };

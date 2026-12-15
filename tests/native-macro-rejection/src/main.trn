@@ -1,7 +1,7 @@
 namespace app
 from /deps/witness import State, inspect
 from /deps/witness/macros import text
-function render host-invocation-scoped-native; state ref State
+function render; state ref State
     return text; 'broken {', (state.get_label;)
 function main;
     state = State::new; 'borrowed state'

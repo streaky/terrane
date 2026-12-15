@@ -1,0 +1,7 @@
+namespace app
+from /core/collections import list
+from /deps/witness import copy_first
+
+function main;
+    items list of string = list; 'original'
+    copy_first; destination = items, source = items

@@ -543,27 +543,27 @@ mod __terrane_trace {
         "/app::literal-optional",
         "/app::main",
     ];
-    pub static SITES: [Site; 49] = [
-        /* terrane-site-row: site 0: /app::make-mark (src/main.trn:10:12-10:38) */
-        { Site { function: 0, file: 0, line: 10, column: 12, end_line: 10, end_column: 38 } },
-        /* terrane-site-row: site 1: /app::make-count (src/main.trn:12:12-12:37) */
-        { Site { function: 1, file: 0, line: 12, column: 12, end_line: 12, end_column: 37 } },
-        /* terrane-site-row: site 2: /app::make-nested (src/main.trn:14:12-14:42) */
-        { Site { function: 2, file: 0, line: 14, column: 12, end_line: 14, end_column: 42 } },
-        /* terrane-site-row: site 3: /app::empty-mark (src/main.trn:16:12-16:46) */
-        { Site { function: 3, file: 0, line: 16, column: 12, end_line: 16, end_column: 46 } },
+    pub static SITES: [Site; 50] = [
+        /* terrane-site-row: site 0: /app::make-mark (src/main.trn:10:34-10:38) */
+        { Site { function: 0, file: 0, line: 10, column: 34, end_line: 10, end_column: 38 } },
+        /* terrane-site-row: site 1: /app::make-count (src/main.trn:12:32-12:37) */
+        { Site { function: 1, file: 0, line: 12, column: 32, end_line: 12, end_column: 37 } },
+        /* terrane-site-row: site 2: /app::make-nested (src/main.trn:14:37-14:42) */
+        { Site { function: 2, file: 0, line: 14, column: 37, end_line: 14, end_column: 42 } },
+        /* terrane-site-row: site 3: /app::empty-mark (src/main.trn:16:42-16:46) */
+        { Site { function: 3, file: 0, line: 16, column: 42, end_line: 16, end_column: 46 } },
         /* terrane-site-row: site 4: /app::missing-label (src/main.trn:18:5-18:41) */
         { Site { function: 4, file: 0, line: 18, column: 5, end_line: 18, end_column: 41 } },
         /* terrane-site-row: site 5: /app::macro-value (src/main.trn:20:12-20:29) */
         { Site { function: 5, file: 0, line: 20, column: 12, end_line: 20, end_column: 29 } },
-        /* terrane-site-row: site 6: /app::literal-count (src/main.trn:22:12-22:39) */
-        { Site { function: 6, file: 0, line: 22, column: 12, end_line: 22, end_column: 39 } },
-        /* terrane-site-row: site 7: /app::literal-mark (src/main.trn:24:12-24:39) */
-        { Site { function: 7, file: 0, line: 24, column: 12, end_line: 24, end_column: 39 } },
-        /* terrane-site-row: site 8: /app::escaped-mark (src/main.trn:26:12-26:38) */
-        { Site { function: 8, file: 0, line: 26, column: 12, end_line: 26, end_column: 38 } },
-        /* terrane-site-row: site 9: /app::literal-optional (src/main.trn:28:12-28:45) */
-        { Site { function: 9, file: 0, line: 28, column: 12, end_line: 28, end_column: 45 } },
+        /* terrane-site-row: site 6: /app::literal-count (src/main.trn:22:32-22:39) */
+        { Site { function: 6, file: 0, line: 22, column: 32, end_line: 22, end_column: 39 } },
+        /* terrane-site-row: site 7: /app::literal-mark (src/main.trn:24:34-24:39) */
+        { Site { function: 7, file: 0, line: 24, column: 34, end_line: 24, end_column: 39 } },
+        /* terrane-site-row: site 8: /app::escaped-mark (src/main.trn:26:34-26:38) */
+        { Site { function: 8, file: 0, line: 26, column: 34, end_line: 26, end_column: 38 } },
+        /* terrane-site-row: site 9: /app::literal-optional (src/main.trn:28:42-28:45) */
+        { Site { function: 9, file: 0, line: 28, column: 42, end_line: 28, end_column: 45 } },
         /* terrane-site-row: site 10: /app::main (src/main.trn:30:25-30:39) */
         { Site { function: 10, file: 0, line: 30, column: 25, end_line: 30, end_column: 39 } },
         /* terrane-site-row: site 11: /app::main (src/main.trn:30:13-30:40) */
@@ -612,35 +612,37 @@ mod __terrane_trace {
         { Site { function: 10, file: 0, line: 61, column: 19, end_line: 61, end_column: 32 } },
         /* terrane-site-row: site 33: /app::main (src/main.trn:63:17-63:39) */
         { Site { function: 10, file: 0, line: 63, column: 17, end_line: 63, end_column: 39 } },
-        /* terrane-site-row: site 34: /app::main (src/main.trn:67:17-67:57) */
+        /* terrane-site-row: site 34: /app::main (src/main.trn:67:34-67:57) */
+        { Site { function: 10, file: 0, line: 67, column: 34, end_line: 67, end_column: 57 } },
+        /* terrane-site-row: site 35: /app::main (src/main.trn:67:17-67:57) */
         { Site { function: 10, file: 0, line: 67, column: 17, end_line: 67, end_column: 57 } },
-        /* terrane-site-row: site 35: /app::main (src/main.trn:71:41-71:45) */
+        /* terrane-site-row: site 36: /app::main (src/main.trn:71:41-71:45) */
         { Site { function: 10, file: 0, line: 71, column: 41, end_line: 71, end_column: 45 } },
-        /* terrane-site-row: site 36: /app::main (src/main.trn:71:23-71:45) */
+        /* terrane-site-row: site 37: /app::main (src/main.trn:71:23-71:45) */
         { Site { function: 10, file: 0, line: 71, column: 23, end_line: 71, end_column: 45 } },
-        /* terrane-site-row: site 37: /app::main (src/main.trn:75:40-75:63) */
+        /* terrane-site-row: site 38: /app::main (src/main.trn:75:40-75:63) */
         { Site { function: 10, file: 0, line: 75, column: 40, end_line: 75, end_column: 63 } },
-        /* terrane-site-row: site 38: /app::main (src/main.trn:75:23-75:63) */
+        /* terrane-site-row: site 39: /app::main (src/main.trn:75:23-75:63) */
         { Site { function: 10, file: 0, line: 75, column: 23, end_line: 75, end_column: 63 } },
-        /* terrane-site-row: site 39: /app::main (src/main.trn:79:25-79:60) */
+        /* terrane-site-row: site 40: /app::main (src/main.trn:79:25-79:60) */
         { Site { function: 10, file: 0, line: 79, column: 25, end_line: 79, end_column: 60 } },
-        /* terrane-site-row: site 40: /app::main (src/main.trn:84:52-84:66) */
+        /* terrane-site-row: site 41: /app::main (src/main.trn:84:52-84:66) */
         { Site { function: 10, file: 0, line: 84, column: 52, end_line: 84, end_column: 66 } },
-        /* terrane-site-row: site 41: /app::main (src/main.trn:84:29-84:67) */
-        { Site { function: 10, file: 0, line: 84, column: 29, end_line: 84, end_column: 67 } },
-        /* terrane-site-row: site 42: /app::main (src/main.trn:84:17-84:68) */
+        /* terrane-site-row: site 42: /app::main (src/main.trn:84:51-84:67) */
+        { Site { function: 10, file: 0, line: 84, column: 51, end_line: 84, end_column: 67 } },
+        /* terrane-site-row: site 43: /app::main (src/main.trn:84:17-84:68) */
         { Site { function: 10, file: 0, line: 84, column: 17, end_line: 84, end_column: 68 } },
-        /* terrane-site-row: site 43: /app::main (src/main.trn:88:17-88:53) */
+        /* terrane-site-row: site 44: /app::main (src/main.trn:88:17-88:53) */
         { Site { function: 10, file: 0, line: 88, column: 17, end_line: 88, end_column: 53 } },
-        /* terrane-site-row: site 44: /app::main (src/main.trn:91:15-91:30) */
+        /* terrane-site-row: site 45: /app::main (src/main.trn:91:15-91:30) */
         { Site { function: 10, file: 0, line: 91, column: 15, end_line: 91, end_column: 30 } },
-        /* terrane-site-row: site 45: /app::main (src/main.trn:92:13-92:43) */
+        /* terrane-site-row: site 46: /app::main (src/main.trn:92:13-92:43) */
         { Site { function: 10, file: 0, line: 92, column: 13, end_line: 92, end_column: 43 } },
-        /* terrane-site-row: site 46: /app::main (src/main.trn:95:9-95:19) */
+        /* terrane-site-row: site 47: /app::main (src/main.trn:95:9-95:19) */
         { Site { function: 10, file: 0, line: 95, column: 9, end_line: 95, end_column: 19 } },
-        /* terrane-site-row: site 47: /app::main (src/main.trn:97:13-97:43) */
+        /* terrane-site-row: site 48: /app::main (src/main.trn:97:13-97:43) */
         { Site { function: 10, file: 0, line: 97, column: 13, end_line: 97, end_column: 43 } },
-        /* terrane-site-row: site 48: /app::main (src/main.trn:98:13-98:41) */
+        /* terrane-site-row: site 49: /app::main (src/main.trn:98:13-98:41) */
         { Site { function: 10, file: 0, line: 98, column: 13, end_line: 98, end_column: 41 } },
     ];
     #[cold]
@@ -655,204 +657,24 @@ mod __terrane_trace {
         )
     }
 }
-static TERRANE_SHARED_NEXT_THREAD_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
-    1,
-);
-std::thread_local! {
-    static TERRANE_SHARED_THREAD_TOKEN : u64 = TERRANE_SHARED_NEXT_THREAD_TOKEN
-    .try_update(std::sync::atomic::Ordering::Relaxed,
-    std::sync::atomic::Ordering::Relaxed, | next | next.checked_add(1),)
-    .expect("shared storage thread token space exhausted");
-}
-#[derive(Debug)]
-pub struct TerraneSharedCell<T> {
-    owner: std::sync::atomic::AtomicU64,
-    value: std::sync::Mutex<T>,
-}
-impl<T> TerraneSharedCell<T> {
-    pub fn new(value: T) -> Self {
-        Self {
-            owner: std::sync::atomic::AtomicU64::new(0),
-            value: std::sync::Mutex::new(value),
-        }
-    }
-    pub fn into_inner(self) -> T {
-        self.value.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-    /// Acquires exclusive shared-storage access, waiting for other threads.
-    ///
-    /// # Panics
-    /// Panics on same-thread reentry, before attempting to wait on itself.
-    ///
-    /// # Errors
-    /// Returns a poisoned guard if a previous holder unwound while borrowing.
-    pub fn lock(&self) -> std::sync::LockResult<TerraneSharedGuard<'_, T>> {
-        let token = TERRANE_SHARED_THREAD_TOKEN.with(|token| *token);
-        assert!(
-            self.owner.load(std::sync::atomic::Ordering::Acquire) != token,
-            "shared reference borrow conflict: storage is already borrowed by this thread"
-        );
-        let (guard, poisoned) = match self.value.lock() {
-            Ok(guard) => (guard, false),
-            Err(error) => (error.into_inner(), true),
-        };
-        self.owner.store(token, std::sync::atomic::Ordering::Release);
-        let wrapped = TerraneSharedGuard {
-            owner: &self.owner,
-            guard,
-        };
-        if poisoned { Err(std::sync::PoisonError::new(wrapped)) } else { Ok(wrapped) }
-    }
-}
-#[derive(Debug)]
-pub struct TerraneSharedGuard<'a, T> {
-    owner: &'a std::sync::atomic::AtomicU64,
-    guard: std::sync::MutexGuard<'a, T>,
-}
-impl<T> std::ops::Deref for TerraneSharedGuard<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        &self.guard
-    }
-}
-impl<T> std::ops::DerefMut for TerraneSharedGuard<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.guard
-    }
-}
-impl<T> Drop for TerraneSharedGuard<'_, T> {
-    fn drop(&mut self) {
-        self.owner.store(0, std::sync::atomic::Ordering::Release);
-    }
-}
-pub struct TerraneStaticObject<T> {
-    current: TerraneSharedCell<std::sync::Arc<TerraneSharedCell<T>>>,
-}
-impl<T> TerraneStaticObject<T> {
-    pub fn new(value: T) -> Self {
-        Self {
-            current: TerraneSharedCell::new(
-                std::sync::Arc::new(TerraneSharedCell::new(value)),
-            ),
-        }
-    }
-    /// Captures the current object without retaining the replaceable slot guard.
-    ///
-    /// # Panics
-    /// Panics if the slot is poisoned or is recursively borrowed by this thread.
-    pub fn handle(&self) -> std::sync::Arc<TerraneSharedCell<T>> {
-        self.current.lock().expect("static object slot lock poisoned").clone()
-    }
-    /// Installs a new object, releasing the slot before dropping its predecessor.
-    ///
-    /// # Panics
-    /// Panics if the slot is poisoned, recursively borrowed, or its old object panics on drop.
-    pub fn replace(&self, value: T) {
-        let replacement = std::sync::Arc::new(TerraneSharedCell::new(value));
-        let previous = {
-            let mut current = self
-                .current
-                .lock()
-                .expect("static object slot lock poisoned");
-            std::mem::replace(&mut *current, replacement)
-        };
-        drop(previous);
-    }
-}
-pub trait TerraneSharedHandle<T> {
-    /// Acquires a bounded exclusive borrow of the receiver's live storage.
-    ///
-    /// # Errors
-    /// Returns the original cell's poison state with a guard to the selected value.
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>>;
-}
-impl<T> TerraneSharedHandle<T> for std::sync::Arc<TerraneSharedCell<T>> {
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
-        (**self).lock()
-    }
-}
-pub struct TerraneSharedProjection<H, U, T> {
-    handle: H,
-    read: fn(&U) -> &T,
-    write: fn(&mut U) -> &mut T,
-}
-impl<H, U, T> TerraneSharedProjection<H, U, T> {
-    pub fn new(handle: H, read: fn(&U) -> &T, write: fn(&mut U) -> &mut T) -> Self {
-        Self { handle, read, write }
-    }
-}
-impl<H: Clone, U, T> Clone for TerraneSharedProjection<H, U, T> {
-    fn clone(&self) -> Self {
-        Self::new(self.handle.clone(), self.read, self.write)
-    }
-}
-struct TerraneSharedProjectedGuard<G, U, T> {
-    guard: G,
-    read: fn(&U) -> &T,
-    write: fn(&mut U) -> &mut T,
-}
-impl<G: std::ops::Deref<Target = U>, U, T> std::ops::Deref
-for TerraneSharedProjectedGuard<G, U, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        (self.read)(&self.guard)
-    }
-}
-impl<G: std::ops::DerefMut<Target = U>, U, T> std::ops::DerefMut
-for TerraneSharedProjectedGuard<G, U, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        (self.write)(&mut self.guard)
-    }
-}
-impl<H: TerraneSharedHandle<U>, U, T> TerraneSharedHandle<T>
-for TerraneSharedProjection<H, U, T> {
-    fn lock(&self) -> std::sync::LockResult<impl std::ops::DerefMut<Target = T>> {
-        let (guard, poisoned) = match self.handle.lock() {
-            Ok(guard) => (guard, false),
-            Err(error) => (error.into_inner(), true),
-        };
-        let guard = TerraneSharedProjectedGuard {
-            guard,
-            read: self.read,
-            write: self.write,
-        };
-        if poisoned { Err(std::sync::PoisonError::new(guard)) } else { Ok(guard) }
-    }
-}
 async fn __terrane_await<F: Future>(future: F) -> F::Output {
-    struct YieldOnce(bool);
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: std::pin::Pin<&mut Self>,
-            context: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<Self::Output> {
-            if self.0 {
-                std::task::Poll::Ready(())
-            } else {
-                self.0 = true;
-                context.waker().wake_by_ref();
-                std::task::Poll::Pending
-            }
-        }
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+                if yielded {
+                    std::task::Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
     }
-    YieldOnce(false).await;
+    yield_once().await;
     let output = future.await;
-    YieldOnce(false).await;
+    yield_once().await;
     output
-}
-#[allow(
-    dead_code,
-    clippy::unused_async,
-    reason = "executor shutdown uses one hook for both simple and cancellation-aware runtimes"
-)]
-async fn __terrane_wait_projected_cleanups() {}
-#[allow(
-    dead_code,
-    reason = "async entry support is emitted for libraries without an entrypoint"
-)]
-async fn __terrane_async_entry<F: Future>(future: F) -> F::Output {
-    future.await
 }
 #[allow(
     dead_code,
@@ -986,7 +808,7 @@ where
             .expect("Terrane awaited destructor must not panic");
     });
 }
-fn __terrane_run<F: Future>(future: F) -> F::Output {
+fn __terrane_block_on<F: Future>(future: F) -> F::Output {
     let live = std::sync::Arc::new(TerraneRuntimeLiveness {
         active: std::sync::atomic::AtomicUsize::new(0),
         drain: std::sync::Mutex::new(()),
@@ -1007,28 +829,33 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
         .build()
         .expect("Terrane async runtime must initialize");
     let _liveness = __terrane_runtime_liveness_enter(&runtime, live);
-    let future = Box::pin(future);
-    runtime
-        .block_on(async move {
-            let output = __terrane_async_entry(future).await;
-            __terrane_wait_projected_cleanups().await;
-            output
-        })
+    runtime.block_on(future)
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_run<F: Future>(future: F) -> F::Output {
+    let future = Box::pin(future);
+    __terrane_block_on(future)
+}
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 fn __terrane_uninitialized_binding(
     name: &str,
