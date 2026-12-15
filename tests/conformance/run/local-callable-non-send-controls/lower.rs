@@ -17,15 +17,13 @@ fn main() {
         let observer = observer;
         std::boxed::Box::new(move || -> () {
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
-                < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&* observer).get()) })) { Ok(result)
-                => result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &* observer {
+                __terrane_receiver =>
+                __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+                | __terrane_receiver.get())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-callable-send-witness",
-                "terrane_callable_send_witness::Local::get")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 1 /* terrane-site: src/main.trn:7:17-7:30 */))
+                "terrane_callable_send_witness::Local::get")), 1 /* terrane-site: src/main.trn:7:17-7:30 */) } as u128) })
             );
             ()
         })
@@ -36,15 +34,13 @@ fn main() {
         let observer = observer;
         TerraneBorrowedMutableCallable::new(move |(): ()| -> () {
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
-                < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&* observer).get()) })) { Ok(result)
-                => result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &* observer {
+                __terrane_receiver =>
+                __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+                | __terrane_receiver.get())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-callable-send-witness",
-                "terrane_callable_send_witness::Local::get")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 2 /* terrane-site: src/main.trn:10:17-10:30 */))
+                "terrane_callable_send_witness::Local::get")), 2 /* terrane-site: src/main.trn:10:17-10:30 */) } as u128) })
             );
             ()
         })
@@ -56,15 +52,13 @@ fn main() {
         let observer = observer;
         TerraneBorrowedConsumingCallable::new(move |(): ()| -> () {
             println!(
-                "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result
-                < _, crate ::TerraneForeignError > { { let value = match
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-                crate ::TerraneForeignError > { Ok((&* observer).get()) })) { Ok(result)
-                => result ?, Err(payload) => return Err(crate
+                "{}", terrane_scalar_support::scalar_text(&{
+                terrane_int_support::Int::from_u128(match &* observer {
+                __terrane_receiver =>
+                __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+                | __terrane_receiver.get())).map_err(| payload | crate
                 ::__terrane_dependency_panic(payload, "terrane-callable-send-witness",
-                "terrane_callable_send_witness::Local::get")) }; Ok:: < _, crate
-                ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as
-                u128)) } } (), 3 /* terrane-site: src/main.trn:14:17-14:30 */))
+                "terrane_callable_send_witness::Local::get")), 3 /* terrane-site: src/main.trn:14:17-14:30 */) } as u128) })
             );
             ()
         })

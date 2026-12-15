@@ -54,10 +54,11 @@ async fn blocked() -> String {
                         let _ = inner
                             .insert(
                                 __terrane_traced_completion!(
-                                    __terrane_await({ let __terrane_future =
-                                    echo_after_yield(String::from("inner")); async move {
+                                    __terrane_await({ let __terrane_shared_argument_0 =
+                                    String::from("inner"); { let __terrane_future =
+                                    echo_after_yield(__terrane_shared_argument_0); async move {
                                     __terrane_raised_err(__terrane_future. await,
-                                    1 /* terrane-site: src/main.trn:10:28-10:52 */) } }).
+                                    1 /* terrane-site: src/main.trn:10:28-10:52 */) } } }).
                                     await, 1 /* terrane-site: src/main.trn:10:28-10:52 */
                                 ),
                             );
@@ -125,9 +126,10 @@ async fn blocked() -> String {
         let _ = outer
             .insert(
                 __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_future =
-                    echo_after_yield(String::from("outer")); async move {
-                    __terrane_raised_err(__terrane_future. await, 2 /* terrane-site: src/main.trn:13:26-13:50 */) } }). await, 2 /* terrane-site: src/main.trn:13:26-13:50 */
+                    __terrane_await({ let __terrane_shared_argument_0 =
+                    String::from("outer"); { let __terrane_future =
+                    echo_after_yield(__terrane_shared_argument_0); async move {
+                    __terrane_raised_err(__terrane_future. await, 2 /* terrane-site: src/main.trn:13:26-13:50 */) } } }). await, 2 /* terrane-site: src/main.trn:13:26-13:50 */
                 ),
             );
         println!(

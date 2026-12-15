@@ -1210,20 +1210,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             },
         )
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 use parking_lot::Mutex;
 struct TerraneNativeTaskGroupState<T> {
@@ -1480,7 +1487,12 @@ pub fn reset_operation_state() -> Result<(), crate::TerraneForeignError> {
     }
 }
 pub async fn wait_forever() -> Result<String, crate::TerraneForeignError> {
-    match crate::__terrane_dependency_await_unwind(async_witness::wait_forever()).await {
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::wait_forever()),
+            std::convert::identity,
+        )
+        .await
+    {
         Ok(value) => Ok(value),
         Err(payload) => {
             Err(
@@ -1495,7 +1507,8 @@ pub async fn wait_forever() -> Result<String, crate::TerraneForeignError> {
 }
 pub async fn wait_until_operation_started() -> Result<bool, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            async_witness::wait_until_operation_started(),
+            crate::__terrane_dependency_unwind(|| async_witness::wait_until_operation_started()),
+            std::convert::identity,
         )
         .await
     {

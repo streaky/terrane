@@ -326,7 +326,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -340,7 +340,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                 &'run String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -354,7 +354,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                 &'run String,
                 &'run String,
                 &'loan String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -376,7 +376,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -396,7 +396,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                     &'run String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -417,7 +417,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                     &'run String,
                     &'run String,
                     &'loan String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -457,7 +457,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                                     __terrane_argument_0,
                                     __terrane_argument_1,
                                     __terrane_argument_2,
-                                    None,
+                                    std::marker::PhantomData,
                                 )
                             }
                             (
@@ -472,7 +472,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                                     __terrane_argument_0,
                                     __terrane_argument_1,
                                     __terrane_argument_2,
-                                    None,
+                                    std::marker::PhantomData,
                                 )
                             }
                             (
@@ -487,7 +487,7 @@ async fn through_capture(position: terrane_int_support::Int) {
                                     __terrane_argument_0,
                                     __terrane_argument_1,
                                     __terrane_argument_2,
-                                    None,
+                                    std::marker::PhantomData,
                                 )
                             }
                         },
