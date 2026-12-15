@@ -1051,14 +1051,14 @@ pub(super) fn instance_call_identity(
         ValueType::Reference(item)
         | ValueType::MutableReference(item)
         | ValueType::SharedReference(item) => item.value_type(),
-        ValueType::InvocationScopedNative { mut family, .. } => {
-            family.native_projection = None;
-            return Some(family);
-        }
         ty => ty,
     };
     match receiver_type {
         ValueType::Object(identity) => Some(identity),
+        ValueType::InvocationScopedNative { mut family, .. } => {
+            family.native_projection = None;
+            Some(family)
+        }
         ValueType::TypeParameter(parameter) => {
             super::generics::type_parameter_bound_at(unit, receiver.span.start, &parameter).cloned()
         }

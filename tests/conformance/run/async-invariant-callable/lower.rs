@@ -152,7 +152,9 @@ async fn call_mutable(alternate: bool) {
                 &'loan mut terrane_collection_support::List<&'arg0 String>,
                 &'run mut terrane_collection_support::List<&'arg1 String>,
                 &'run String,
-                Option<(&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -166,7 +168,9 @@ async fn call_mutable(alternate: bool) {
                 &'run mut terrane_collection_support::List<&'arg0 String>,
                 &'loan mut terrane_collection_support::List<&'arg1 String>,
                 &'run String,
-                Option<(&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -190,7 +194,9 @@ async fn call_mutable(alternate: bool) {
                 &'loan mut terrane_collection_support::List<&'arg0 String>,
                 &'run mut terrane_collection_support::List<&'arg1 String>,
                 &'run String,
-                Option<(&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -210,7 +216,9 @@ async fn call_mutable(alternate: bool) {
                     &'run mut terrane_collection_support::List<&'arg0 String>,
                     &'loan mut terrane_collection_support::List<&'arg1 String>,
                     &'run String,
-                    Option<(&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ())>,
+                    std::marker::PhantomData<
+                        (&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ()),
+                    >,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -234,7 +242,7 @@ async fn call_mutable(alternate: bool) {
                         __terrane_argument_0,
                         __terrane_argument_1,
                         __terrane_argument_2,
-                        None,
+                        std::marker::PhantomData,
                     )
                 }
                 (
@@ -245,7 +253,7 @@ async fn call_mutable(alternate: bool) {
                         __terrane_argument_0,
                         __terrane_argument_1,
                         __terrane_argument_2,
-                        None,
+                        std::marker::PhantomData,
                     )
                 }
             },
@@ -285,7 +293,9 @@ async fn call_shared(alternate: bool) {
                     TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
                 >,
                 &'run String,
-                Option<(&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -303,7 +313,9 @@ async fn call_shared(alternate: bool) {
                     TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
                 >,
                 &'run String,
-                Option<(&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -322,7 +334,9 @@ async fn call_shared(alternate: bool) {
                 TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
             >,
             &'run String,
-            Option<(&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ())>,
+            std::marker::PhantomData<
+                (&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ()),
+            >,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -340,7 +354,9 @@ async fn call_shared(alternate: bool) {
                 TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
             >,
             &'run String,
-            Option<(&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ())>,
+            std::marker::PhantomData<
+                (&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ()),
+            >,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -380,7 +396,9 @@ async fn call_shared(alternate: bool) {
                     TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
                 >,
                 &'run String,
-                Option<(&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'loan &'arg0 (), &'run &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -408,7 +426,9 @@ async fn call_shared(alternate: bool) {
                         >,
                     >,
                     &'run String,
-                    Option<(&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ())>,
+                    std::marker::PhantomData<
+                        (&'run &'loan (), &'run &'arg0 (), &'loan &'arg1 ()),
+                    >,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -439,7 +459,9 @@ async fn call_shared(alternate: bool) {
                             >,
                         >,
                         &'run String,
-                        Option<(&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ())>,
+                        std::marker::PhantomData<
+                            (&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ()),
+                        >,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -448,7 +470,12 @@ async fn call_shared(alternate: bool) {
                             >,
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
-                    callable(argument_0, argument_1, argument_2, None)
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        std::marker::PhantomData,
+                    )
                 });
                 __terrane_callable
             }
@@ -469,7 +496,9 @@ async fn call_shared(alternate: bool) {
                             >,
                         >,
                         &'run String,
-                        Option<(&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ())>,
+                        std::marker::PhantomData<
+                            (&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ()),
+                        >,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -478,7 +507,12 @@ async fn call_shared(alternate: bool) {
                             >,
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
-                    callable(argument_0, argument_1, argument_2, None)
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        std::marker::PhantomData,
+                    )
                 });
                 __terrane_callable
             }
@@ -500,7 +534,9 @@ async fn call_shared(alternate: bool) {
                         >,
                     >,
                     &'run String,
-                    Option<(&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ())>,
+                    std::marker::PhantomData<
+                        (&'run &'loan (), &'loan &'arg0 (), &'loan &'arg1 ()),
+                    >,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -517,7 +553,7 @@ async fn call_shared(alternate: bool) {
                         argument_0,
                         argument_1,
                         argument_2,
-                        None,
+                        std::marker::PhantomData,
                     );
                     Box::pin(async move { Ok(callable_future.await) }) as _
                 }
@@ -526,7 +562,14 @@ async fn call_shared(alternate: bool) {
         }
     };
     result = __terrane_traced(
-        __terrane_await(widened(left_cell.clone(), right_cell.clone(), &observer, None))
+        __terrane_await(
+                widened(
+                    left_cell.clone(),
+                    right_cell.clone(),
+                    &observer,
+                    std::marker::PhantomData,
+                ),
+            )
             .await,
         12 /* terrane-site: case.trn:53:20-53:62 */,
     );
@@ -564,7 +607,9 @@ async fn call_invariant_result(retain: bool) {
                     TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
                 >,
                 &'run String,
-                Option<(&'run &'loan (), &'run &'arg0 (), &'run &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'run &'arg0 (), &'run &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -588,7 +633,7 @@ async fn call_invariant_result(retain: bool) {
                     TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
                 >,
                 &'run String,
-                Option<(&'run &'loan (), &'run &'arg1 ())>,
+                std::marker::PhantomData<(&'run &'loan (), &'run &'arg1 ())>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -613,7 +658,7 @@ async fn call_invariant_result(retain: bool) {
                 TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
             >,
             &'run String,
-            Option<(&'run &'loan (), &'run &'arg1 ())>,
+            std::marker::PhantomData<(&'run &'loan (), &'run &'arg1 ())>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -658,7 +703,9 @@ async fn call_invariant_result(retain: bool) {
                     TerraneSharedCell<terrane_collection_support::List<&'arg1 String>>,
                 >,
                 &'run String,
-                Option<(&'run &'loan (), &'run &'arg0 (), &'run &'arg1 ())>,
+                std::marker::PhantomData<
+                    (&'run &'loan (), &'run &'arg0 (), &'run &'arg1 ()),
+                >,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -692,7 +739,7 @@ async fn call_invariant_result(retain: bool) {
                         >,
                     >,
                     &'run String,
-                    Option<(&'run &'loan (), &'run &'arg1 ())>,
+                    std::marker::PhantomData<(&'run &'loan (), &'run &'arg1 ())>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -729,7 +776,7 @@ async fn call_invariant_result(retain: bool) {
                             >,
                         >,
                         &'run String,
-                        Option<(&'run &'loan (), &'run &'arg1 ())>,
+                        std::marker::PhantomData<(&'run &'loan (), &'run &'arg1 ())>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -744,7 +791,12 @@ async fn call_invariant_result(retain: bool) {
                             >,
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
-                    callable(argument_0, argument_1, argument_2, None)
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        std::marker::PhantomData,
+                    )
                 });
                 __terrane_callable
             }
@@ -752,7 +804,12 @@ async fn call_invariant_result(retain: bool) {
         TerraneUnionF0S2359::Arm1(callable) => callable.clone(),
     };
     result = __terrane_await(
-            saved(left_cell.clone(), right_cell.clone(), &observer, None),
+            saved(
+                left_cell.clone(),
+                right_cell.clone(),
+                &observer,
+                std::marker::PhantomData,
+            ),
         )
         .await;
     println!("{}", terrane_scalar_support::scalar_text(&observer));

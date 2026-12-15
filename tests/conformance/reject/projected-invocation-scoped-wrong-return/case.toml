@@ -1,0 +1,6 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0015"
+line = "8"
+contains = "`view` requires"

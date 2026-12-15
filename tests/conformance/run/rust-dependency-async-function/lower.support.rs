@@ -1229,20 +1229,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             },
         )
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TerraneChannelOverflow {
@@ -1977,7 +1984,10 @@ fn terrane_platform_thread_local_int_set(
 // Namespace: deps/async-witness
 pub async fn checked_echo(value: String) -> Result<String, crate::TerraneForeignError> {
     let value = value;
-    match crate::__terrane_dependency_await_unwind(async_witness::checked_echo(value))
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::checked_echo(value)),
+            std::convert::identity,
+        )
         .await
     {
         Ok(Ok(value)) => Ok(value),
@@ -2008,7 +2018,10 @@ pub async fn echo_after_yield(
 ) -> Result<String, crate::TerraneForeignError> {
     let value = value;
     match crate::__terrane_dependency_await_unwind(
-            async_witness::echo_after_yield(value),
+            crate::__terrane_dependency_unwind(|| async_witness::echo_after_yield(
+                value,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -2060,7 +2073,11 @@ pub fn reset_operation_state() -> Result<(), crate::TerraneForeignError> {
     }
 }
 pub async fn signal_sibling() -> Result<String, crate::TerraneForeignError> {
-    match crate::__terrane_dependency_await_unwind(async_witness::signal_sibling()).await
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::signal_sibling()),
+            std::convert::identity,
+        )
+        .await
     {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -2075,7 +2092,10 @@ pub async fn signal_sibling() -> Result<String, crate::TerraneForeignError> {
     }
 }
 pub async fn socket_round_trip() -> Result<String, crate::TerraneForeignError> {
-    match crate::__terrane_dependency_await_unwind(async_witness::socket_round_trip())
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::socket_round_trip()),
+            std::convert::identity,
+        )
         .await
     {
         Ok(value) => Ok(value),
@@ -2094,7 +2114,10 @@ pub async fn timer_poll_count() -> Result<
     terrane_int_support::Int,
     crate::TerraneForeignError,
 > {
-    match crate::__terrane_dependency_await_unwind(async_witness::timer_poll_count())
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::timer_poll_count()),
+            std::convert::identity,
+        )
         .await
     {
         Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
@@ -2110,7 +2133,10 @@ pub async fn timer_poll_count() -> Result<
     }
 }
 pub async fn wait_for_sibling() -> Result<String, crate::TerraneForeignError> {
-    match crate::__terrane_dependency_await_unwind(async_witness::wait_for_sibling())
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::wait_for_sibling()),
+            std::convert::identity,
+        )
         .await
     {
         Ok(value) => Ok(value),
@@ -2126,7 +2152,12 @@ pub async fn wait_for_sibling() -> Result<String, crate::TerraneForeignError> {
     }
 }
 pub async fn wait_forever() -> Result<String, crate::TerraneForeignError> {
-    match crate::__terrane_dependency_await_unwind(async_witness::wait_forever()).await {
+    match crate::__terrane_dependency_await_unwind(
+            crate::__terrane_dependency_unwind(|| async_witness::wait_forever()),
+            std::convert::identity,
+        )
+        .await
+    {
         Ok(value) => Ok(value),
         Err(payload) => {
             Err(
@@ -2141,7 +2172,8 @@ pub async fn wait_forever() -> Result<String, crate::TerraneForeignError> {
 }
 pub async fn wait_until_operation_started() -> Result<bool, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            async_witness::wait_until_operation_started(),
+            crate::__terrane_dependency_unwind(|| async_witness::wait_until_operation_started()),
+            std::convert::identity,
         )
         .await
     {

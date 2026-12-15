@@ -14,7 +14,7 @@ class Wrapped
   function construct; inner Holder
     this.inner = move inner
 
-function callback_view host-invocation-scoped-native; cfg ref Config
+function callback_view; cfg ref Config
   return query; cfg.sql
 
 function observe_cfg; cfg ref Cfg

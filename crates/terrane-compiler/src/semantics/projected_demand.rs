@@ -110,10 +110,7 @@ fn projected_expression_owners_with_receiver(
             .into_iter()
             .filter_map(|(namespace, owner)| {
                 projection
-                    .projected_member_scoped_family_owner(&namespace, &owner, member)
-                    .or_else(|| {
-                        projection.projected_member_result_owner(&namespace, &owner, member)
-                    })
+                    .projected_member_result_owner(&namespace, &owner, member)
                     .map(|owner| BTreeSet::from([owner]))
                     .or_else(|| {
                         let selector =
@@ -251,7 +248,7 @@ pub(super) fn collect_projected_binding_owners(
                 .first()
                 .and_then(|class| projected_name(source, class))
             && let Some((namespace, owner)) = imported.get(owner_name)
-            && let Some(constructor) = projection.projected_constructor(namespace, owner)
+            && let Some(constructor) = projection.constructor_declaration(namespace, owner)
             && let Some(arguments) = initializer.children.get(1)
         {
             let mut positional = 0;
@@ -269,9 +266,12 @@ pub(super) fn collect_projected_binding_owners(
                     positional += 1;
                     parameter
                 };
-                if let Some(selector) = parameter.and_then(|parameter| {
-                    crate::rust_interop::projection::Projection::payload_selector(&parameter.ty)
-                }) && let Some(value) = argument.children.last()
+                if let Some(selector) = parameter
+                    .and_then(|parameter| parameter.value_type.as_ref())
+                    .and_then(
+                        crate::rust_interop::projection::Projection::declared_payload_selector,
+                    )
+                    && let Some(value) = argument.children.last()
                 {
                     let owners = projected_expression_owners(
                         source,

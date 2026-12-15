@@ -258,7 +258,7 @@ fn lower_with_tests(
                 .get(&(call.span().file, call.span().start, call.span().end))
                 .map(|specialization| specialization.projected_parameters.as_slice())
                 .or_else(|| {
-                    unit.checked_projected_call_at(call.span())
+                    unit.checked_invocation_at(call.span())
                         .map(|function| function.parameters.as_slice())
                 });
             let Some(parameters) = parameters else {
@@ -323,12 +323,12 @@ fn lower_with_tests(
             .units
             .iter()
             .any(|unit| unit.namespace.starts_with("/deps/") && !unit.functions.is_empty());
-    let native_await_unwind =
-        has_native_await && package.profile.panic != crate::package::PanicProfile::Abort;
-    let has_async_dependency = package.units.iter().any(|unit| {
-        unit.namespace.starts_with("/deps/")
-            && unit.functions.iter().any(|function| function.is_async)
-    });
+    let catch_async_dependency = package.profile.panic != crate::package::PanicProfile::Abort
+        && (has_native_await
+            || package.units.iter().any(|unit| {
+                unit.namespace.starts_with("/deps/")
+                    && unit.functions.iter().any(|function| function.is_async)
+            }));
     let omit_unit = |unit: &SemanticUnit| {
         !uses_process_signals && walk::is_process_subscription_unit(unit)
             || simple_standard_streams
@@ -514,15 +514,9 @@ fn lower_with_tests(
                 }
             });
         }
-        if has_async_dependency || native_await_unwind {
+        if catch_async_dependency {
             support.push_str(include_str!("../../runtime/async_dependency.rs"));
             source_files.push("async_dependency.rs");
-        }
-        if native_await_unwind {
-            support.push_str(include_str!(
-                "../../runtime/async_dependency_into_future.rs"
-            ));
-            source_files.push("async_dependency_into_future.rs");
         }
         if has_channels {
             support.push_str(include_str!("../../runtime/channels.rs"));

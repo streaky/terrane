@@ -5,13 +5,13 @@ use std::{
 
 use crate::rust_interop::{
     CallQuestion,
-    projection::{ProjectedFunction, ProjectedType},
+    projection::{NativeOperation, ProjectedType},
 };
 
 /// Check predicates through the public operation: their Rust traits can live
 /// in private modules and need not be nameable by a detached bound probe.
 pub(super) fn native_receiver_call(
-    function: &ProjectedFunction,
+    function: &NativeOperation,
     receiver: &ProjectedType,
     replacements: &BTreeMap<String, String>,
     lifetimes: &BTreeSet<String>,
@@ -51,8 +51,7 @@ pub(super) fn native_receiver_call(
         .unwrap();
     }
     let native_path = function
-        .native_path
-        .as_ref()
+        .native_path()
         .map(|path| crate::rust_ir::instantiate_rust_generics(path, replacements));
     source.push_str(") { let _ = ");
     if let Some(path) = &native_path {

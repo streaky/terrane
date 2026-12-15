@@ -41,34 +41,25 @@ fn read_row(record: &OpaqueRow) -> Result<i64, TerraneError> {
             terrane_int_support::coerce::<
                 i64,
             >(
-                &__terrane_raised_err(
-                    || -> Result<_, crate::TerraneForeignError> {
-                        {
-                            let value = match std::panic::catch_unwind(
-                                std::panic::AssertUnwindSafe(|| -> Result<
-                                    _,
-                                    crate::TerraneForeignError,
-                                > { Ok((&*record).value()) }),
-                            ) {
-                                Ok(result) => result?,
-                                Err(payload) => {
-                                    return Err(
-                                        crate::__terrane_dependency_panic(
+                &{
+                    terrane_int_support::Int::from(
+                        match &*record {
+                            __terrane_receiver => {
+                                __terrane_raised_err(
+                                    std::panic::catch_unwind(
+                                            std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                                        )
+                                        .map_err(|payload| crate::__terrane_dependency_panic(
                                             payload,
                                             "native-mutable-witness",
                                             "witness::OpaqueRow::value",
-                                        ),
-                                    );
-                                }
-                            };
-                            Ok::<
-                                _,
-                                crate::TerraneForeignError,
-                            >(terrane_int_support::Int::from(i128::from(value)))
-                        }
-                    }(),
-                    0 /* terrane-site: src/main.trn:41:12-41:25 */,
-                )?,
+                                        )),
+                                    0 /* terrane-site: src/main.trn:41:12-41:25 */,
+                                )?
+                            }
+                        } as i128,
+                    )
+                },
             ),
             0 /* terrane-site: src/main.trn:41:12-41:25 */,
         )?,
@@ -137,40 +128,37 @@ fn main() {
         };
         bump_native(&mut counter);
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&counter).value()) })) { Ok(result) =>
-            result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from(match &counter { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.value())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "native-mutable-witness",
-            "witness::Counter::value")) }; Ok:: < _, crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } } (),
-            3 /* terrane-site: src/main.trn:64:13-64:27 */))
+            "witness::Counter::value")), 3 /* terrane-site: src/main.trn:64:13-64:27 */) } as i128) })
         );
         println!("{}", terrane_scalar_support::scalar_text(&advance(&mut counter)));
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&counter).value()) })) { Ok(result) =>
-            result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from(match &counter { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.value())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "native-mutable-witness",
-            "witness::Counter::value")) }; Ok:: < _, crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } } (),
-            4 /* terrane-site: src/main.trn:66:13-66:27 */))
+            "witness::Counter::value")), 4 /* terrane-site: src/main.trn:66:13-66:27 */) } as i128) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&shadow_read(&counter, &counter))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_future = { let __terrane_call = Box::new(counter).finish();
-            Box::pin(async move { { let value = crate
-            ::__terrane_dependency_await_unwind(__terrane_call). await .map_err(| payload
-            | crate ::__terrane_dependency_panic(payload, "native-mutable-witness",
-            "witness::Counter::finish")) ?; Ok:: < _, crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 5 /* terrane-site: src/main.trn:68:18-68:33 */) } }). await, 5 /* terrane-site: src/main.trn:68:18-68:33 */))
+            let __terrane_native_input_0 = Box::new(counter); { let __terrane_future = {
+            let __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.finish()); Box::pin(async move { { let value = crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            "native-mutable-witness", "witness::Counter::finish")) ?; Ok:: < _, crate
+            ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) }
+            }) }; async move { __terrane_raised_err(__terrane_future. await,
+            5 /* terrane-site: src/main.trn:68:18-68:33 */) } } }). await,
+            5 /* terrane-site: src/main.trn:68:18-68:33 */))
         );
         forwarded = {
             let __terrane_conversion_input_0 = terrane_int_support::Int::from(80_i128);
@@ -181,15 +169,12 @@ fn main() {
         };
         __terrane_await(forward_async(&mut forwarded)).await;
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&forwarded).value()) })) { Ok(result) =>
-            result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from(match &forwarded { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.value())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "native-mutable-witness",
-            "witness::Counter::value")) }; Ok:: < _, crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } } (),
-            7 /* terrane-site: src/main.trn:71:13-71:29 */))
+            "witness::Counter::value")), 7 /* terrane-site: src/main.trn:71:13-71:29 */) } as i128) })
         );
         values = terrane_collection_support::List::<
             terrane_int_support::Int,
@@ -227,8 +212,9 @@ fn main() {
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_future = checksum((&opaque_values).as_vec()); async move {
-            __terrane_raised_err(__terrane_future. await, 12 /* terrane-site: src/main.trn:77:18-77:41 */) } }). await, 12 /* terrane-site: src/main.trn:77:18-77:41 */))
+            let __terrane_shared_argument_0 = (&opaque_values).as_vec(); { let
+            __terrane_future = checksum(__terrane_shared_argument_0); async move {
+            __terrane_raised_err(__terrane_future. await, 12 /* terrane-site: src/main.trn:77:18-77:41 */) } } }). await, 12 /* terrane-site: src/main.trn:77:18-77:41 */))
         );
         records = __terrane_raised(
             rows(),

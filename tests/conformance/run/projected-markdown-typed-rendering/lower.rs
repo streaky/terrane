@@ -19,14 +19,15 @@ fn main() {
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
             let _ = invalid
-                .insert(
+                .insert({
+                    let __terrane_native_loan_0 = &__terrane_raised_completion!(
+                        mdx_options(), 2 /* terrane-site: src/main.trn:12:43-12:55 */
+                    );
                     __terrane_raised_completion!(
-                        to_html_with_options("{",
-                        &__terrane_raised_completion!(mdx_options(),
-                        2 /* terrane-site: src/main.trn:12:43-12:55 */)),
+                        to_html_with_options("{", __terrane_native_loan_0),
                         3 /* terrane-site: src/main.trn:12:15-12:56 */
-                    ),
-                );
+                    )
+                });
             println!(
                 "{}", terrane_scalar_support::scalar_text(&invalid.as_ref()
                 .expect("flow-proven available binding"))
@@ -47,11 +48,11 @@ fn main() {
                     __terrane_handled_0 = true;
                     let _ = failure.insert(__terrane_error_0.clone());
                     {
-                        let __terrane_error_text_0 = failure
+                        let __terrane_error_text_1 = failure
                             .as_ref()
                             .expect("flow-proven available binding")
                             .message();
-                        println!("{}", __terrane_error_text_0);
+                        println!("{}", __terrane_error_text_1);
                     };
                 }
                 if !__terrane_handled_0 {

@@ -2124,25 +2124,18 @@ pub(crate) enum CheckedNativeCall {
     },
     /// The verified expansion path. Macro arguments remain unevaluated tokens.
     Macro(Box<str>),
-    Projected {
-        operation: std::sync::Arc<crate::rust_interop::projection::ProjectedFunction>,
-        target_path: std::sync::Arc<str>,
+    Invocation {
+        operation: std::sync::Arc<crate::rust_interop::projection::NativeInvocation>,
+        /// Source operand to parameter permutation. Empty means identity.
+        slots: Box<[usize]>,
     },
 }
 
 impl CheckedNativeCall {
-    pub(crate) fn projected(&self) -> Option<&crate::rust_interop::projection::ProjectedFunction> {
+    pub(crate) fn invocation(&self) -> Option<&crate::rust_interop::projection::NativeInvocation> {
         match self {
             Self::Scalar { .. } | Self::Macro(_) => None,
-            Self::Projected { operation, .. } => Some(operation),
-        }
-    }
-
-    pub(crate) fn target_path(&self) -> Option<&str> {
-        match self {
-            Self::Scalar { .. } => None,
-            Self::Macro(path) => Some(path),
-            Self::Projected { target_path, .. } => Some(target_path),
+            Self::Invocation { operation, .. } => Some(operation),
         }
     }
 }
@@ -2239,11 +2232,11 @@ impl SemanticUnit {
             .get(&(span.file, span.start, span.end))
     }
 
-    pub(crate) fn checked_projected_call_at(
+    pub(crate) fn checked_invocation_at(
         &self,
         span: Span,
-    ) -> Option<&crate::rust_interop::projection::ProjectedFunction> {
-        self.checked_native_call_at(span)?.projected()
+    ) -> Option<&crate::rust_interop::projection::NativeInvocation> {
+        self.checked_native_call_at(span)?.invocation()
     }
 
     pub(crate) fn checked_native_await_at(&self, span: Span) -> Option<&CheckedNativeAwait> {

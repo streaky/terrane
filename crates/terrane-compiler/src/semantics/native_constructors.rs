@@ -276,7 +276,7 @@ fn projected_contract<'a>(
     projection: &'a crate::rust_interop::projection::Projection,
     namespace: &str,
     function: &super::model::FunctionContract,
-) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
+) -> Option<&'a crate::rust_interop::projection::NativeOperation> {
     use crate::rust_interop::projection::bound_operation;
     if let Some(owner) = &function.owner_identity {
         if function.name == "construct" {
@@ -821,7 +821,7 @@ fn applied_native_signature(
     unit: &super::model::SemanticUnit,
     application: &crate::syntax::SyntaxNode,
     contract: &super::model::FunctionContract,
-    native: &crate::rust_interop::projection::ProjectedFunction,
+    native: &crate::rust_interop::projection::NativeOperation,
     owner: &BTreeMap<String, crate::rust_interop::projection::ProjectedType>,
 ) -> Result<Option<ValueType>, super::model::SemanticFailure> {
     use super::model::{CallableEffects, ElementType};
@@ -901,7 +901,7 @@ fn applied_native_signature(
     };
     let result = ElementType::new(result);
     let effects = CallableEffects::from_contract(contract);
-    Ok(Some(if native.is_async {
+    Ok(Some(if native.is_async() {
         ValueType::AsyncFunction(parameters, result, contract.task_transferability, effects)
     } else {
         ValueType::Function(parameters, result, effects)
@@ -930,6 +930,7 @@ fn cacheable_native_selection_input(value_type: &ValueType) -> bool {
         ValueType::Union(values) => values.iter().all(cacheable_native_selection_input),
         ValueType::Optional(value) => cacheable_native_selection_input(value),
         ValueType::Reference(value)
+        | ValueType::MutableReference(value)
         | ValueType::SharedReference(value)
         | ValueType::List(value)
         | ValueType::Set(value)
@@ -1034,20 +1035,24 @@ fn selected_signature_type_uncached(
     associated: Option<&crate::rust_interop::projection::ProjectedType>,
 ) -> Option<ValueType> {
     use crate::rust_interop::projection::{ProjectedKind, ProjectedType};
-    if let ValueType::Reference(inner) | ValueType::SharedReference(inner) = current {
-        let selected = selected_signature_type(
+    // A native type refines the referent, never the caller's access to it.
+    let mut refine = |inner: &super::model::ElementType| {
+        selected_signature_type(
             native_cache,
             package,
             inner.value_type_ref(),
             projected,
             associated,
-        )?;
-        let element = super::model::ElementType::new(selected);
-        return Some(if matches!(current, ValueType::Reference(_)) {
-            ValueType::Reference(element)
-        } else {
-            ValueType::SharedReference(element)
-        });
+        )
+        .map(super::model::ElementType::new)
+    };
+    match current {
+        ValueType::Reference(inner) => return refine(inner).map(ValueType::Reference),
+        ValueType::MutableReference(inner) => {
+            return refine(inner).map(ValueType::MutableReference);
+        }
+        ValueType::SharedReference(inner) => return refine(inner).map(ValueType::SharedReference),
+        _ => {}
     }
     if let (ValueType::Object(identity), Some(associated)) = (current, associated)
         && package

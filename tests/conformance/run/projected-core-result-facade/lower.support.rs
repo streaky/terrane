@@ -1027,20 +1027,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             output
         })
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 // Source: <terrane>/projected/deps/facade.trn
 // Namespace: deps/facade
@@ -1085,6 +1092,28 @@ pub fn terrane_static_trn_427269646765526561646572_opaque_static(
         }
     }
 }
+pub fn terrane_static_trn_4475726174696f6e_from_secs(
+    secs: terrane_int_support::Int,
+) -> Result<Duration, crate::TerraneForeignError> {
+    let secs = terrane_int_support::coerce::<u64>(&secs)
+        .map_err(|error| crate::TerraneForeignError(
+            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
+        ))?;
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| core::time::Duration::from_secs(secs)),
+    ) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-result-facade-witness",
+                    "core::time::Duration",
+                ),
+            )
+        }
+    }
+}
 pub fn terrane_static_trn_526561646572_open(
     ok: bool,
 ) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
@@ -1110,28 +1139,6 @@ pub fn terrane_static_trn_526561646572_open(
                     payload,
                     "terrane-result-facade-witness",
                     "facade::Reader",
-                ),
-            )
-        }
-    }
-}
-pub fn terrane_static_trn_4475726174696f6e_from_secs(
-    secs: terrane_int_support::Int,
-) -> Result<Duration, crate::TerraneForeignError> {
-    let secs = terrane_int_support::coerce::<u64>(&secs)
-        .map_err(|error| crate::TerraneForeignError(
-            crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
-        ))?;
-    match std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| core::time::Duration::from_secs(secs)),
-    ) {
-        Ok(value) => Ok(value),
-        Err(payload) => {
-            Err(
-                crate::__terrane_dependency_panic(
-                    payload,
-                    "terrane-result-facade-witness",
-                    "core::time::Duration",
                 ),
             )
         }
@@ -1703,7 +1710,8 @@ pub fn text(
 }
 pub async fn timer() -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(facade::timer()),
+            crate::__terrane_dependency_unwind(|| facade::timer()),
+            std::convert::identity,
         )
         .await
     {

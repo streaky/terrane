@@ -1,5 +1,5 @@
 //! Publish paired native callable declarations and their established compiler operations.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use rustdoc_types::{Function, Id, ItemSummary};
@@ -8,14 +8,18 @@ use terrane_interface_ir::native::{
     BindingError, CallableSignature, CheckedCallableSurface, DeclarationId, NativeBinding,
     NativePlan, NativeScalar, NativeTarget, PublicCallable, ResolvedBuildId, bind_checked_callable,
 };
-use terrane_interface_ir::{BoundMacro, NativeMacroBinding, PublicMacro};
+use terrane_interface_ir::{
+    BoundMacro, NativeMacroBinding, PublicMacro,
+    native::operations::{NativeExecution, NativeFailure},
+};
 use terrane_interface_ir::{
     Function as InterfaceFunction, Param, Receiver as PublicReceiver, Type,
 };
 
 use super::{
-    ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedType, Projection, Receiver,
-    binding_signature,
+    ChainRole, ProjectedConditionalFactory, ProjectedDestinationResult, ProjectedEnumOperation,
+    ProjectedFunction, ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedParameter,
+    ProjectedScopedAwait, ProjectedType, Projection, Receiver, binding_signature,
 };
 use crate::semantics::{FunctionContract, native_declarations::BindingDeclarations};
 
@@ -31,7 +35,6 @@ pub(super) fn eligible_signature(
         Some(Receiver::Borrow | Receiver::MutableBorrow)
     ) && !projected.is_async
         && projected.error.is_none()
-        && projected.result == ProjectedType::None
         && CheckedCallableSurface::from_rust(native, paths, true).is_some()
 }
 
@@ -50,12 +53,8 @@ pub(crate) enum CallableKind {
 }
 
 impl CallableKind {
-    pub(super) fn for_operation(operation: &ProjectedFunction, associated: bool) -> Self {
-        match (
-            associated,
-            operation.receiver.is_some(),
-            operation.is_unsafe,
-        ) {
+    fn classify(associated: bool, receiver: Option<Receiver>, is_unsafe: bool) -> Self {
+        match (associated, receiver.is_some(), is_unsafe) {
             (false, _, false) => Self::Function,
             (false, _, true) => Self::UnsafeFunction,
             (true, true, false) => Self::Method,
@@ -125,7 +124,7 @@ impl CallSlot {
 /// still carry Terrane-specific contract facts.
 pub(crate) enum PublishedSignature<'a> {
     Scalar(&'a CallableSignature),
-    Contract(&'a FunctionContract),
+    Contract(&'a FunctionContract, &'a [(String, String)]),
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -136,6 +135,10 @@ pub(crate) struct Handoff {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     operations: BTreeMap<CallableKind, Owners<Vec<Callable>>>,
     macros: BTreeMap<String, BTreeMap<String, Macro>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) destination_functions: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    factories: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -164,25 +167,26 @@ enum DeclarationSignature {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Callable {
     declaration: PublicCallable<DeclarationSignature>,
-    source: Arc<FunctionContract>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    native_owner: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    native_path: Option<String>,
+    pub(super) source: Arc<FunctionContract>,
+    /// Nominal references resolved while building the declaration, including
+    /// applied and anonymous types that have no independent inventory item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) imports: Vec<(String, String)>,
+    #[serde(skip)]
+    operation_fingerprint: OnceLock<Arc<str>>,
     slot_fingerprint: Arc<str>,
     #[serde(skip)]
     source_fingerprint: OnceLock<Arc<str>>,
     #[serde(skip)]
     portable_signature_matches: OnceLock<bool>,
-    binding: Option<NativeBinding<CompilerPlan, DeclarationSignature>>,
+    binding: Option<NativeBinding<NativeOperation, DeclarationSignature>>,
 }
 
 impl PartialEq for Callable {
     fn eq(&self, other: &Self) -> bool {
         self.declaration == other.declaration
             && self.source == other.source
-            && self.native_owner == other.native_owner
-            && self.native_path == other.native_path
+            && self.imports == other.imports
             && self.slot_fingerprint == other.slot_fingerprint
             && self.binding == other.binding
     }
@@ -193,80 +197,134 @@ impl Eq for Callable {}
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum BoundNativeCall<'a> {
     Scalar(&'a Arc<NativeBinding>),
-    Projected {
-        operation: &'a Arc<ProjectedFunction>,
-        target_path: &'a Arc<str>,
-    },
+    Operation(&'a NativeOperation),
 }
 
 impl<'a> BoundNativeCall<'a> {
-    pub(crate) fn projected(self) -> Option<&'a ProjectedFunction> {
+    pub(crate) fn operation(self) -> Option<&'a NativeOperation> {
         match self {
             Self::Scalar(_) => None,
-            Self::Projected { operation, .. } => Some(operation),
+            Self::Operation(operation) => Some(operation),
         }
     }
 
     pub(crate) fn target_path(self) -> Option<&'a str> {
-        match self {
-            Self::Scalar(_) => None,
-            Self::Projected { target_path, .. } => Some(target_path),
+        Some(&self.operation()?.target_path)
+    }
+}
+
+/// The only native facts retained on an ordinary checked call. In particular,
+/// neither Rustdoc discovery data nor candidate proofs enter the emitter.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeInvocation {
+    pub(crate) target_path: String,
+    pub(crate) name: String,
+    pub(crate) native_owner: Option<String>,
+    pub(crate) receiver: Option<Receiver>,
+    pub(crate) receiver_lifetime: Option<String>,
+    pub(crate) parameters: Vec<ProjectedParameter>,
+    pub(crate) result: ProjectedType,
+    pub(crate) generic_parameters: Vec<ProjectedGenericParameter>,
+    pub(crate) operation_owner_generics: Vec<ProjectedGenericParameter>,
+    pub(crate) rust_generic_arguments: Vec<ProjectedType>,
+    pub(crate) execution: NativeExecution,
+    pub(crate) failure: NativeFailure<Option<String>>,
+    pub(crate) chain_role: Option<ChainRole>,
+    pub(crate) enum_operation: Option<ProjectedEnumOperation>,
+    pub(crate) dispatch: NativeDispatch,
+    pub(crate) is_unsafe: bool,
+    pub(crate) destination_selected: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) enum NativeDispatch {
+    Direct,
+    Qualified,
+    ScopedAwait,
+}
+
+impl NativeInvocation {
+    pub(crate) fn native_path(&self) -> Option<&str> {
+        (self.dispatch == NativeDispatch::Qualified).then_some(&self.target_path)
+    }
+
+    pub(crate) fn chain_producer(&self) -> bool {
+        matches!(self.chain_role, Some(ChainRole::Root | ChainRole::Continue))
+    }
+
+    pub(crate) fn immediate(&self) -> bool {
+        self.execution == NativeExecution::Immediate
+    }
+
+    pub(crate) fn is_async(&self) -> bool {
+        matches!(
+            self.execution,
+            NativeExecution::Future | NativeExecution::IntoFuture { deferred: true }
+        )
+    }
+
+    pub(crate) fn native_failure(&self) -> NativeFailure<Option<&str>> {
+        match &self.failure {
+            NativeFailure::Infallible => NativeFailure::Infallible,
+            NativeFailure::Result(error) => NativeFailure::Result(error.as_deref()),
+            NativeFailure::OptionalResult(error) => NativeFailure::OptionalResult(error.as_deref()),
         }
     }
-}
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct CompilerPlan {
-    kind: CallableKind,
-    target_path: Arc<str>,
-    operation: Arc<ProjectedFunction>,
-    compiler_signature: Arc<str>,
-    #[serde(skip)]
-    operation_fingerprint: OnceLock<Arc<str>>,
-}
-
-impl PartialEq for CompilerPlan {
-    fn eq(&self, other: &Self) -> bool {
-        self.kind == other.kind
-            && self.target_path == other.target_path
-            && self.operation == other.operation
-            && self.compiler_signature == other.compiler_signature
+    pub(crate) fn fallible(&self) -> bool {
+        self.failure != NativeFailure::Infallible
     }
 }
 
-impl Eq for CompilerPlan {}
+/// Selection-only requirements. A selected call shares just the invocation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeOperation {
+    kind: CallableKind,
+    pub(crate) invocation: Arc<NativeInvocation>,
+    pub(crate) receiver_bounds: Vec<String>,
+    pub(crate) destination_result: Option<ProjectedDestinationResult>,
+    pub(crate) conditional_factory: Option<Arc<ProjectedConditionalFactory>>,
+    pub(crate) scoped_await: Option<Arc<ProjectedScopedAwait>>,
+    pub(crate) from_conversion: bool,
+    compiler_signature: Arc<str>,
+}
 
-impl NativePlan<DeclarationSignature> for CompilerPlan {
+impl std::ops::Deref for NativeOperation {
+    type Target = NativeInvocation;
+
+    fn deref(&self) -> &Self::Target {
+        &self.invocation
+    }
+}
+
+impl NativePlan<DeclarationSignature> for NativeOperation {
     fn supports_declaration(&self, public: &PublicCallable<DeclarationSignature>) -> bool {
         let associated = !self.kind.is_free();
         let valid_kind = match self.kind {
-            CallableKind::Protocol | CallableKind::ProvidedProtocol => {
-                self.operation.receiver.is_some()
-            }
-            CallableKind::Constructor => {
-                self.operation.receiver.is_none() && !self.operation.is_unsafe
-            }
-            kind => kind == CallableKind::for_operation(&self.operation, associated),
+            CallableKind::Protocol | CallableKind::ProvidedProtocol => self.receiver.is_some(),
+            CallableKind::Constructor => self.receiver.is_none() && !self.is_unsafe,
+            kind => kind == CallableKind::classify(associated, self.receiver, self.is_unsafe),
         };
-        let valid_factory = self.operation.conditional_factory.as_ref().is_none_or(|_| {
+        let valid_factory = self.conditional_factory.as_ref().is_none_or(|_| {
             self.kind.is_free()
-                && !self.operation.is_async
-                && !self.operation.into_future
-                && self.operation.error.is_none()
+                && self.execution == NativeExecution::Immediate
+                && !self.fallible()
                 && matches!(public.signature, DeclarationSignature::Compiler(_))
         });
-        let valid_scoped_await = self.operation.scoped_await.as_ref().is_none_or(|_| {
+        let valid_scoped_await = self.scoped_await.as_ref().is_none_or(|evidence| {
             self.kind == CallableKind::Method
-                && self.operation.receiver == Some(Receiver::Borrow)
-                && self.operation.is_async
-                && !self.operation.into_future
-                && self.operation.conditional_factory.is_none()
-                && scoped_method_target(&self.operation).as_deref()
-                    == Some(self.target_path.as_ref())
+                && self.receiver == Some(Receiver::Borrow)
+                && self.execution == NativeExecution::Future
+                && self.conditional_factory.is_none()
+                && scoped_method_target(evidence, self.native_owner.as_deref()).as_deref()
+                    == Some(self.target_path.as_str())
                 && matches!(public.signature, DeclarationSignature::Compiler(_))
         });
         !self.target_path.is_empty()
+            && (self.dispatch == NativeDispatch::ScopedAwait) == self.scoped_await.is_some()
+            && self.destination_selected == self.destination_result.is_some()
             && valid_kind
             && valid_factory
             && valid_scoped_await
@@ -274,7 +332,7 @@ impl NativePlan<DeclarationSignature> for CompilerPlan {
                 // The complete portable shape is checked against `Callable::source`
                 // in `bind_operation`; a native operation alone cannot reconstruct it.
                 DeclarationSignature::Portable(signature) => {
-                    signature.params.len() == self.operation.parameters.len()
+                    signature.params.len() == self.parameters.len()
                 }
                 DeclarationSignature::Compiler(fingerprint) => {
                     &self.compiler_signature == fingerprint
@@ -312,6 +370,11 @@ impl Handoff {
                 members: BTreeMap::new(),
             };
             if let ProjectedKind::Macro(signature) = item.kind {
+                if signature.result == terrane_interface_ir::MacroResult::DestinationOrScoped {
+                    output
+                        .destination_functions
+                        .insert(format!("{}::{}", item.namespace, item.name));
+                }
                 let declaration = PublicMacro::new(&item.namespace, &item.name, signature);
                 let binding = NativeMacroBinding::expression(
                     &item.namespace,
@@ -358,7 +421,7 @@ impl Handoff {
                     build,
                     item,
                     function,
-                    CallableKind::for_operation(function, false),
+                    CallableKind::classify(false, function.receiver, function.is_unsafe),
                     None,
                 ));
                 return;
@@ -412,7 +475,7 @@ impl Handoff {
                     build,
                     item,
                     method,
-                    CallableKind::for_operation(method, true),
+                    CallableKind::classify(true, method.receiver, method.is_unsafe),
                     None,
                 )
             };
@@ -432,6 +495,18 @@ impl Handoff {
                 None,
             ));
         }
+    }
+
+    fn native_scalar(ty: &ProjectedType) -> NativeScalar {
+        match ty {
+            ProjectedType::RustInt(name) => NativeScalar::from_rust_name(name),
+            ProjectedType::Int => Some(NativeScalar::I64),
+            ProjectedType::Bool => Some(NativeScalar::Bool),
+            ProjectedType::Float32 => Some(NativeScalar::F32),
+            ProjectedType::Float => Some(NativeScalar::F64),
+            _ => None,
+        }
+        .expect("admitted Rustdoc primitive")
     }
 
     fn publish_scalar(
@@ -458,7 +533,8 @@ impl Handoff {
                         ty: Type::Named(parameter.ty.terrane_name()),
                     })
                     .collect(),
-                result: None,
+                result: (method.result != ProjectedType::None)
+                    .then(|| Type::Named(method.result.terrane_name())),
                 throws: None,
                 is_async: false,
                 body: None,
@@ -475,18 +551,11 @@ impl Handoff {
                 name: method.name.clone(),
             },
             receiver,
-            method.parameters.iter().map(|parameter| {
-                let scalar = match &parameter.ty {
-                    ProjectedType::RustInt(name) => NativeScalar::from_rust_name(name),
-                    ProjectedType::Int => Some(NativeScalar::I64),
-                    ProjectedType::Bool => Some(NativeScalar::Bool),
-                    ProjectedType::Float32 => Some(NativeScalar::F32),
-                    ProjectedType::Float => Some(NativeScalar::F64),
-                    _ => None,
-                }
-                .expect("admitted Rustdoc primitive input");
-                (parameter.name.as_str(), scalar)
-            }),
+            method
+                .parameters
+                .iter()
+                .map(|parameter| (parameter.name.as_str(), Self::native_scalar(&parameter.ty))),
+            (method.result != ProjectedType::None).then(|| Self::native_scalar(&method.result)),
         );
         let entries = self
             .methods
@@ -505,6 +574,10 @@ impl Handoff {
         CallSlot::new(method, CallableKind::Method, Some(index), true)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "pair the public contract with its exact native invocation once at publication"
+    )]
     fn publish(
         &mut self,
         declarations: &BindingDeclarations<'_>,
@@ -515,11 +588,28 @@ impl Handoff {
         protocol_owner: Option<&str>,
     ) -> CallSlot {
         let free = kind.is_free();
-        let Ok(source) = declarations.contract(item, operation, kind) else {
+        if free && operation.conditional_factory.is_some() {
+            self.factories
+                .push((item.namespace.clone(), item.name.clone()));
+        }
+        if operation.destination_result.is_some() {
+            let mut name = format!("{}::{}", item.namespace, item.name);
+            if !free {
+                name.push('.');
+                name.push_str(&operation.name);
+            }
+            self.destination_functions.insert(name);
+        }
+        let mut imports = BTreeMap::new();
+        let Ok(source) = declarations.contract(item, operation, kind, &mut imports) else {
             return CallSlot::new(operation, kind, None, false);
         };
-        let compiler_signature: Arc<str> =
-            binding_signature::compiler_fingerprint(&source, operation).into();
+        let compiler_signature: Arc<str> = binding_signature::compiler_fingerprint(
+            &source,
+            operation.conditional_factory.as_deref(),
+            operation.scoped_await.as_deref(),
+        )
+        .into();
         let signature = (!kind.is_protocol()
             && operation.conditional_factory.is_none()
             && operation.scoped_await.is_none())
@@ -549,7 +639,10 @@ impl Handoff {
             )
         };
         let declaration = PublicCallable::from_signature(id, signature);
-        let target_path = scoped_method_target(operation)
+        let target_path = operation
+            .scoped_await
+            .as_deref()
+            .and_then(|evidence| scoped_method_target(evidence, operation.native_owner.as_deref()))
             .or_else(|| operation.native_path.clone())
             .unwrap_or_else(|| {
                 if free || kind == CallableKind::Constructor {
@@ -564,19 +657,46 @@ impl Handoff {
                     )
                 }
             });
-        let slot_fingerprint: Arc<str> = binding_signature::slot_fingerprint(operation).into();
-        let binding = NativeBinding::from_plan(
-            &declaration,
-            build.clone(),
-            CompilerPlan {
-                kind,
-                target_path: target_path.into(),
-                operation: Arc::new(operation.clone()),
-                compiler_signature: compiler_signature.clone(),
-                operation_fingerprint: OnceLock::from(slot_fingerprint.clone()),
-            },
-        )
-        .ok();
+        let dispatch = if operation.scoped_await.is_some() {
+            NativeDispatch::ScopedAwait
+        } else if operation.native_path.is_some() {
+            NativeDispatch::Qualified
+        } else {
+            NativeDispatch::Direct
+        };
+        let plan = NativeOperation {
+            kind,
+            invocation: Arc::new(NativeInvocation {
+                target_path,
+                dispatch,
+                name: operation.name.clone(),
+                native_owner: operation.native_owner.clone(),
+                receiver: operation.receiver,
+                receiver_lifetime: operation.receiver_lifetime.clone(),
+                parameters: operation.parameters.clone(),
+                result: operation.result.clone(),
+                generic_parameters: operation.generic_parameters.clone(),
+                operation_owner_generics: operation.operation_owner_generics.clone(),
+                rust_generic_arguments: operation.rust_generic_arguments.clone(),
+                execution: operation.native_execution(),
+                failure: super::native_binding::native_failure(
+                    operation.error.clone(),
+                    operation.error_optional_depth,
+                ),
+                chain_role: operation.chain_role,
+                enum_operation: operation.enum_operation.clone(),
+                is_unsafe: operation.is_unsafe,
+                destination_selected: operation.destination_result.is_some(),
+            }),
+            receiver_bounds: operation.receiver_bounds.clone(),
+            destination_result: operation.destination_result.clone(),
+            conditional_factory: operation.conditional_factory.clone(),
+            scoped_await: operation.scoped_await.clone(),
+            from_conversion: super::conversions::is_from_conversion(operation),
+            compiler_signature: compiler_signature.clone(),
+        };
+        let slot_fingerprint: Arc<str> = binding_signature::slot_fingerprint(&plan).into();
+        let binding = NativeBinding::from_plan(&declaration, build.clone(), plan).ok();
         let entries = self
             .operations
             .entry(kind)
@@ -592,8 +712,8 @@ impl Handoff {
             declaration,
             binding,
             source: Arc::new(source),
-            native_owner: operation.native_owner.clone(),
-            native_path: operation.native_path.clone(),
+            imports: imports.into_iter().collect(),
+            operation_fingerprint: OnceLock::from(slot_fingerprint.clone()),
             slot_fingerprint,
             source_fingerprint: OnceLock::from(compiler_signature),
             portable_signature_matches: OnceLock::from(true),
@@ -629,18 +749,92 @@ impl Handoff {
                 .filter(move |(name, _)| include(name))
                 .flat_map(|(name, entries)| entries.iter().map(move |slot| (name.as_str(), slot)));
             constructor.chain(methods).map(move |(name, slot)| {
-                let signature = slot.index.and_then(|index| {
-                    if slot.scalar {
-                        let entry = self.scalar_entry(&item.namespace, &item.name, name, index)?;
-                        Some(PublishedSignature::Scalar(&entry.declaration.signature))
-                    } else {
-                        let entries =
-                            self.candidates(&item.namespace, Some(&item.name), name, slot.kind)?;
-                        Some(PublishedSignature::Contract(&entries.get(index)?.source))
-                    }
-                });
+                let signature = self.member_signature(item, name, slot);
                 (name, slot.kind, signature)
             })
+        })
+    }
+
+    pub(super) fn member_signature(
+        &self,
+        item: &ProjectedItem,
+        name: &str,
+        slot: &CallSlot,
+    ) -> Option<PublishedSignature<'_>> {
+        let index = slot.index?;
+        if slot.scalar {
+            let entry = self.scalar_entry(&item.namespace, &item.name, name, index)?;
+            Some(PublishedSignature::Scalar(&entry.declaration.signature))
+        } else {
+            let entries = self.candidates(&item.namespace, Some(&item.name), name, slot.kind)?;
+            let entry = entries.get(index)?;
+            Some(PublishedSignature::Contract(&entry.source, &entry.imports))
+        }
+    }
+
+    // A nominal may exist only as an application inside another operation.
+    // Only published, bindable signatures contribute native type evidence.
+    pub(super) fn collect_signature_types<'a>(
+        &'a self,
+        build: &ResolvedBuildId,
+        namespace: &str,
+        name: &str,
+        candidates: &mut Vec<&'a ProjectedType>,
+    ) {
+        for (kind, namespaces) in &self.operations {
+            let Some(owners) = namespaces.get(namespace) else {
+                continue;
+            };
+            for (owner, members) in owners {
+                let owner = (!owner.is_empty()).then_some(owner.as_str());
+                for (member, entries) in members {
+                    for entry in entries {
+                        let Ok(BoundNativeCall::Operation(operation)) =
+                            entry.bind_operation(build, namespace, owner, member, *kind)
+                        else {
+                            continue;
+                        };
+                        for parameter in &operation.parameters {
+                            super::collect_nested_projected_types(&parameter.ty, name, candidates);
+                        }
+                        super::collect_nested_projected_types(&operation.result, name, candidates);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn declared_errors(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.operations
+            .values()
+            .flat_map(BTreeMap::values)
+            .flat_map(BTreeMap::values)
+            .flat_map(BTreeMap::values)
+            .flatten()
+            .flat_map(|entry| &entry.source.thrown_types)
+            .filter_map(|ty| match ty {
+                crate::semantics::ValueType::Object(error) => {
+                    Some((error.namespace.as_str(), error.name.as_str()))
+                }
+                _ => None,
+            })
+    }
+
+    /// Discover conditional completions from the verified handoff, not Rustdoc.
+    pub(crate) fn factories<'a>(
+        &'a self,
+        build: &'a ResolvedBuildId,
+    ) -> impl Iterator<Item = (&'a NativeOperation, &'a ProjectedConditionalFactory)> {
+        self.factories.iter().filter_map(move |(namespace, name)| {
+            let slot = self
+                .item_slots(namespace, name)
+                .iter()
+                .find_map(|item| item.free.as_ref())?;
+            let operation = self
+                .bind_slot(build, namespace, None, name, slot)
+                .ok()?
+                .operation()?;
+            Some((operation, operation.conditional_factory.as_deref()?))
         })
     }
 
@@ -678,12 +872,15 @@ impl Handoff {
             .candidates(namespace, owner, name, slot.kind)
             .and_then(|entries| entries.get(index))
             .ok_or(BindingError::Missing)?;
-        if entry.native_owner != slot.native_owner
-            || entry.native_path.is_some() != slot.has_explicit_path
+        let bound = entry.bind_operation(build, namespace, owner, name, slot.kind)?;
+        let operation = bound.operation().expect("non-scalar binding");
+        if operation.native_owner != slot.native_owner
+            || (operation.dispatch == NativeDispatch::Qualified) != slot.has_explicit_path
+                && operation.dispatch != NativeDispatch::ScopedAwait
         {
             return Err(BindingError::DeclarationMismatch);
         }
-        entry.bind_operation(build, namespace, owner, name, slot.kind)
+        Ok(bound)
     }
 
     fn candidates(
@@ -706,96 +903,14 @@ impl Handoff {
         namespace: &str,
         name: &str,
     ) -> Option<&FunctionContract> {
-        [CallableKind::Function, CallableKind::UnsafeFunction]
-            .into_iter()
-            .find_map(|kind| self.candidates(namespace, None, name, kind)?.first())
+        self.free_callable(namespace, name)
             .map(|entry| entry.source.as_ref())
     }
 
-    #[cfg(test)]
-    pub(crate) fn bind_selected(
-        &self,
-        build: &ResolvedBuildId,
-        namespace: &str,
-        owner: Option<&str>,
-        function: &ProjectedFunction,
-        kind: CallableKind,
-    ) -> Result<BoundNativeCall<'_>, BindingError> {
-        if function.uses_checked_handoff()
-            && kind == CallableKind::Method
-            && let Some(owner) = owner
-        {
-            return self
-                .scalar_declaration_for(namespace, owner, function)
-                .ok_or(BindingError::Missing)?
-                .bind(
-                    build,
-                    namespace,
-                    owner,
-                    &function.name,
-                    function.native_owner.as_deref(),
-                );
-        }
-        let exact = self
-            .selected(namespace, owner, function, kind)
-            .ok_or(BindingError::Missing)?;
-        exact.bind_operation(build, namespace, owner, &function.name, kind)
-    }
-
-    pub(crate) fn declaration_for(
-        &self,
-        namespace: &str,
-        owner: Option<&str>,
-        function: &ProjectedFunction,
-        kind: CallableKind,
-    ) -> Option<&FunctionContract> {
-        Some(
-            self.selected(namespace, owner, function, kind)?
-                .source
-                .as_ref(),
-        )
-    }
-
-    fn selected(
-        &self,
-        namespace: &str,
-        owner: Option<&str>,
-        function: &ProjectedFunction,
-        kind: CallableKind,
-    ) -> Option<&Callable> {
-        let mut slots = self
-            .candidates(namespace, owner, &function.name, kind)?
-            .iter()
-            .filter(|callable| {
-                callable.native_path == function.native_path
-                    && callable.native_owner == function.native_owner
-            });
-        let first = slots.next()?;
-        let Some(second) = slots.next() else {
-            return Some(first);
-        };
-        let fingerprint = binding_signature::slot_fingerprint(function);
-        [first, second]
+    pub(super) fn free_callable(&self, namespace: &str, name: &str) -> Option<&Callable> {
+        [CallableKind::Function, CallableKind::UnsafeFunction]
             .into_iter()
-            .chain(slots)
-            .find(|callable| callable.slot_fingerprint.as_ref() == fingerprint)
-    }
-
-    pub(crate) fn scalar_declaration_for(
-        &self,
-        namespace: &str,
-        owner: &str,
-        function: &ProjectedFunction,
-    ) -> Option<&ScalarCallable> {
-        if !function.uses_checked_handoff() {
-            return None;
-        }
-        self.methods
-            .get(namespace)?
-            .get(owner)?
-            .get(&function.name)?
-            .iter()
-            .find(|callable| callable.native_owner == function.native_owner)
+            .find_map(|kind| self.candidates(namespace, None, name, kind)?.first())
     }
 
     pub(crate) fn bind_macro(
@@ -883,14 +998,19 @@ impl Callable {
         if plan.kind != kind {
             return Err(BindingError::DeclarationMismatch);
         }
-        let operation_fingerprint = plan
+        let operation_fingerprint = self
             .operation_fingerprint
-            .get_or_init(|| binding_signature::slot_fingerprint(&plan.operation).into());
+            .get_or_init(|| binding_signature::slot_fingerprint(plan).into());
         if operation_fingerprint != &self.slot_fingerprint {
             return Err(BindingError::DeclarationMismatch);
         }
         let source_fingerprint = self.source_fingerprint.get_or_init(|| {
-            binding_signature::compiler_fingerprint(&self.source, &plan.operation).into()
+            binding_signature::compiler_fingerprint(
+                &self.source,
+                plan.conditional_factory.as_deref(),
+                plan.scoped_await.as_deref(),
+            )
+            .into()
         });
         if source_fingerprint != &plan.compiler_signature {
             return Err(BindingError::SignatureMismatch);
@@ -899,7 +1019,7 @@ impl Callable {
             && !*self.portable_signature_matches.get_or_init(|| {
                 binding_signature::signature(
                     &self.source,
-                    &plan.operation.generic_parameters,
+                    &plan.generic_parameters,
                     kind == CallableKind::Constructor,
                 )
                 .as_ref()
@@ -908,17 +1028,13 @@ impl Callable {
         {
             return Err(BindingError::SignatureMismatch);
         }
-        Ok(BoundNativeCall::Projected {
-            operation: &plan.operation,
-            target_path: &plan.target_path,
-        })
+        Ok(BoundNativeCall::Operation(plan))
     }
 }
 
-fn scoped_method_target(operation: &ProjectedFunction) -> Option<String> {
-    let evidence = operation.scoped_await.as_ref()?;
+fn scoped_method_target(evidence: &ProjectedScopedAwait, owner: Option<&str>) -> Option<String> {
     let name = evidence.method.method.path.last()?;
-    let owner = operation.native_owner.as_deref()?;
+    let owner = owner?;
     Some(format!(
         "{owner}::{}",
         crate::rust_ir::native_member_name(name)
@@ -1033,10 +1149,10 @@ mod tests {
                     CallableKind::Method,
                 )
                 .unwrap()
-                .projected()
+                .operation()
                 .unwrap()
-                .error
-                .as_deref(),
+                .native_failure()
+                .error_type(),
             Some("witness::Error")
         );
     }
@@ -1049,17 +1165,12 @@ mod tests {
         let wire = serde_json::to_vec(&publication).unwrap();
         let mut decoded: Handoff = serde_json::from_slice(&wire).unwrap();
         let bind = |handoff: &Handoff, build: &ResolvedBuildId| {
-            let bound = handoff.bind_selected(
-                build,
-                namespace,
-                Some("Owner"),
-                &second,
-                CallableKind::Method,
-            )?;
-            let operation = bound.projected().unwrap();
+            let slot = &handoff.item_slots(namespace, "Owner")[0].members[&second.name][1];
+            let bound = handoff.bind_slot(build, namespace, Some("Owner"), &second.name, slot)?;
+            let operation = bound.operation().unwrap();
             Ok((
                 bound.target_path().unwrap().to_owned(),
-                operation.native_execution(),
+                operation.execution,
                 operation.native_failure().error_type().map(str::to_owned),
             ))
         };
@@ -1086,12 +1197,12 @@ mod tests {
             bind(&decoded, projection.resolved_build_id()),
             Err(BindingError::Missing)
         );
-        assert!(
-            decoded
-                .declaration_for(namespace, Some("Owner"), &second, CallableKind::Method)
-                .unwrap()
-                .throws
-        );
+        let item = &projection.dependencies[0].items[0];
+        let slot = &decoded.nominal_slots(item).unwrap().members[&second.name][1];
+        assert!(matches!(
+            decoded.member_signature(item, &second.name, slot),
+            Some(PublishedSignature::Contract(source, _)) if source.throws
+        ));
     }
 
     #[test]

@@ -1,0 +1,12 @@
+namespace app
+
+from /deps/witness import borrowed_label, render_exact
+
+function view; state ref string
+    if state.length > 0
+        return borrowed_label; state
+    return 7
+
+function main;
+    state string = '40'
+    print; (render_exact; state, 'message', true, view)

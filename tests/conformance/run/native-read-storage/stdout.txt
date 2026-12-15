@@ -63,3 +63,33 @@ alpha|al
 al|alpha|al|alpha
 al|second
 alpha|tail
+true
+false
+false
+one new
+true
+two new
+forwarded
+replacement
+callable
+interface
+bound
+awaited
+2 committed
+false
+true
+native field
+nested write
+4
+true
+a
+b
+c
+c|b|a|done
+first
+overflow
+true
+true
+true
+extra
+true

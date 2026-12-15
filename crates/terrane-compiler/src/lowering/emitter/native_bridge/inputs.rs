@@ -10,13 +10,14 @@ use crate::{
         prelude::*,
     },
     rust_interop::projection::{
-        ChainRole, ProjectedField, ProjectedFunction, ProjectedParameter, Receiver,
-        native_binding::{NativeExecution, OperandStorage},
+        ChainRole, NativeDispatch, NativeInvocation, ProjectedField, ProjectedParameter, Receiver,
+        native_binding::OperandStorage,
     },
     semantics::ProjectedCallSpecialization,
 };
 pub(super) struct OperandAbi<'a> {
-    pub(super) projected_function: Option<&'a ProjectedFunction>,
+    pub(super) native_slots: Option<&'a [usize]>,
+    pub(super) projected_function: Option<&'a NativeInvocation>,
     pub(super) projected_parameters: Option<&'a [ProjectedParameter]>,
     pub(super) specialization: Option<&'a ProjectedCallSpecialization>,
     pub(super) contract: Option<&'a FunctionContract>,
@@ -27,7 +28,6 @@ pub(super) struct OperandAbi<'a> {
 pub(super) struct PreparedInputs {
     pub(super) values: Vec<String>,
     pub(super) shared_argument_setup: String,
-    pub(super) native_conversion_inputs: Vec<(String, String)>,
     pub(super) native_field_values: Option<Vec<Option<String>>>,
     pub(super) native_field_converted: Vec<bool>,
     pub(super) shared_async_receiver: Option<String>,
@@ -117,6 +117,7 @@ impl Emitter<'_> {
             ..
         } = *site;
         let OperandAbi {
+            native_slots,
             projected_function,
             projected_parameters,
             specialization,
@@ -194,7 +195,7 @@ impl Emitter<'_> {
             {
                 Some(self.projected_receiver_guard(
                     receiver,
-                    function.native_receiver() == Some(Receiver::MutableBorrow),
+                    function.receiver == Some(Receiver::MutableBorrow),
                 ))
             } else if projected_function.is_none() {
                 let staged = self.stage_receiver(
@@ -213,22 +214,21 @@ impl Emitter<'_> {
         let mut shared_argument_setup = String::new();
         let mut shared_argument_index = 0;
         let prior_read_guards = self.borrowed_receiver_overrides.len();
-        let retained_native_loans = projected_function
-            .is_some_and(|function| function.is_async || function.chain_role.is_some());
-        let native_owned_argument_future = projected_function
-            .is_some_and(|function| function.is_async)
-            && (self.direct_await_operand != Some(node.span)
-                || arguments.children.iter().any(|argument| {
+        let native_async = projected_function.is_some_and(NativeInvocation::is_async);
+        let retained_native_loans = native_async
+            || projected_function.is_some_and(|function| function.chain_role.is_some());
+        let escaping_native_future = native_async && self.direct_await_operand != Some(node.span);
+        let native_owned_argument_future = escaping_native_future
+            || (native_async
+                && arguments.children.iter().any(|argument| {
                     self.receiver_needs_live_guard(argument.children.last().unwrap_or(argument))
                 }));
         if !is_macro
             && (!projected_interface_dispatch
                 || contract.as_ref().is_some_and(|contract| {
-                    contract
-                        .parameters
-                        .iter()
-                        .enumerate()
-                        .all(|(index, _)| self.interface_read_parameter(contract, index).is_some())
+                    contract.parameters.iter().enumerate().all(|(index, _)| {
+                        self.interface_borrowed_parameter(contract, index).is_some()
+                    })
                 }))
             && guarded_method_receiver.is_none()
             && !retained_native_loans
@@ -251,7 +251,6 @@ impl Emitter<'_> {
         }
         let mut native_field_values = None;
         let mut native_field_converted = Vec::new();
-        let mut native_conversion_inputs = Vec::new();
         // Choose the ABI before emitting operands. Contract/callable paths must
         // not first emit a discarded, destination-free copy of every subtree.
         let mut values;
@@ -259,11 +258,14 @@ impl Emitter<'_> {
             // Assign slots only after evaluating each supplied value, including
             // its destination conversion. Plain positional calls already have
             // this order; a permutation or an omitted earlier default does not.
-            let reorder = !is_macro && arguments.children.iter().enumerate().any(|(position, argument)| {
-                matches!(argument.children.as_slice(), [name, .., _]
-                    if name.kind == SyntaxKind::Name
-                        && contract.parameters.get(position).is_none_or(|parameter| parameter.name != self.text(name)))
-            });
+            let reorder = native_slots.map_or_else(
+                || !is_macro && arguments.children.iter().enumerate().any(|(position, argument)| {
+                    matches!(argument.children.as_slice(), [name, .., _]
+                        if name.kind == SyntaxKind::Name
+                            && contract.parameters.get(position).is_none_or(|parameter| parameter.name != self.text(name)))
+                }),
+                |slots| !slots.is_empty(),
+            );
             let staged_source_receiver = projected_function.is_none()
                 && contract.owner.is_some()
                 && !contract.is_static
@@ -273,7 +275,12 @@ impl Emitter<'_> {
                 || staged_source_receiver
                 || guarded_method_receiver.is_some()
                 || shared_async_method
-                || projected_function.is_some_and(|function| function.scoped_await.is_some());
+                || projected_function.is_some_and(|function| {
+                    function.dispatch == NativeDispatch::ScopedAwait
+                        || (!native_owned_argument_future
+                            && self.package.profile.panic != crate::package::PanicProfile::Abort
+                            && !function.immediate())
+                });
             let mut ordered = vec![None; contract.parameters.len()];
             if native_struct_construction {
                 native_field_converted.resize(contract.parameters.len(), false);
@@ -283,33 +290,25 @@ impl Emitter<'_> {
                 .parameters
                 .iter()
                 .position(|parameter| parameter.variadic);
-            let mut positional = 0;
-            for argument in &arguments.children {
-                let named = argument
-                    .children
-                    .first()
-                    .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-                let index = named.map_or_else(
-                    || {
-                        let index = variadic_index
-                            .filter(|variadic| positional >= *variadic)
-                            .unwrap_or(positional);
-                        positional += 1;
-                        index
-                    },
-                    |name| {
-                        contract
-                            .parameters
-                            .iter()
-                            .position(|parameter| parameter.name == self.text(name))
-                            .or_else(|| {
-                                struct_fields?
-                                    .iter()
-                                    .position(|field| field.name == self.text(name))
-                            })
-                            .expect("validated named argument")
-                    },
-                );
+            for (position, argument) in arguments.children.iter().enumerate() {
+                let index = if let Some(slots) = native_slots {
+                    slots.get(position).copied().unwrap_or(position)
+                } else if let [name, .., _] = argument.children.as_slice()
+                    && name.kind == SyntaxKind::Name
+                {
+                    contract
+                        .parameters
+                        .iter()
+                        .position(|parameter| parameter.name == self.text(name))
+                        .or_else(|| {
+                            struct_fields?
+                                .iter()
+                                .position(|field| field.name == self.text(name))
+                        })
+                        .expect("validated named argument")
+                } else {
+                    variadic_index.map_or(position, |variadic| position.min(variadic))
+                };
                 let value = argument.children.last().unwrap_or(argument);
                 let parameter = &contract.parameters[index];
                 if self.borrows_text_parameter(contract, index) {
@@ -338,7 +337,7 @@ impl Emitter<'_> {
                 let projected_parameter =
                     projected_parameters.and_then(|parameters| parameters.get(index));
                 let borrowed_facade_parameter = projected_interface_dispatch
-                    && self.interface_read_parameter(contract, index).is_some();
+                    && self.interface_borrowed_parameter(contract, index).is_some();
                 let borrowed_input_abi = !projected_interface_dispatch || borrowed_facade_parameter;
                 let specialized_parameter = specialization
                     .and_then(|specialization| specialization.value_parameters.get(index))
@@ -361,7 +360,7 @@ impl Emitter<'_> {
                         borrowed_input_abi,
                         direct_native_arguments,
                         guarded_receiver: guarded_method_receiver.is_some(),
-                        lifetime: if native_owned_argument_future {
+                        lifetime: if escaping_native_future {
                             NativeArgumentLifetime::OwnedFuture
                         } else if retained_native_loans {
                             NativeArgumentLifetime::RetainedBorrow
@@ -379,31 +378,11 @@ impl Emitter<'_> {
                 let borrowed_expression = lowered.mode.borrows_input();
                 let snapshot_expression = lowered.mode.owns_lender();
                 let has_invocation_callback = lowered.has_invocation_callback;
-                let mut input = value;
-                while input.kind == SyntaxKind::GroupExpression
-                    && let [grouped] = input.children.as_slice()
-                {
-                    input = grouped;
-                }
-                let unclosed_native_graph = input.kind == SyntaxKind::CallExpression
-                    && self
-                        .unit
-                        .checked_projected_call_at(input.span)
-                        .is_some_and(|function| {
-                            matches!(
-                                function.chain_role,
-                                Some(
-                                    crate::rust_interop::projection::ChainRole::Root
-                                        | crate::rust_interop::projection::ChainRole::Continue
-                                )
-                            )
-                        });
                 let stage_native_input = !borrowed_expression
-                    && !snapshot_expression
                     && !has_invocation_callback
                     && guarded_method_receiver.is_none()
                     && !shared_async_method
-                    && !unclosed_native_graph
+                    && !self.unclosed_native_graph(value)
                     && !matches!(
                         self.value_type(value),
                         Some(ValueType::InvocationScopedNative {
@@ -413,34 +392,27 @@ impl Emitter<'_> {
                     )
                     && (native_struct_construction
                         || projected_function.is_some_and(|function| {
-                            function.native_execution() == NativeExecution::Immediate
-                                && function.chain_role.is_none()
+                            function.immediate() && function.chain_role.is_none()
                         }));
                 let expression = if stage_native_input {
                     // Source completion/await belongs to the caller, not the
                     // native conversion Result closure or panic catcher.
                     let source = format!("__terrane_conversion_input_{index}");
-                    native_conversion_inputs.push((source.clone(), lowered.expression));
+                    writeln!(
+                        shared_argument_setup,
+                        "let {source} = {};",
+                        lowered.expression
+                    )
+                    .expect("writing cannot fail");
                     source
                 } else {
                     lowered.expression
                 };
                 let expression = if borrowed_expression
-                    && projected_parameter.is_some_and(|parameter| {
-                        parameter.preserves_borrowed_storage()
-                            && matches!(
-                                parameter.ty,
-                                crate::rust_interop::projection::ProjectedType::Sequence { .. }
-                            )
-                    }) {
-                    if self.native_field_type(value).is_some_and(|field| matches!(
-                        field, crate::rust_interop::projection::ProjectedType::Sequence { item, .. }
-                            if item.has_identity_representation()
-                    )) {
-                        expression
-                    } else {
-                        format!("({expression}).as_vec()")
-                    }
+                    && projected_parameter
+                        .is_some_and(ProjectedParameter::preserves_borrowed_storage)
+                {
+                    expression
                 } else if let Some(projected) = projected_parameter.filter(|parameter| {
                     !has_invocation_callback
                         && direct_native_arguments
@@ -471,74 +443,50 @@ impl Emitter<'_> {
                     } else {
                         expression
                     };
-                    let sequence_conversion = match (&projected.ty, self.value_type(value)) {
-                        (
-                            crate::rust_interop::projection::ProjectedType::Sequence {
-                                rust_path,
-                                item,
-                            },
-                            Some(ValueType::List(actual)),
-                        ) if (rust_path.starts_with("alloc::vec::Vec<")
-                            || rust_path.starts_with("std::vec::Vec<"))
-                            && (item.has_identity_representation()
-                                || matches!(
-                                    actual.value_type_ref(),
-                                    ValueType::InvocationScopedNative { .. }
-                                )) =>
-                        {
-                            let convert_items = match (item.as_ref(), actual.value_type_ref()) {
-                                (
-                                    crate::rust_interop::projection::ProjectedType::InvocationScoped {
-                                        name: expected,
-                                        ..
-                                    },
-                                    ValueType::InvocationScopedNative { family, .. },
-                                ) => expected != &family.name,
-                                _ => false,
-                            };
-                            let consume = if matches!(
-                                actual.value_type_ref(),
-                                ValueType::InvocationScopedNative { .. }
-                            ) {
-                                "into_unique_vec"
-                            } else {
-                                "into_vec"
-                            };
-                            Some(if projected.borrowed && !convert_items {
-                                format!("({expression}).as_vec()")
-                            } else if convert_items {
-                                format!(
-                                    "{expression}.{consume}().into_iter().map(Into::into).collect::<Vec<_>>()"
-                                )
-                            } else {
-                                format!("{expression}.{consume}()")
-                            })
-                        }
-                        _ => None,
-                    };
-                    sequence_conversion.unwrap_or_else(|| {
+                    if let Some(crate::rust_interop::projection::ProjectedType::InvocationScoped {
+                        name: expected,
+                        ..
+                    }) = projected.ty.compatible_vector_item()
+                        && let Some(ValueType::List(actual)) = self.value_type(value)
+                        && let ValueType::InvocationScopedNative { family, .. } =
+                            actual.value_type_ref()
+                        && expected != &family.name
+                    {
+                        format!(
+                            "{expression}.into_unique_vec().into_iter().map(Into::into).collect::<Vec<_>>()"
+                        )
+                    } else if projected.ty.compatible_vector_item().is_some() {
+                        projected_argument_expression(&expression, &projected.ty, self.package)
+                    } else {
                         // A staged source already has a lexical slot. Complete
                         // fallible ABI adaptation there too, before staging
                         // the next operand, not inside the eventual call.
                         let before_next = stage_native_input
                             && arguments.children.len() > 1
                             && !projected.ty.has_identity_representation();
-                        if before_next || (projected_function.is_some_and(|function| {
-                            function.native_execution() == NativeExecution::Immediate && function.error.is_some()
-                        }) && guarded_method_receiver.is_none()
-                            && !shared_async_method
-                            && matches!(projected.ty, crate::rust_interop::projection::ProjectedType::RustInt(_)))
+                        if before_next
+                            || (projected_function.is_some_and(|function| {
+                                function.immediate() && function.fallible()
+                            }) && guarded_method_receiver.is_none()
+                                && !shared_async_method
+                                && matches!(
+                                    projected.ty,
+                                    crate::rust_interop::projection::ProjectedType::RustInt(_)
+                                ))
                         {
-                            let converted = projected_argument_expression(&expression, &projected.ty, self.package);
+                            let converted = projected_argument_expression(
+                                &expression,
+                                &projected.ty,
+                                self.package,
+                            );
                             let fallible = self.fallible(format!(
                                 "(|| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }})()"
                             ), value);
                             let name = format!("__terrane_checked_native_input_{index}");
-                            native_conversion_inputs.push((name.clone(), fallible));
-                            return name;
-                        }
-                        if (projected_function
-                            .is_some_and(|function| function.native_execution() != NativeExecution::Immediate)
+                            writeln!(shared_argument_setup, "let {name} = {fallible};")
+                                .expect("writing cannot fail");
+                            name
+                        } else if (projected_function.is_some_and(|function| !function.immediate())
                             || guarded_method_receiver.is_some()
                             || shared_async_method)
                             && !projected.ty.has_identity_representation()
@@ -557,7 +505,7 @@ impl Emitter<'_> {
                         } else {
                             projected_argument_expression(&expression, &projected.ty, self.package)
                         }
-                    })
+                    }
                 } else {
                     expression
                 };
@@ -586,9 +534,6 @@ impl Emitter<'_> {
                         {
                             format!("({expression}).as_slice()")
                         }
-                        crate::rust_interop::projection::ProjectedType::Sequence {
-                            item, ..
-                        } if item.has_identity_representation() => expression,
                         crate::rust_interop::projection::ProjectedType::Foreign { .. } => self
                             .staged_native_argument_reference(
                                 value,
@@ -601,17 +546,19 @@ impl Emitter<'_> {
                 } else {
                     expression
                 };
-                let expression = if native_owned_argument_future && !snapshot_expression {
-                    let name = format!("__terrane_native_future_argument_{shared_argument_index}");
-                    shared_argument_index += 1;
-                    write!(shared_argument_setup, "let {name} = {expression}; ")
-                        .expect("writing to a String cannot fail");
-                    name
-                } else {
-                    expression
-                };
-                let expression = if stage_explicit && !stage_native_input {
-                    let name = format!("__terrane_shared_argument_{shared_argument_index}");
+                let expression = if !snapshot_expression
+                    && (native_owned_argument_future
+                        || !stage_native_input
+                            && (stage_explicit
+                                || projected_parameter.is_some_and(|parameter| {
+                                    parameter.mutable_borrow && parameter.borrows_sequence()
+                                }))) {
+                    let stem = if native_owned_argument_future {
+                        "native_future_argument"
+                    } else {
+                        "shared_argument"
+                    };
+                    let name = format!("__terrane_{stem}_{shared_argument_index}");
                     shared_argument_index += 1;
                     write!(shared_argument_setup, "let {name} = {expression}; ").unwrap();
                     name
@@ -728,7 +675,6 @@ impl Emitter<'_> {
         PreparedInputs {
             values,
             shared_argument_setup,
-            native_conversion_inputs,
             native_field_values,
             native_field_converted,
             shared_async_receiver,

@@ -542,6 +542,47 @@ fn callable_argument_destination(
     })
 }
 
+// Only a fresh, empty child list can take its element type from later
+// appends. A reassignment must keep using the destination place.
+fn scoped_list_initializer(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    target: &SyntaxNode,
+    bindings: &[TypedBinding],
+) -> Option<ValueType> {
+    if !matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+        || node.children.last()?.span != target.span
+    {
+        return None;
+    }
+    let ty = &unit.binding_by_span(node.span)?.value_type;
+    if let ValueType::List(item) = ty
+        && matches!(
+            item.value_type_ref(),
+            ValueType::InvocationScopedNative { .. }
+        )
+        && empty_collection_identity(unit, target, bindings).is_some()
+    {
+        return Some(ty.clone());
+    }
+    None
+}
+
+fn binding_destination(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> Result<Option<ValueType>, SemanticFailure> {
+    let Some(ty) = node
+        .children
+        .iter()
+        .find(|child| child.kind == SyntaxKind::TypeExpression)
+    else {
+        return Ok(None);
+    };
+    let aliases = visible_descriptor_aliases(&unit.descriptor_aliases, ty.span.file, ty.span.start);
+    declared_value_type(unit, ty, &aliases).map(Some)
+}
+
 fn descend(
     unit: &SemanticUnit,
     node: &SyntaxNode,
@@ -552,35 +593,22 @@ fn descend(
     if node.span.start > target.span.start || node.span.end < target.span.end {
         return Ok(None);
     }
-    if let Some(field_type) = unit
+    if let Some(field) = unit
         .descriptors
         .iter()
         .flat_map(|owner| &owner.fields)
         .find(|field| field.initializer_span == Some(node.span))
-        .map(|field| field.value_type.clone())
     {
-        expected = Some(field_type);
+        expected = Some(field.value_type.clone());
     }
     if node.kind == target.kind && node.span == target.span {
         return Ok(expected);
     }
+    if let Some(destination) = scoped_list_initializer(unit, node, target, bindings) {
+        return Ok(Some(destination));
+    }
     if node.kind == SyntaxKind::Binding {
-        expected = node
-            .children
-            .iter()
-            .find(|child| child.kind == SyntaxKind::TypeExpression)
-            .map(|ty| {
-                declared_value_type(
-                    unit,
-                    ty,
-                    &visible_descriptor_aliases(
-                        &unit.descriptor_aliases,
-                        ty.span.file,
-                        ty.span.start,
-                    ),
-                )
-            })
-            .transpose()?;
+        expected = binding_destination(unit, node)?;
     } else if node.kind == SyntaxKind::ReturnStatement {
         expected = unit
             .containing_function(node.span)

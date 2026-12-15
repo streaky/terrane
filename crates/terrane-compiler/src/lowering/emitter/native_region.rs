@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use super::Emitter;
 use crate::{
     Span,
-    rust_interop::projection::{ChainRole, ProjectedEnumOperation, ProjectedFunction, Receiver},
+    rust_interop::projection::{ChainRole, NativeInvocation, ProjectedEnumOperation, Receiver},
     semantics::{ValueType, ungrouped_expression},
     syntax::{SyntaxKind, SyntaxNode},
 };
@@ -28,21 +28,26 @@ impl NativeRegion {
 }
 
 impl Emitter<'_> {
+    /// A raw producer has no completion boundary of its own. Keep it with
+    /// its consumer for both native inference and panic containment.
+    pub(super) fn unclosed_native_graph(&self, value: &SyntaxNode) -> bool {
+        let value = ungrouped_expression(value);
+        value.kind == SyntaxKind::CallExpression
+            && self
+                .unit
+                .checked_invocation_at(value.span)
+                .is_some_and(NativeInvocation::chain_producer)
+    }
+
     pub(super) fn plan_native_region(
         &self,
         head: &SyntaxNode,
-        operation: &ProjectedFunction,
+        operation: &NativeInvocation,
     ) -> Option<NativeRegion> {
-        if operation.is_async
-            || operation.into_future
-            || matches!(
-                operation.chain_role,
-                Some(ChainRole::Root | ChainRole::Continue)
-            )
-        {
+        if !operation.immediate() || operation.chain_producer() {
             return None;
         }
-        let optional_sum_lookup = operation.native_path.as_deref()
+        let optional_sum_lookup = operation.native_path()
             == Some("terrane_collection_support::get_cloned_borrowed_slice");
         self.receiver_region(head, operation.receiver, optional_sum_lookup)
     }
@@ -67,13 +72,9 @@ impl Emitter<'_> {
                 break;
             }
             let receiver_head = lender.children.first()?;
-            let Some(producer) = self.unit.checked_projected_call_at(lender.span) else {
+            let Some(producer) = self.unit.checked_invocation_at(lender.span) else {
                 break;
             };
-            let chain_producer = matches!(
-                producer.chain_role,
-                Some(ChainRole::Root | ChainRole::Continue)
-            );
             let optional_selector = matches!(
                 producer.enum_operation.as_ref(),
                 Some(ProjectedEnumOperation::SelectOptionalVariant { .. })
@@ -81,7 +82,7 @@ impl Emitter<'_> {
             let selected_sum_producer = !optional_sum_lookup
                 || (producer.chain_role == Some(ChainRole::Root)
                     && !optional_selector
-                    && producer.native_path.as_deref()
+                    && producer.native_path()
                         != Some("terrane_collection_support::get_cloned_borrowed_slice"));
             let scoped_receiver = self.value_type(lender);
             let lends_scoped_receiver =
@@ -90,7 +91,7 @@ impl Emitter<'_> {
                         scoped_receiver,
                         Some(ValueType::InvocationScopedNative { .. })
                     );
-            if !chain_producer && !lends_scoped_receiver {
+            if !producer.chain_producer() && !lends_scoped_receiver {
                 break;
             }
             has_local_loan |= matches!(
@@ -136,24 +137,24 @@ impl Emitter<'_> {
         node: &SyntaxNode,
         setup: &str,
         call: String,
-        method: &ProjectedFunction,
+        method: &NativeInvocation,
     ) -> String {
         let site = node.span;
-        let call = if method.is_unsafe && method.error.is_none() {
+        let call = if method.is_unsafe && !method.fallible() {
             format!("unsafe {{ {call} }}")
         } else {
             call
         };
         let region = self.native_regions.last().expect("planned native region");
         // Nested expressions retain joint Rust inference until setup needs a lexical home.
-        if method.error.is_none()
+        if !method.fallible()
             && !region.stage_views
             && setup.is_empty()
             && region.prelude.is_empty()
         {
             return call;
         }
-        let call = if method.error.is_some() {
+        let call = if method.fallible() {
             self.fallible(call, node)
         } else if self.package.profile.panic == crate::package::PanicProfile::Abort {
             self.fallible(
@@ -161,14 +162,8 @@ impl Emitter<'_> {
                 node,
             )
         } else {
-            let origin = method.native_path.clone().unwrap_or_else(|| {
-                method.native_owner.as_ref().map_or_else(
-                    || method.name.clone(),
-                    |owner| format!("{owner}::{}", method.name),
-                )
-            });
-            let (dependency, member) = crate::rust_ir::rust_callable_origin(&origin)
-                .unwrap_or_else(|| ("dependency".to_owned(), origin));
+            let (dependency, member) = crate::rust_ir::rust_callable_origin(&method.target_path)
+                .unwrap_or_else(|| ("dependency".to_owned(), method.target_path.clone()));
             let dependency = self
                 .package
                 .projection

@@ -1,9 +1,62 @@
 //! Shared public-metadata fixtures for projection tests; never compiled into production.
 
+use terrane_rust_analysis::cargo_graph::{
+    Metadata, MetadataEdge, MetadataNode, MetadataPackage, MetadataResolve, MetadataTarget,
+};
+
 use super::{
     ProjectedBoundaryCapabilities, ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedType,
 };
 use crate::RustDependency;
+
+/// (ID, package, version, library) and (parent ID, extern name, child ID).
+pub(super) fn cargo_metadata(
+    packages: &[(&str, &str, &str, &str)],
+    edges: &[(&str, &str, &str)],
+) -> Metadata {
+    let mut nodes = std::collections::BTreeMap::new();
+    for &(parent, name, child) in edges {
+        let node = nodes.entry(parent).or_insert_with(MetadataNode::default);
+        node.dependencies.push(child.to_owned());
+        node.deps.push(MetadataEdge {
+            name: name.to_owned(),
+            pkg: child.to_owned(),
+            ..MetadataEdge::default()
+        });
+    }
+    let packages = packages
+        .iter()
+        .map(|&(id, name, version, library)| {
+            nodes.entry(id).or_default();
+            MetadataPackage {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                version: version.to_owned(),
+                source: Some("registry+https://github.com/rust-lang/crates.io-index".to_owned()),
+                manifest_path: "Cargo.toml".into(),
+                targets: vec![MetadataTarget {
+                    name: library.to_owned(),
+                    kind: vec!["lib".to_owned()],
+                }],
+                metadata: serde_json::Value::Null,
+            }
+        })
+        .collect();
+    Metadata {
+        packages,
+        resolve: MetadataResolve {
+            root: Some("root".to_owned()),
+            nodes: nodes
+                .into_iter()
+                .map(|(id, mut node)| {
+                    node.id = id.to_owned();
+                    node
+                })
+                .collect(),
+        },
+        workspace_root: "/workspace".into(),
+    }
+}
 
 pub(super) fn dependency(name: &str, package: &str, features: &[&str]) -> RustDependency {
     RustDependency {

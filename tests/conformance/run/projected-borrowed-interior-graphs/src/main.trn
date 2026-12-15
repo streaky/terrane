@@ -21,7 +21,7 @@ function mapped-entry int|none; request ref Request
         .get of Entry;
         .map; entry-value
 
-function request-view host-invocation-scoped-native; request ref Request
+function request-view; request ref Request
     return make_view; ((request.extensions;).entry;)
 
 function observe-header bool; action function from ref HeaderValue to bool, header ref HeaderValue

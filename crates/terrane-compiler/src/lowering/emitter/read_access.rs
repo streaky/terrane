@@ -317,32 +317,6 @@ impl<'unit> Emitter<'unit> {
                     > 1
     }
 
-    pub(super) fn staged_read_snapshot(
-        &mut self,
-        operand: &SyntaxNode,
-        setup: &mut String,
-        index: &mut usize,
-    ) -> String {
-        let value = self.read_snapshot(operand);
-        let name = format!("__terrane_native_snapshot_{index}");
-        *index += 1;
-        write!(setup, "let {name} = {value}; ").expect("writing to a String cannot fail");
-        format!("&{name}")
-    }
-    pub(super) fn staged_native_value_argument(
-        &mut self,
-        operand: &SyntaxNode,
-        value_type: ValueType,
-        setup: &mut String,
-        index: &mut usize,
-    ) -> String {
-        let value = self.expression_as(operand, value_type);
-        let name = format!("__terrane_native_value_{index}");
-        *index += 1;
-        write!(setup, "let {name} = {value}; ").expect("writing to a String cannot fail");
-        format!("&{name}")
-    }
-
     pub(super) fn staged_native_future_receiver(
         receiver: impl std::fmt::Display,
         setup: &mut String,

@@ -5,7 +5,8 @@ from /deps/terrane-into-future-witness import specialized_byte, specialized_flag
 from /deps/terrane-into-future-witness import scoped_value, sized_gate_byte, sized_gate_key, sized_gate_text, read_sized_gate, relaxed_gate_str
 from /deps/terrane-into-future-witness import ReadyFlag, ReadyValue, ready_flag, take_flag_once, read_flag, take_value_once, read_ready_value
 from /deps/terrane-into-future-witness import array_gate, array_gate_three
-from /core/errors import dependency-error
+from /deps/terrane-into-future-witness import broken, broken_facade, broken_poll
+from /core/errors import dependency-error, dependency-panic
 
 async function main;
   value string = await ready_value; 'generic-output'
@@ -48,3 +49,21 @@ async function main;
   value-owner ReadyValue of (uint32) = await take_value_once;
   print; (read_ready_value; value-owner)
   print; (conversion_count;)
+
+  # Exercise both the generic direct call and the generated dependency function.
+  try
+    _ string = await broken; 'direct', true
+  catch dependency-panic as failure
+    print; failure.message
+  try
+    _ string = await broken; 'direct', false
+  catch dependency-panic as failure
+    print; failure.message
+  try
+    _ uint32 = await broken_facade;
+  catch dependency-panic as failure
+    print; failure.message
+  try
+    _ uint32 = await broken_poll;
+  catch dependency-panic as failure
+    print; failure.message

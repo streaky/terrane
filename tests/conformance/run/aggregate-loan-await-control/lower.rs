@@ -56,8 +56,8 @@ fn main() {
             let __terrane_await_owner = ticket;
             __terrane_raised(
                 match __terrane_await(
-                        crate::__terrane_dependency_into_future_unwind(
-                            __terrane_await_owner,
+                        crate::__terrane_dependency_await_unwind(
+                            Ok(__terrane_await_owner),
                             Box::pin,
                         ),
                     )

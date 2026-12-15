@@ -15,10 +15,12 @@ async fn socket_session(mut socket: WebSocket) {
                 let _ = message
                     .insert(
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_future = { let __terrane_call
-                            = (&mut socket).recv(); Box::pin(async move { match crate
-                            ::__terrane_dependency_await_unwind(__terrane_call). await
-                            .map_err(| payload | crate
+                            __terrane_await({ let __terrane_native_input_0 = &mut socket;
+                            { let __terrane_future = { let __terrane_call = crate
+                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                            .recv()); Box::pin(async move { match crate
+                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            std::convert::identity). await .map_err(| payload | crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-websocket-peer-witness",
                             "terrane_websocket_peer_witness::WebSocket::recv")) ? {
@@ -27,8 +29,8 @@ async fn socket_session(mut socket: WebSocket) {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            0 /* terrane-site: src/main.trn:9:36-9:48 */) } }). await,
-                            0 /* terrane-site: src/main.trn:9:36-9:48 */
+                            0 /* terrane-site: src/main.trn:9:36-9:48 */) } } }).
+                            await, 0 /* terrane-site: src/main.trn:9:36-9:48 */
                         ),
                     );
                 if message.as_ref().expect("flow-proven available binding").is_some() {
@@ -93,8 +95,8 @@ async fn socket_session(mut socket: WebSocket) {
                         {
                             println!("{}", String::from("close-sent"));
                             __terrane_traced_completion!(
-                                __terrane_await({ let __terrane_future = { let
-                                __terrane_call = (&mut socket).send({ let
+                                __terrane_await({ let __terrane_native_input_0 = &mut
+                                socket; let __terrane_shared_argument_0 = { let
                                 __terrane_conversion_input_0 = None;
                                 __terrane_raised_completion!(| | -> Result < _, crate
                                 ::TerraneForeignError > { { let value = match
@@ -106,10 +108,13 @@ async fn socket_session(mut socket: WebSocket) {
                                 "terrane-websocket-peer-witness",
                                 "terrane_websocket_peer_witness::Message::Close")) }; Ok:: <
                                 _, crate ::TerraneForeignError > (value) } } (),
-                                3 /* terrane-site: src/main.trn:16:34-16:54 */) });
-                                Box::pin(async move { match crate
-                                ::__terrane_dependency_await_unwind(__terrane_call). await
-                                .map_err(| payload | crate
+                                3 /* terrane-site: src/main.trn:16:34-16:54 */) }; { let
+                                __terrane_future = { let __terrane_call = crate
+                                ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                                .send(__terrane_shared_argument_0)); Box::pin(async move {
+                                match crate
+                                ::__terrane_dependency_await_unwind(__terrane_call,
+                                std::convert::identity). await .map_err(| payload | crate
                                 ::__terrane_dependency_panic(payload,
                                 "terrane-websocket-peer-witness",
                                 "terrane_websocket_peer_witness::WebSocket::send")) ? {
@@ -118,7 +123,7 @@ async fn socket_session(mut socket: WebSocket) {
                                 ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                                 .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move
                                 { __terrane_raised_err(__terrane_future. await,
-                                4 /* terrane-site: src/main.trn:16:20-16:55 */) } }).
+                                4 /* terrane-site: src/main.trn:16:20-16:55 */) } } }).
                                 await, 5 /* terrane-site: src/main.trn:16:19-16:56 */
                             );
                             return TerraneCompletion::Return(());
@@ -129,15 +134,18 @@ async fn socket_session(mut socket: WebSocket) {
                             .expect("flow-proven available binding"))
                         );
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_future = { let __terrane_call
-                            = (&mut socket).send({ let __terrane_conversion_input_0 =
-                            value.as_ref().expect("flow-proven available binding")
-                            .clone();
+                            __terrane_await({ let __terrane_native_input_0 = &mut socket;
+                            let __terrane_shared_argument_0 = { let
+                            __terrane_conversion_input_0 = value.as_ref()
+                            .expect("flow-proven available binding").clone();
                             __terrane_raised_completion!(terrane_static_trn_4d657373616765_text(__terrane_conversion_input_0),
-                            6 /* terrane-site: src/main.trn:19:32-19:52 */) });
-                            Box::pin(async move { match crate
-                            ::__terrane_dependency_await_unwind(__terrane_call). await
-                            .map_err(| payload | crate
+                            6 /* terrane-site: src/main.trn:19:32-19:52 */) }; { let
+                            __terrane_future = { let __terrane_call = crate
+                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                            .send(__terrane_shared_argument_0)); Box::pin(async move {
+                            match crate
+                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            std::convert::identity). await .map_err(| payload | crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-websocket-peer-witness",
                             "terrane_websocket_peer_witness::WebSocket::send")) ? {
@@ -146,7 +154,7 @@ async fn socket_session(mut socket: WebSocket) {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            7 /* terrane-site: src/main.trn:19:18-19:53 */) } }).
+                            7 /* terrane-site: src/main.trn:19:18-19:53 */) } } }).
                             await, 8 /* terrane-site: src/main.trn:19:17-19:54 */
                         );
                     } else if kind
@@ -179,9 +187,10 @@ async fn socket_session(mut socket: WebSocket) {
                             i128))
                         );
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_future = { let __terrane_call
-                            = (&mut socket).send({ let __terrane_conversion_input_0 =
-                            payload.take().expect("flow-proven availability");
+                            __terrane_await({ let __terrane_native_input_0 = &mut socket;
+                            let __terrane_shared_argument_0 = { let
+                            __terrane_conversion_input_0 = payload.take()
+                            .expect("flow-proven availability");
                             __terrane_raised_completion!(| | -> Result < _, crate
                             ::TerraneForeignError > { { let value = match
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
@@ -192,10 +201,13 @@ async fn socket_session(mut socket: WebSocket) {
                             "terrane-websocket-peer-witness",
                             "terrane_websocket_peer_witness::Message::Binary")) }; Ok:: <
                             _, crate ::TerraneForeignError > (value) } } (),
-                            10 /* terrane-site: src/main.trn:23:32-23:61 */) });
-                            Box::pin(async move { match crate
-                            ::__terrane_dependency_await_unwind(__terrane_call). await
-                            .map_err(| payload | crate
+                            10 /* terrane-site: src/main.trn:23:32-23:61 */) }; { let
+                            __terrane_future = { let __terrane_call = crate
+                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                            .send(__terrane_shared_argument_0)); Box::pin(async move {
+                            match crate
+                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            std::convert::identity). await .map_err(| payload | crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-websocket-peer-witness",
                             "terrane_websocket_peer_witness::WebSocket::send")) ? {
@@ -204,7 +216,7 @@ async fn socket_session(mut socket: WebSocket) {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            11 /* terrane-site: src/main.trn:23:18-23:62 */) } }).
+                            11 /* terrane-site: src/main.trn:23:18-23:62 */) } } }).
                             await, 12 /* terrane-site: src/main.trn:23:17-23:63 */
                         );
                     } else if kind
@@ -237,9 +249,10 @@ async fn socket_session(mut socket: WebSocket) {
                             i128))
                         );
                         __terrane_traced_completion!(
-                            __terrane_await({ let __terrane_future = { let __terrane_call
-                            = (&mut socket).send({ let __terrane_conversion_input_0 =
-                            payload.take().expect("flow-proven availability");
+                            __terrane_await({ let __terrane_native_input_0 = &mut socket;
+                            let __terrane_shared_argument_0 = { let
+                            __terrane_conversion_input_0 = payload.take()
+                            .expect("flow-proven availability");
                             __terrane_raised_completion!(| | -> Result < _, crate
                             ::TerraneForeignError > { { let value = match
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
@@ -250,10 +263,13 @@ async fn socket_session(mut socket: WebSocket) {
                             "terrane-websocket-peer-witness",
                             "terrane_websocket_peer_witness::Message::Pong")) }; Ok:: <
                             _, crate ::TerraneForeignError > (value) } } (),
-                            14 /* terrane-site: src/main.trn:27:32-27:59 */) });
-                            Box::pin(async move { match crate
-                            ::__terrane_dependency_await_unwind(__terrane_call). await
-                            .map_err(| payload | crate
+                            14 /* terrane-site: src/main.trn:27:32-27:59 */) }; { let
+                            __terrane_future = { let __terrane_call = crate
+                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                            .send(__terrane_shared_argument_0)); Box::pin(async move {
+                            match crate
+                            ::__terrane_dependency_await_unwind(__terrane_call,
+                            std::convert::identity). await .map_err(| payload | crate
                             ::__terrane_dependency_panic(payload,
                             "terrane-websocket-peer-witness",
                             "terrane_websocket_peer_witness::WebSocket::send")) ? {
@@ -262,7 +278,7 @@ async fn socket_session(mut socket: WebSocket) {
                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move {
                             __terrane_raised_err(__terrane_future. await,
-                            15 /* terrane-site: src/main.trn:27:18-27:60 */) } }).
+                            15 /* terrane-site: src/main.trn:27:18-27:60 */) } } }).
                             await, 16 /* terrane-site: src/main.trn:27:17-27:61 */
                         );
                     } else if kind
@@ -345,18 +361,19 @@ fn main() {
     __terrane_run(async move {
         __terrane_traced(
             __terrane_await({
-                    let __terrane_future = exercise(
-                        std::sync::Arc::new(move |
-                            argument_0: terrane_websocket_peer_witness::WebSocket,
-                        | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
-                            Box::pin(socket_session(argument_0))
-                        }),
-                    );
-                    async move {
-                        __terrane_raised_err(
-                            __terrane_future.await,
-                            18 /* terrane-site: src/main.trn:40:10-40:34 */,
-                        )
+                    let __terrane_shared_argument_0 = std::sync::Arc::new(move |
+                        argument_0: terrane_websocket_peer_witness::WebSocket,
+                    | -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
+                        Box::pin(socket_session(argument_0))
+                    });
+                    {
+                        let __terrane_future = exercise(__terrane_shared_argument_0);
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                18 /* terrane-site: src/main.trn:40:10-40:34 */,
+                            )
+                        }
                     }
                 })
                 .await,

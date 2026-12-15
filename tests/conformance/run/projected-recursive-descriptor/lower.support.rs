@@ -624,9 +624,9 @@ mod __terrane_trace {
 pub struct Descriptor {
     path: std::path::PathBuf,
     timeout: core::time::Duration,
-    args: Vec<String>,
-    names: Vec<String>,
-    strings: Vec<String>,
+    args: std::vec::Vec<String>,
+    names: std::vec::Vec<String>,
+    strings: std::vec::Vec<String>,
     window_size: Option<(u32, u32)>,
     nested: Option<(Option<u32>, Option<u32>)>,
     labels: Option<std::collections::HashMap<String, String>>,
@@ -649,18 +649,9 @@ impl Descriptor {
         Ok(Self {
             path: path,
             timeout: timeout,
-            args: args
-                .into_iter()
-                .map(|item| -> Result<_, crate::TerraneForeignError> { Ok(item) })
-                .collect::<Result<Vec<String>, _>>()?,
-            names: names
-                .into_iter()
-                .map(|item| -> Result<_, crate::TerraneForeignError> { Ok(item) })
-                .collect::<Result<Vec<String>, _>>()?,
-            strings: strings
-                .into_iter()
-                .map(|item| -> Result<_, crate::TerraneForeignError> { Ok(item) })
-                .collect::<Result<Vec<String>, _>>()?,
+            args: args.into_vec(),
+            names: names.into_vec(),
+            strings: strings.into_vec(),
             window_size: window_size
                 .into()
                 .map(|value| -> Result<(u32, u32), crate::TerraneForeignError> {
@@ -748,7 +739,7 @@ impl Descriptor {
 pub use core::time::Duration;
 pub use terrane_recursive_descriptor_witness::Factory;
 pub struct MixedDescriptor {
-    rows: Vec<(String, String)>,
+    rows: std::vec::Vec<(String, String)>,
     items: std::collections::HashMap<
         String,
         terrane_recursive_descriptor_witness::Observed,
@@ -768,6 +759,7 @@ impl MixedDescriptor {
     ) -> Result<Self, crate::TerraneForeignError> {
         Ok(Self {
             rows: rows
+                .into_vec()
                 .into_iter()
                 .map(|item| -> Result<_, crate::TerraneForeignError> {
                     Ok({
@@ -795,7 +787,7 @@ impl MixedDescriptor {
                         )
                     })
                 })
-                .collect::<Result<Vec<(String, String)>, _>>()?,
+                .collect::<Result<std::vec::Vec<(String, String)>, _>>()?,
             items: items
                 .into_iter()
                 .map(|(key, value)| -> Result<_, crate::TerraneForeignError> {

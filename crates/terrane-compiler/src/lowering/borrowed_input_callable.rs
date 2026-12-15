@@ -101,8 +101,16 @@ impl<'a> AsyncLoanAbi<'a> {
         })
     }
 
-    pub(super) fn has_witness(&self) -> bool {
-        self.split
+    pub(super) fn witness(&self) -> Option<&'static str> {
+        self.split.then_some("std::marker::PhantomData")
+    }
+
+    fn input_lifetime(&self, index: usize) -> &'static str {
+        if self.split && !self.lenders.contains(&index) {
+            "'run"
+        } else {
+            "'loan"
+        }
     }
 
     pub(super) fn rust_type(
@@ -115,11 +123,7 @@ impl<'a> AsyncLoanAbi<'a> {
     ) -> String {
         let mut inputs = Vec::with_capacity(parameters.len() + usize::from(self.split));
         for (index, parameter) in parameters.iter().enumerate() {
-            let outer = if self.split && !self.lenders.contains(&index) {
-                "'run"
-            } else {
-                "'loan"
-            };
+            let outer = self.input_lifetime(index);
             let ty = if parameter.is_variadic() {
                 ValueType::List(parameter.element_type())
             } else if parameter.requires_mutable_reference()
@@ -185,43 +189,39 @@ impl<'a> AsyncLoanAbi<'a> {
     }
 
     fn bind_input_lifetimes(&self, inputs: &mut Vec<String>) -> String {
-        let mut binder = if self.split { "'run, 'loan" } else { "'loan" }.to_owned();
-        if self.split {
-            // References in this zero-storage witness express outlives
-            // bounds that cannot be written on a higher-ranked Fn binder.
-            let mut witness = "&'run &'loan ()".to_owned();
-            for &index in &self.independent_payloads {
-                let target = if self.lenders.contains(&index) {
-                    "'loan"
-                } else {
-                    "'run"
-                };
-                write!(binder, ", 'arg{index}").expect("writing to String");
-                write!(witness, ", &{target} &'arg{index} ()").expect("writing to String");
-            }
-            let parameter_lifetime = |index| {
-                if self.independent_payloads.binary_search(&index).is_ok() {
-                    format!("'arg{index}")
-                } else if self.lenders.contains(&index) {
-                    "'loan".to_owned()
-                } else {
-                    "'run".to_owned()
-                }
-            };
-            for &(writer, input, invariant) in &self.writer_lenders {
-                let writer = parameter_lifetime(writer);
-                let input = parameter_lifetime(input);
-                write!(witness, ", &{writer} &{input} ()").expect("writing to String");
-                if invariant {
-                    write!(witness, ", &{input} &{writer} ()").expect("writing to String");
-                }
-            }
-            if self.independent_payloads.is_empty() && self.writer_lenders.is_empty() {
-                inputs.push(format!("Option<{witness}>"));
+        if !self.split {
+            return "'loan".to_owned();
+        }
+        // Nested references supply implied outlives bounds that a for<...>
+        // binder cannot express. No pointer or tuple crosses the call boundary.
+        let mut binder = "'run".to_owned();
+        let mut witness = "std::marker::PhantomData<(".to_owned();
+        if self.invariant_result || !self.lenders.is_empty() {
+            binder.push_str(", 'loan");
+            witness.push_str("&'run &'loan (), ");
+        }
+        for &index in &self.independent_payloads {
+            let target = self.input_lifetime(index);
+            write!(binder, ", 'arg{index}").expect("writing to String");
+            write!(witness, "&{target} &'arg{index} (), ").expect("writing to String");
+        }
+        let payload = |index| {
+            if self.independent_payloads.binary_search(&index).is_ok() {
+                format!("'arg{index}")
             } else {
-                inputs.push(format!("Option<({witness})>"));
+                self.input_lifetime(index).to_owned()
+            }
+        };
+        for &(writer, input, invariant) in &self.writer_lenders {
+            let writer = payload(writer);
+            let input = payload(input);
+            write!(witness, "&{writer} &{input} (), ").expect("writing to String");
+            if invariant {
+                write!(witness, "&{input} &{writer} (), ").expect("writing to String");
             }
         }
+        witness.push_str(")>");
+        inputs.push(witness);
         binder
     }
 
@@ -254,7 +254,7 @@ impl<'a> AsyncLoanAbi<'a> {
         // specialize the source invocation. Its value is immaterial, and
         // the physical witness types can differ across origins.
         let arguments = parameters()
-            .chain(source.split.then(|| "None".to_owned()))
+            .chain(source.witness().map(str::to_owned))
             .collect::<Vec<_>>()
             .join(", ");
         let invocation = format!("callable({arguments})");

@@ -1,0 +1,12 @@
+namespace native-try-outer-holder-argument
+from /deps/terrane-query-witness import Holder
+function consume; value Holder
+    print; (value.into_label_len;)
+function test-scenario;
+    h = Holder::new;
+    try
+        consume; h
+        h = Holder::new;
+    finally
+        print; 9
+    print; (h.label_len;)

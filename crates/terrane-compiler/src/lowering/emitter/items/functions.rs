@@ -294,7 +294,7 @@ impl Emitter<'_> {
                 node.span.start,
                 node.span.end,
             ))
-            && let Some(function) = self.unit.checked_projected_call_at(node.span)
+            && let Some(function) = self.unit.checked_invocation_at(node.span)
         {
             declarations.extend(
                 function

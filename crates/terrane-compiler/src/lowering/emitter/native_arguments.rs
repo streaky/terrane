@@ -56,42 +56,66 @@ pub(super) struct NativeArgumentResult {
 }
 
 impl Emitter<'_> {
+    pub(super) fn native_vector_loan(
+        &self,
+        expression: &str,
+        item: &ProjectedType,
+        mutable: bool,
+    ) -> String {
+        let access = if !mutable {
+            "as_vec"
+        } else if matches!(item, ProjectedType::InvocationScoped { .. })
+            || crate::semantics::projected_type_is_cloneable(self.package, item) == Some(false)
+        {
+            "make_unique_storage"
+        } else {
+            "make_unique"
+        };
+        format!("({expression}).{access}()")
+    }
+
+    fn native_callback_argument(
+        &mut self,
+        context: &NativeArgumentContext<'_>,
+    ) -> Option<NativeArgumentResult> {
+        let parameter = context
+            .projected
+            .filter(|_| context.direct_native_arguments)?;
+        let InputConversion::Callback { signature, .. } = parameter.ty.native_input() else {
+            return None;
+        };
+        let (expression, mode) = if let Some(expression) = self
+            .invocation_scoped_callback_adapter(context.operand, signature, context.substitutions)
+            .or_else(|| self.named_native_callback(context.operand, signature))
+        {
+            (expression, NativeArgumentMode::NativeCallback)
+        } else {
+            (
+                self.borrowed_native_callback_adapter(context.operand, signature)?,
+                NativeArgumentMode::SourceValue,
+            )
+        };
+        Some(NativeArgumentResult {
+            expression,
+            mode,
+            has_invocation_callback: true,
+        })
+    }
+
     pub(super) fn lower_native_argument(
         &mut self,
         context: &NativeArgumentContext<'_>,
         setup: &mut String,
         next_reference: &mut usize,
     ) -> NativeArgumentResult {
+        if let Some(callback) = self.native_callback_argument(context) {
+            return callback;
+        }
         let storage = context
             .projected
             .map_or(OperandStorage::SourceValue, |parameter| {
                 parameter.native_operand_storage(context.borrowed_input_abi)
             });
-        let callback = context
-            .projected
-            .filter(|_| context.direct_native_arguments)
-            .and_then(|parameter| match parameter.ty.native_input() {
-                InputConversion::Callback { signature, .. } => self
-                    .invocation_scoped_callback_adapter(
-                        context.operand,
-                        signature,
-                        context.substitutions,
-                    )
-                    .or_else(|| self.named_native_callback(context.operand, signature))
-                    .map(|expression| (expression, NativeArgumentMode::NativeCallback))
-                    .or_else(|| {
-                        self.borrowed_native_callback_adapter(context.operand, signature)
-                            .map(|expression| (expression, NativeArgumentMode::SourceValue))
-                    }),
-                _ => None,
-            });
-        if let Some((expression, mode)) = callback {
-            return NativeArgumentResult {
-                expression,
-                mode,
-                has_invocation_callback: true,
-            };
-        }
         if matches!(
             storage,
             OperandStorage::SharedStorage {
@@ -106,27 +130,31 @@ impl Emitter<'_> {
                 has_invocation_callback: false,
             };
         }
-        let mode = self.native_argument_mode(context, storage);
+        let vector_item = context
+            .projected
+            .filter(|parameter| context.borrowed_input_abi && parameter.borrowed)
+            .and_then(|parameter| parameter.ty.compatible_vector_item());
+        let native_vector = vector_item.is_some()
+            && self
+                .native_field_type(crate::semantics::ungrouped_expression(context.operand))
+                .is_some_and(|field| field.compatible_vector_item().is_some());
+        let mode = self.native_argument_mode(context, storage, native_vector);
         let expression = match mode {
-            NativeArgumentMode::Borrow { mutable } => self.staged_native_argument_reference(
-                context.operand,
-                mutable,
-                setup,
-                next_reference,
-            ),
-            NativeArgumentMode::Snapshot => {
-                self.staged_read_snapshot(context.operand, setup, next_reference)
+            NativeArgumentMode::Borrow { mutable } => {
+                self.native_lender(context, mutable, setup, next_reference)
             }
-            NativeArgumentMode::RetainedValue => {
-                let value_type = self
-                    .receiver_value_type(context.operand)
-                    .expect("storage-preserving native input has a value type");
-                self.staged_native_value_argument(
-                    context.operand,
-                    value_type,
-                    setup,
-                    next_reference,
-                )
+            NativeArgumentMode::Snapshot | NativeArgumentMode::RetainedValue => {
+                let value = if matches!(mode, NativeArgumentMode::Snapshot) {
+                    self.read_snapshot(context.operand)
+                } else {
+                    let ty = self
+                        .receiver_value_type(context.operand)
+                        .expect("storage-preserving native input has a value type");
+                    self.expression_as(context.operand, ty)
+                };
+                let name = self.fresh_read_binding_name("native_lender");
+                write!(setup, "let {name} = {value}; ").expect("writing to a String");
+                format!("&{name}")
             }
             NativeArgumentMode::NativeValue => self.owned_native_argument(context.operand),
             NativeArgumentMode::NativeCallback => {
@@ -155,6 +183,17 @@ impl Emitter<'_> {
                 None => self.expression(context.operand),
             },
         };
+        let expression = if let Some(item) = vector_item
+            && !native_vector
+        {
+            self.native_vector_loan(
+                &expression,
+                item,
+                matches!(mode, NativeArgumentMode::Borrow { mutable: true }),
+            )
+        } else {
+            expression
+        };
         NativeArgumentResult {
             expression,
             mode,
@@ -162,10 +201,34 @@ impl Emitter<'_> {
         }
     }
 
+    fn native_lender(
+        &mut self,
+        context: &NativeArgumentContext<'_>,
+        mutable: bool,
+        setup: &mut String,
+        next_reference: &mut usize,
+    ) -> String {
+        let reference =
+            self.staged_native_argument_reference(context.operand, mutable, setup, next_reference);
+        // A view such as `(&make_list()).as_vec()` would otherwise lose its
+        // temporary at the end of the staging statement.
+        if context.projected.is_some()
+            && !matches!(context.lifetime, NativeArgumentLifetime::OwnedFuture)
+            && !crate::semantics::simple_read(context.operand)
+        {
+            let name = self.fresh_read_binding_name("native_loan");
+            write!(setup, "let {name} = {reference}; ").expect("writing to a String");
+            name
+        } else {
+            reference
+        }
+    }
+
     fn native_argument_mode(
         &self,
         context: &NativeArgumentContext<'_>,
         storage: OperandStorage,
+        native_vector: bool,
     ) -> NativeArgumentMode {
         if let OperandStorage::SharedStorage { native_owner, .. } = storage {
             let retain_value = matches!(context.lifetime, NativeArgumentLifetime::OwnedFuture)
@@ -182,13 +245,15 @@ impl Emitter<'_> {
                     ))
             {
                 return if retain_value
-                    && !self
-                        .native_field_type(context.operand)
-                        .is_some_and(|field| {
-                            matches!(field, ProjectedType::Sequence { item, .. }
-                        if item.has_identity_representation())
-                        })
-                {
+                    && !native_vector
+                    && !matches!(
+                        self.value_type(context.operand),
+                        Some(
+                            ValueType::Reference(_)
+                                | ValueType::MutableReference(_)
+                                | ValueType::SharedReference(_)
+                        )
+                    ) {
                     NativeArgumentMode::RetainedValue
                 } else {
                     NativeArgumentMode::Snapshot
@@ -197,10 +262,7 @@ impl Emitter<'_> {
             return NativeArgumentMode::Borrow { mutable: false };
         }
         if matches!(storage, OperandStorage::MutableLoan)
-            || matches!(
-                context.contract.parameters[context.parameter_index].binding_value_type(),
-                Some(ValueType::MutableReference(_))
-            )
+            || context.contract.parameters[context.parameter_index].requires_mutable_reference()
         {
             return NativeArgumentMode::Borrow { mutable: true };
         }

@@ -23,16 +23,10 @@ impl Emitter<'_> {
         argument_values: Vec<&SyntaxNode>,
         argument_first: bool,
     ) -> String {
-        let InvocationSite {
-            node,
-            callee,
-            source_callee,
-            ..
-        } = *site;
+        let InvocationSite { node, callee, .. } = *site;
         let is_unsafe = checked.is_unsafe;
         let specialization = checked.specialization;
-        let operation = checked.native.and_then(|native| native.projected());
-        let target_path = checked.native.and_then(|native| native.target_path());
+        let projected_function = checked.native.and_then(|native| native.invocation());
         let native_macro_path = match checked.native {
             Some(crate::semantics::CheckedNativeCall::Macro(path)) => Some(path.as_ref()),
             _ => None,
@@ -55,8 +49,6 @@ impl Emitter<'_> {
                 }
             }
         });
-        let projected_operation = checked.instantiated_operation(self, source_callee);
-        let projected_function = projected_operation.as_deref();
         let mut projected_parameters = projected_function.map(|function| {
             std::borrow::Cow::Borrowed(
                 specialization.map_or(function.parameters.as_slice(), |plan| {
@@ -166,7 +158,6 @@ impl Emitter<'_> {
         let PreparedInputs {
             mut values,
             mut shared_argument_setup,
-            native_conversion_inputs,
             native_field_values,
             native_field_converted,
             shared_async_receiver,
@@ -175,6 +166,12 @@ impl Emitter<'_> {
         } = self.prepare_invocation_inputs(
             site,
             &OperandAbi {
+                native_slots: match checked.native {
+                    Some(crate::semantics::CheckedNativeCall::Invocation { slots, .. }) => {
+                        Some(slots)
+                    }
+                    _ => None,
+                },
                 projected_function,
                 projected_parameters: projected_parameters.as_deref(),
                 specialization,
@@ -194,6 +191,13 @@ impl Emitter<'_> {
             .is_none()
             .then(|| self.joined_async_callable_invocation(callee, &values))
             .flatten();
+        // A staged receiver precedes the source-ordered operand stream. Do
+        // not split conversions and loan setup into independently ordered lists.
+        let native_arguments = if projected_function.is_some() && !argument_first {
+            std::mem::take(&mut shared_argument_setup)
+        } else {
+            String::new()
+        };
         let InvocationTarget {
             name,
             mut native_input_setup,
@@ -215,9 +219,7 @@ impl Emitter<'_> {
                     contract,
                     native_macro_path,
                     callable_field,
-                    operation,
                     projected_function,
-                    target_path,
                     specialization,
                     shared_async_receiver: shared_async_receiver.is_some(),
                     guarded_method_receiver: guarded_method_receiver.as_ref(),
@@ -234,21 +236,10 @@ impl Emitter<'_> {
         if let Some(receiver) = native_member_receiver {
             values.insert(0, receiver);
         }
-        for (name, expression) in native_conversion_inputs {
-            writeln!(native_input_setup, "let {name} = {expression};")
-                .expect("writing cannot fail");
-        }
-        if projected_function.is_some_and(|function| function.scoped_await.is_some())
-            && self.package.profile.panic != crate::package::PanicProfile::Abort
-        {
-            // The native invocation catcher owns the loan, not its lender.
-            let receiver = &mut values[0];
-            write!(
-                native_input_setup,
-                "let __terrane_scoped_await_receiver = {receiver}; "
-            )
-            .expect("String output");
-            "__terrane_scoped_await_receiver".clone_into(receiver);
+        if native_input_setup.is_empty() {
+            native_input_setup = native_arguments;
+        } else {
+            native_input_setup.push_str(&native_arguments);
         }
         let callable_type = self.value_type(callee);
         let callable_mode = callable_type
@@ -262,15 +253,15 @@ impl Emitter<'_> {
         if joined_async.is_none()
             && (contract.is_none() || callable_field.is_some())
             && let Some(ValueType::AsyncFunction(parameters, result, _, effects)) = &callable_type
-            && crate::lowering::borrowed_input_callable::AsyncLoanAbi::new(
+            && let Some(witness) = crate::lowering::borrowed_input_callable::AsyncLoanAbi::new(
                 self.package,
                 parameters,
                 result,
                 effects,
             )
-            .is_some_and(|abi| abi.has_witness())
+            .and_then(|abi| abi.witness())
         {
-            values.push("None".to_owned());
+            values.push(witness.to_owned());
         }
         let call = if let Some(joined) = joined_async {
             joined
@@ -325,7 +316,6 @@ impl Emitter<'_> {
             &Completion {
                 contract,
                 projected_function,
-                binding_target: target_path,
                 specialization,
                 native_struct_view,
                 native_macro: macro_completion,

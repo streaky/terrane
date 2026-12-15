@@ -5,7 +5,7 @@ from /deps/witness import borrow_identity, pair_widget, render_scoped
 function identity string; value string
     return value
 
-function invalid host-invocation-scoped-native; state ref string
+function invalid; state ref string
     local string = 'local'
     return pair_widget; state, (identity; (borrow_identity; local))
 

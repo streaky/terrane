@@ -3,34 +3,25 @@ include!("lower.support.rs");
 // Source: src/main.trn
 // Namespace: app
 fn marker_value(value: &Marker) -> terrane_int_support::Int {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*value).value()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+    return {
+        terrane_int_support::Int::from(
+            match &*value {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-native-callable-witness",
                                 "witness::Marker::value",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from(i128::from(value)))
-            }
-        }(),
-        0 /* terrane-site: src/main.trn:6:12-6:24 */,
-    );
+                            )),
+                        0 /* terrane-site: src/main.trn:6:12-6:24 */,
+                    )
+                }
+            } as i128,
+        )
+    };
 }
 async fn async_identity<TerraneType54>(value: TerraneType54) -> TerraneType54 {
     return value;
@@ -538,14 +529,12 @@ fn main() {
             25 /* terrane-site: src/main.trn:38:21-38:32 */,
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&returned_left).is_left()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{ match &returned_left {
+            __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.is_left())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-native-callable-witness",
-            "witness::left::Left::is_left")) }; Ok:: < _, crate ::TerraneForeignError >
-            (value) } } (), 26 /* terrane-site: src/main.trn:39:13-39:35 */))
+            "witness::left::Left::is_left")), 26 /* terrane-site: src/main.trn:39:13-39:35 */) } })
         );
         native_int = __terrane_raised(
             || -> Result<_, crate::TerraneForeignError> {
@@ -675,11 +664,14 @@ fn main() {
         async_free = __terrane_traced(
             __terrane_await({
                     let __terrane_future = {
-                        let __terrane_call = witness::make_async::<witness::Marker>();
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| witness::make_async::<
+                            witness::Marker,
+                        >());
                         Box::pin(async move {
                             {
                                 let value = crate::__terrane_dependency_await_unwind(
                                         __terrane_call,
+                                        std::convert::identity,
                                     )
                                     .await
                                     .map_err(|payload| crate::__terrane_dependency_panic(
@@ -703,28 +695,36 @@ fn main() {
         );
         async_member = __terrane_traced(
             __terrane_await({
-                    let __terrane_future = {
-                        let __terrane_call = (&factory).create_async(marker);
-                        Box::pin(async move {
-                            {
-                                let value = crate::__terrane_dependency_await_unwind(
-                                        __terrane_call,
-                                    )
-                                    .await
-                                    .map_err(|payload| crate::__terrane_dependency_panic(
-                                        payload,
-                                        "terrane-native-callable-witness",
-                                        "witness::Factory::create_async",
-                                    ))?;
-                                Ok::<_, crate::TerraneForeignError>(value)
-                            }
-                        })
-                    };
-                    async move {
-                        __terrane_raised_err(
-                            __terrane_future.await,
-                            34 /* terrane-site: src/main.trn:49:27-49:67 */,
-                        )
+                    let __terrane_native_input_0 = &factory;
+                    let __terrane_shared_argument_0 = marker;
+                    {
+                        let __terrane_future = {
+                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                                __terrane_native_input_0
+                                    .create_async(__terrane_shared_argument_0)
+                            });
+                            Box::pin(async move {
+                                {
+                                    let value = crate::__terrane_dependency_await_unwind(
+                                            __terrane_call,
+                                            std::convert::identity,
+                                        )
+                                        .await
+                                        .map_err(|payload| crate::__terrane_dependency_panic(
+                                            payload,
+                                            "terrane-native-callable-witness",
+                                            "witness::Factory::create_async",
+                                        ))?;
+                                    Ok::<_, crate::TerraneForeignError>(value)
+                                }
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                34 /* terrane-site: src/main.trn:49:27-49:67 */,
+                            )
+                        }
                     }
                 })
                 .await,

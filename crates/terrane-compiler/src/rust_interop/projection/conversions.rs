@@ -9,17 +9,22 @@ use super::{
 
 const SOURCE: &str = "__TerraneFromSource";
 
-pub(crate) fn from_destination(function: &ProjectedFunction) -> Option<&str> {
-    (function.name == NativeFrom::MEMBER
+pub(crate) fn from_destination(operation: &super::NativeOperation) -> Option<&str> {
+    operation
+        .from_conversion
+        .then_some(operation.native_owner.as_deref())
+        .flatten()
+}
+
+pub(super) fn is_from_conversion(function: &ProjectedFunction) -> bool {
+    function.name == NativeFrom::MEMBER
         && function
             .generic_parameters
             .first()
             .is_some_and(|parameter| parameter.name == SOURCE)
         && function.native_path.as_deref().is_some_and(|path| {
             path.ends_with(" as ::core::convert::From<__TerraneFromSource>>::from")
-        }))
-    .then_some(function.native_owner.as_deref())
-    .flatten()
+        })
 }
 
 pub(crate) fn from_bound(input: &str) -> String {

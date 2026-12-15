@@ -1,7 +1,10 @@
 namespace app
 
 from /core/collections import list, map
+from /core/errors import integer-conversion-overflow, throwable
 from /deps/witness import Record, Inspect, same_text, same_string, same_bytes, owned_text, same_after_yield, same_sequence, same_generic, update_record, echo_after_yield, take_text, join_text, join_four, sequence_address, read_sequence_after_yield
+from /deps/witness import same_vector, take_vector, replace_first, copy_first, swap_pair, append_failure, append_byte, reset_byte, join_sequences, replace_after_yield
+from /deps/witness import tickets, check_tickets, add_ticket, take_tickets, check_after_yield, check_both_after_yield
 
 class holder
     text string = 'source storage'
@@ -30,6 +33,13 @@ function with-name list of string; names list of string, name string
 
 function add-name; names mutable ref list of string, name string
     names.append; name
+
+function forward-write; items mutable ref list of string
+    replace_first; items, 'forwarded'
+
+function traced list of string; label string
+    print; label
+    return (list; label)
 
 async function main;
     text = 'ordinary storage'
@@ -133,3 +143,60 @@ async function main;
     print; (join_four; shared.items[0], shared.items[1], alias.items[0], alias.items[1])
     print; (join_text; shared.items[0], values[shared.n])
     print; await shared.joined-read;
+    original list of string = list; 'one', 'two'
+    updated-list = original
+    print; (same_vector; original, updated-list)
+    copy_first; original, updated-list
+    print; (same_vector; original, updated-list)
+    replace_first; text = 'new', items = updated-list
+    print; (same_vector; original, updated-list)
+    print; original[0], ' ', updated-list[0]
+    unique-address = sequence_address; updated-list
+    swap_pair; updated-list
+    print; (sequence_address; updated-list) == unique-address
+    print; updated-list[0], ' ', updated-list[1]
+    forward-write; updated-list
+    print; updated-list[0]
+    native.set_first; updated-list
+    print; updated-list[0]
+    write-list = replace_first
+    write-list; updated-list, 'callable'
+    print; updated-list[0]
+    erased.replace; updated-list, 'interface'
+    print; updated-list[0]
+    write-interface = erased.replace
+    write-interface; updated-list, 'bound'
+    print; updated-list[0]
+    await replace_after_yield; updated-list, 'awaited'
+    print; updated-list[0]
+    frozen = updated-list
+    try
+        append_failure; updated-list
+    catch throwable
+        print; frozen.length, ' ', updated-list[2]
+    print; (take_vector; original) == (sequence_address; original)
+    owned list of string = list; 'last use'
+    owned-address = sequence_address; owned
+    print; (take_vector; owned) == owned-address
+    replace_first; native.texts, 'native field'
+    print; native.texts[0]
+    replace_first; nested[0], 'nested write'
+    print; nested[0][0]
+    append_byte; data
+    print; data.length
+    print; (reset_byte; data)
+    print; (join_sequences; third = (traced; 'a'), second = (traced; 'b'), first = (traced; 'c'))
+    wide int = 256
+    try
+        print; (native.read_checked; (traced; 'first'), wide, (traced; 'last'))
+    catch integer-conversion-overflow
+        print; 'overflow'
+    tokens = tickets;
+    print; (check_tickets; tokens)
+    print; await check_after_yield; tokens
+    print; await check_both_after_yield; tokens, shared.text
+    add_ticket; tokens
+    print; (take_tickets; tokens)
+    retained-tokens = tickets;
+    pending-tickets = check_after_yield; retained-tokens
+    print; await pending-tickets

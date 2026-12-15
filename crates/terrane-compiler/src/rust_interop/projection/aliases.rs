@@ -6,8 +6,7 @@ use super::{
     ProjectedFunction, ProjectedItem, ProjectedKind, ProjectedTraitOperation, ProjectedType,
     ReexportRustdoc, RustDependency, RustdocCrate, Type, extern_rust_path,
     merge_projected_trait_operations, owner_trait_namespace, project_methods,
-    project_struct_fields, project_type, render_rust_type, rustdoc_public_paths,
-    trait_fallback_namespace,
+    project_struct_fields, project_type, render_rust_type, trait_fallback_namespace,
 };
 
 impl super::Projection {
@@ -362,7 +361,7 @@ pub(super) fn project_closed_alias_members(
     let direct_documents = rustdocs
         .iter()
         .enumerate()
-        .map(|(index, (_, document, _))| (document, exact_paths.direct.get(index)));
+        .map(|(index, (_, document, public))| (document, exact_paths.direct.get(index), public));
     let supplemental_documents = reexports.iter().enumerate().map(|(index, owner)| {
         // Alias targets are global native identities: any proven binding of the
         // exact package is usable. Share one member document across providers.
@@ -370,17 +369,17 @@ pub(super) fn project_closed_alias_members(
             .fragments
             .get(index)
             .and_then(|paths| paths.first());
-        (&owner.document, exact)
+        (&owner.document, exact, &owner.owner_public_paths)
     });
     let documents = direct_documents
         .chain(supplemental_documents)
-        .map(|(document, exact)| {
+        .map(|(document, exact, public)| {
             let mut paths =
                 super::rustdoc_support::facade_projection_paths(&document.paths, public_types);
             if let Some(exact) = exact {
                 super::rustdoc_support::rewrite_exact_projection_paths(&mut paths, exact);
             }
-            (document, paths, rustdoc_public_paths(document))
+            (document, paths, public)
         })
         .collect::<Vec<_>>();
     let mut owners = BTreeMap::new();
@@ -1330,12 +1329,13 @@ mod tests {
 
     #[test]
     fn reexports_keep_owner_defaults() {
-        let (dependency, document, _) = defaulted_alias_fixture();
+        let (dependency, document, owner_public_paths) = defaulted_alias_fixture();
         let mut facade = document.clone();
         facade.index.remove(&Id(1));
         let reexport = ReexportRustdoc {
             package_id: "owner".to_owned(),
             document,
+            owner_public_paths,
             providers: vec![ReexportProvider {
                 dependency_index: 0,
                 public_paths: BTreeMap::from([(Id(1), "facade::extract::Alias".to_owned())]),

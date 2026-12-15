@@ -215,9 +215,7 @@ impl<'a> ImplicitTransfers<'a> {
                 continue;
             };
             if borrowed_text_parameter(package, unit, &contract, index)
-                || projected
-                    .and_then(|function| function.parameters.get(index))
-                    .is_some_and(|parameter| parameter.borrowed)
+                || super::native_loan(unit, call.span, projected, index).is_some()
             {
                 continue;
             }

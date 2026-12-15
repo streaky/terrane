@@ -1,0 +1,8 @@
+namespace app
+from /deps/witness import tickets, check_tickets, check_after_yield
+
+async function main;
+    values = tickets;
+    task = check_after_yield; values
+    print; (check_tickets; values)
+    print; await task

@@ -289,6 +289,7 @@ impl NativeScalar {
 pub struct CheckedCallableSurface<'a> {
     receiver: Receiver,
     inputs: &'a [(String, RustType)],
+    output: Option<NativeScalar>,
 }
 
 impl<'a> CheckedCallableSurface<'a> {
@@ -309,14 +310,14 @@ impl<'a> CheckedCallableSurface<'a> {
             || function.sig.is_c_variadic
             || !function.generics.params.is_empty()
             || !function.generics.where_predicates.is_empty()
-            || !match function.sig.output.as_ref() {
-                None => true,
-                Some(RustType::Tuple(items)) => items.is_empty(),
-                _ => false,
-            }
         {
             return None;
         }
+        let output = match function.sig.output.as_ref() {
+            None => None,
+            Some(RustType::Tuple(items)) if items.is_empty() => None,
+            Some(ty) => Some(native_scalar(ty)?),
+        };
         let inputs = &function.sig.inputs;
         let (receiver, inputs) = if in_owner {
             let (self_type, inputs) = split_self(inputs);
@@ -341,12 +342,14 @@ impl<'a> CheckedCallableSurface<'a> {
         } else {
             (Receiver::Free, inputs.as_slice())
         };
-        let mut has_checked_integer = false;
         for (_, ty) in inputs {
-            let (_, conversion) = native_scalar(ty)?.public_input();
-            has_checked_integer |= matches!(conversion, ArgumentConversion::CheckedInteger(_));
+            native_scalar(ty)?;
         }
-        has_checked_integer.then_some(Self { receiver, inputs })
+        Some(Self {
+            receiver,
+            inputs,
+            output,
+        })
     }
 
     #[must_use]
@@ -374,7 +377,14 @@ impl<'a> CheckedCallableSurface<'a> {
         build: ResolvedBuildId,
         target: NativeTarget,
     ) -> Result<NativeBinding, BindingError> {
-        bind_checked_callable(public, build, target, self.receiver(), self.inputs())
+        bind_checked_callable(
+            public,
+            build,
+            target,
+            self.receiver(),
+            self.inputs(),
+            self.output,
+        )
     }
 }
 
@@ -397,6 +407,31 @@ pub enum ArgumentConversion {
 #[serde(rename_all = "kebab-case")]
 pub enum ResultConversion {
     Unit,
+    Identity,
+    WidenInteger(NativeScalar),
+}
+
+impl ResultConversion {
+    fn for_output(output: Option<NativeScalar>) -> Self {
+        match output {
+            None => Self::Unit,
+            Some(NativeScalar::Bool | NativeScalar::F32 | NativeScalar::F64) => Self::Identity,
+            Some(integer) => Self::WidenInteger(integer),
+        }
+    }
+
+    fn supports(self, result: Option<&Type>) -> bool {
+        match (self, result) {
+            (Self::Unit, None) => true,
+            (Self::Identity, Some(Type::Named(name))) => {
+                matches!(name.as_str(), "bool" | "float32" | "float64")
+            }
+            (Self::WidenInteger(integer), Some(Type::Named(name))) => {
+                name == "int" && Self::for_output(Some(integer)) == self
+            }
+            _ => false,
+        }
+    }
 }
 
 /// A producer-owned operation plan. Validation checks its consistency with
@@ -480,13 +515,12 @@ impl NativePlan for ScalarCallPlan {
         if !self.target.supports(&public.id, signature.receiver)
             || signature.is_async
             || !signature.generics.is_empty()
-            || signature.result.is_some()
+            || !self.result.supports(signature.result.as_ref())
             || signature.throws.is_some()
             || signature.params.len() != self.arguments.len()
         {
             return false;
         }
-        let mut has_checked_integer = false;
         for (param, conversion) in signature.params.iter().zip(&self.arguments) {
             let Type::Named(source) = &param.ty else {
                 return false;
@@ -502,11 +536,10 @@ impl NativePlan for ScalarCallPlan {
                     if source != expected || operation != *conversion {
                         return false;
                     }
-                    has_checked_integer = true;
                 }
             }
         }
-        has_checked_integer
+        true
     }
 }
 
@@ -522,9 +555,16 @@ pub fn bind_checked_callable<S: AsRef<str>>(
     target: NativeTarget,
     receiver: Receiver,
     inputs: impl IntoIterator<Item = (S, NativeScalar)>,
+    output: Option<NativeScalar>,
 ) -> Result<NativeBinding, BindingError> {
     let signature = &public.signature;
-    if receiver != signature.receiver {
+    if receiver != signature.receiver
+        || !match (output, &signature.result) {
+            (None, None) => true,
+            (Some(native), Some(Type::Named(name))) => native.public_input().0 == name,
+            _ => false,
+        }
+    {
         return Err(BindingError::SignatureMismatch);
     }
     let mut inputs = inputs.into_iter();
@@ -549,7 +589,7 @@ pub fn bind_checked_callable<S: AsRef<str>>(
         ScalarCallPlan {
             target,
             arguments,
-            result: ResultConversion::Unit,
+            result: ResultConversion::for_output(output),
         },
     )
 }

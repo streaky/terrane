@@ -37,30 +37,23 @@ async fn borrowed_drive() -> Result<i64, TerraneError> {
         >(
             &__terrane_traced_err(
                 __terrane_await({
+                        let __terrane_native_input_0 = &builder_2;
                         let __terrane_shared_argument_0 = io;
                         let __terrane_shared_argument_1 = service;
-                        let __terrane_scoped_await_receiver = &builder_2;
                         {
                             let __terrane_future = {
-                                let __terrane_constructed = std::panic::catch_unwind(
-                                        std::panic::AssertUnwindSafe(move || <terrane_borrowed_method_witness::Builder<
-                                            terrane_borrowed_method_witness::Executor,
-                                        >>::drive(
-                                            __terrane_scoped_await_receiver,
-                                            __terrane_shared_argument_0,
-                                            __terrane_shared_argument_1,
-                                        )),
-                                    )
+                                let __terrane_call = crate::__terrane_dependency_unwind(|| <terrane_borrowed_method_witness::Builder<
+                                        terrane_borrowed_method_witness::Executor,
+                                    >>::drive(
+                                        __terrane_native_input_0,
+                                        __terrane_shared_argument_0,
+                                        __terrane_shared_argument_1,
+                                    ))
                                     .map(Box::pin);
                                 async move {
-                                    let __terrane_call = __terrane_constructed
-                                        .map_err(|payload| crate::__terrane_dependency_panic(
-                                            payload,
-                                            "terrane-borrowed-method-witness",
-                                            "terrane_borrowed_method_witness::Builder::drive",
-                                        ))?;
                                     match crate::__terrane_dependency_await_unwind(
                                             __terrane_call,
+                                            std::convert::identity,
                                         )
                                         .await
                                         .map_err(|payload| crate::__terrane_dependency_panic(
@@ -169,30 +162,23 @@ fn main() {
             >(
                 &__terrane_traced(
                     __terrane_await({
+                            let __terrane_native_input_0 = &builder_2;
                             let __terrane_shared_argument_0 = io;
                             let __terrane_shared_argument_1 = service;
-                            let __terrane_scoped_await_receiver = &builder_2;
                             {
                                 let __terrane_future = {
-                                    let __terrane_constructed = std::panic::catch_unwind(
-                                            std::panic::AssertUnwindSafe(move || <terrane_borrowed_method_witness::Builder<
-                                                terrane_borrowed_method_witness::Executor,
-                                            >>::drive(
-                                                __terrane_scoped_await_receiver,
-                                                __terrane_shared_argument_0,
-                                                __terrane_shared_argument_1,
-                                            )),
-                                        )
+                                    let __terrane_call = crate::__terrane_dependency_unwind(|| <terrane_borrowed_method_witness::Builder<
+                                            terrane_borrowed_method_witness::Executor,
+                                        >>::drive(
+                                            __terrane_native_input_0,
+                                            __terrane_shared_argument_0,
+                                            __terrane_shared_argument_1,
+                                        ))
                                         .map(Box::pin);
                                     async move {
-                                        let __terrane_call = __terrane_constructed
-                                            .map_err(|payload| crate::__terrane_dependency_panic(
-                                                payload,
-                                                "terrane-borrowed-method-witness",
-                                                "terrane_borrowed_method_witness::Builder::drive",
-                                            ))?;
                                         match crate::__terrane_dependency_await_unwind(
                                                 __terrane_call,
+                                                std::convert::identity,
                                             )
                                             .await
                                             .map_err(|payload| crate::__terrane_dependency_panic(
@@ -257,30 +243,23 @@ fn main() {
             >(
                 &__terrane_traced(
                     __terrane_await({
+                            let __terrane_native_input_0 = &builder_2;
                             let __terrane_shared_argument_0 = other_io;
                             let __terrane_shared_argument_1 = other_service;
-                            let __terrane_scoped_await_receiver = &builder_2;
                             {
                                 let __terrane_future = {
-                                    let __terrane_constructed = std::panic::catch_unwind(
-                                            std::panic::AssertUnwindSafe(move || <terrane_borrowed_method_witness::Builder<
-                                                terrane_borrowed_method_witness::Executor,
-                                            >>::drive(
-                                                __terrane_scoped_await_receiver,
-                                                __terrane_shared_argument_0,
-                                                __terrane_shared_argument_1,
-                                            )),
-                                        )
+                                    let __terrane_call = crate::__terrane_dependency_unwind(|| <terrane_borrowed_method_witness::Builder<
+                                            terrane_borrowed_method_witness::Executor,
+                                        >>::drive(
+                                            __terrane_native_input_0,
+                                            __terrane_shared_argument_0,
+                                            __terrane_shared_argument_1,
+                                        ))
                                         .map(Box::pin);
                                     async move {
-                                        let __terrane_call = __terrane_constructed
-                                            .map_err(|payload| crate::__terrane_dependency_panic(
-                                                payload,
-                                                "terrane-borrowed-method-witness",
-                                                "terrane_borrowed_method_witness::Builder::drive",
-                                            ))?;
                                         match crate::__terrane_dependency_await_unwind(
                                                 __terrane_call,
+                                                std::convert::identity,
                                             )
                                             .await
                                             .map_err(|payload| crate::__terrane_dependency_panic(
@@ -342,21 +321,17 @@ fn main() {
         let __terrane_completion_0: TerraneCompletion<()> = async {
             let __terrane_try_0: TerraneCompletion<()> = async {
                 __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_shared_argument_0 = broken_io; let
-                    __terrane_shared_argument_1 = error_service; let
-                    __terrane_scoped_await_receiver = &builder_2; { let __terrane_future
-                    = { let __terrane_constructed =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move | | <
+                    __terrane_await({ let __terrane_native_input_0 = &builder_2; let
+                    __terrane_shared_argument_0 = broken_io; let
+                    __terrane_shared_argument_1 = error_service; { let __terrane_future =
+                    { let __terrane_call = crate ::__terrane_dependency_unwind(| | <
                     terrane_borrowed_method_witness::Builder <
                     terrane_borrowed_method_witness::Executor > >
-                    ::drive(__terrane_scoped_await_receiver, __terrane_shared_argument_0,
-                    __terrane_shared_argument_1))).map(Box::pin); async move { let
-                    __terrane_call = __terrane_constructed.map_err(| payload | crate
+                    ::drive(__terrane_native_input_0, __terrane_shared_argument_0,
+                    __terrane_shared_argument_1)).map(Box::pin); async move { match crate
+                    ::__terrane_dependency_await_unwind(__terrane_call,
+                    std::convert::identity). await .map_err(| payload | crate
                     ::__terrane_dependency_panic(payload,
-                    "terrane-borrowed-method-witness",
-                    "terrane_borrowed_method_witness::Builder::drive")) ?; match crate
-                    ::__terrane_dependency_await_unwind(__terrane_call). await .map_err(|
-                    payload | crate ::__terrane_dependency_panic(payload,
                     "terrane-borrowed-method-witness",
                     "terrane_borrowed_method_witness::Builder::drive")) ? { Ok(value) =>
                     Ok(terrane_int_support::Int::from(i128::from(value))), Err(error) =>
@@ -432,21 +407,17 @@ fn main() {
         let __terrane_completion_1: TerraneCompletion<()> = async {
             let __terrane_try_1: TerraneCompletion<()> = async {
                 __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_shared_argument_0 = unused_io; let
-                    __terrane_shared_argument_1 = unused_service; let
-                    __terrane_scoped_await_receiver = &panicking; { let __terrane_future
-                    = { let __terrane_constructed =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move | | <
+                    __terrane_await({ let __terrane_native_input_0 = &panicking; let
+                    __terrane_shared_argument_0 = unused_io; let
+                    __terrane_shared_argument_1 = unused_service; { let __terrane_future
+                    = { let __terrane_call = crate ::__terrane_dependency_unwind(| | <
                     terrane_borrowed_method_witness::Builder <
                     terrane_borrowed_method_witness::Executor > >
-                    ::drive(__terrane_scoped_await_receiver, __terrane_shared_argument_0,
-                    __terrane_shared_argument_1))).map(Box::pin); async move { let
-                    __terrane_call = __terrane_constructed.map_err(| payload | crate
+                    ::drive(__terrane_native_input_0, __terrane_shared_argument_0,
+                    __terrane_shared_argument_1)).map(Box::pin); async move { match crate
+                    ::__terrane_dependency_await_unwind(__terrane_call,
+                    std::convert::identity). await .map_err(| payload | crate
                     ::__terrane_dependency_panic(payload,
-                    "terrane-borrowed-method-witness",
-                    "terrane_borrowed_method_witness::Builder::drive")) ?; match crate
-                    ::__terrane_dependency_await_unwind(__terrane_call). await .map_err(|
-                    payload | crate ::__terrane_dependency_panic(payload,
                     "terrane-borrowed-method-witness",
                     "terrane_borrowed_method_witness::Builder::drive")) ? { Ok(value) =>
                     Ok(terrane_int_support::Int::from(i128::from(value))), Err(error) =>

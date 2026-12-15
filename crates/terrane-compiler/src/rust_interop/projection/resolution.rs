@@ -7,6 +7,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use rustdoc_types::Id;
+use terrane_rust_analysis::cargo_graph::Metadata;
 
 use crate::cache_identity::LocalRustInputs;
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
@@ -29,9 +30,8 @@ use super::{
     projection_cache_identity, projection_content_hash, proof_graph_identity,
     provider_fragment_public_paths, recursive_owner_dependencies, remove_legacy_projection_cache,
     resolve_cross_dependency_boundary_conversions, resolved_dependency_metadata,
-    rewrite_projected_owner_root, run_cargo, rustdoc_public_paths, seed_dependency_lock,
-    write_cache_atomically, write_if_changed, write_workspace,
-    write_workspace_with_bound_dependencies,
+    rewrite_projected_owner_root, run_cargo, seed_dependency_lock, write_cache_atomically,
+    write_if_changed, write_workspace, write_workspace_with_bound_dependencies,
 };
 /// # Errors
 /// Returns a projection error when Cargo resolution, rustdoc generation, cache input reading, or
@@ -144,7 +144,7 @@ pub(crate) fn resolve_observing(
 type ResolvedDependencies = (
     Projection,
     LocalRustInputs,
-    serde_json::Value,
+    Metadata,
     Option<Rc<PreparedProjection>>,
 );
 
@@ -340,10 +340,10 @@ fn resolve_dependencies(
     // and projection schema change the questions, not their Cargo graph.
     let proof_identity = proof_graph_identity(&native_inputs, sandbox, &[]);
     let rustdoc_inputs = super::reexports::RustdocInputs::new(workspace, &metadata, &local_inputs);
-    let overlays = namespace_overlays_from_metadata(&metadata, dependencies)?;
-
-    let packages = super::package_identities::Packages::new(&metadata, BTreeMap::new());
-    let mut rustdocs = Vec::new();
+    let packages = super::package_identities::Packages::new(&rustdoc_inputs.graph, BTreeMap::new());
+    let overlays = namespace_overlays_from_metadata(&packages, dependencies)?;
+    let mut rustdocs = Vec::with_capacity(dependencies.len());
+    let mut external_reexports = Vec::with_capacity(dependencies.len());
     for dependency in dependencies {
         let package_spec = packages
             .direct(&dependency.name)
@@ -370,8 +370,9 @@ fn resolve_dependencies(
             sandbox,
             false,
         )?;
-        let public_paths = rustdoc_public_paths(&document);
-        rustdocs.push((dependency, document, public_paths));
+        let surface = terrane_rust_analysis::public_surface(&document);
+        rustdocs.push((dependency, document, surface.paths));
+        external_reexports.push(surface.external_reexports);
     }
     // Only authored public bindings prove error visibility. Signature-discovered
     // provider paths remain useful for values, but cannot create an error export.
@@ -415,14 +416,12 @@ fn resolve_dependencies(
     }
     let mut canonical_public_paths = vec![declared_public_paths.clone(); dependencies.len()];
     let packages = super::package_identities::Packages::new(
-        &metadata,
+        &rustdoc_inputs.graph,
         super::package_identities::read_artifacts(workspace)?,
     );
-    let package_id = metadata["resolve"]["root"]
-        .as_str()
-        .ok_or_else(|| ProjectionError {
-            message: "Rust dependency workspace has no resolved root package".to_owned(),
-        })?;
+    let package_id = rustdoc_inputs.graph.root.ok_or_else(|| ProjectionError {
+        message: "Rust dependency workspace has no resolved root package".to_owned(),
+    })?;
     let mut future_probes = FutureProbes::new(
         &packages,
         crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
@@ -465,6 +464,7 @@ fn resolve_dependencies(
     let mut reexport_rustdocs = external_reexport_rustdocs(
         &rustdoc_inputs,
         &rustdocs,
+        &external_reexports,
         &projected,
         &target,
         sandbox,
@@ -511,6 +511,7 @@ fn resolve_dependencies(
         reexport_rustdocs = external_reexport_rustdocs(
             &rustdoc_inputs,
             &rustdocs,
+            &external_reexports,
             &projected,
             &target,
             sandbox,
@@ -521,6 +522,7 @@ fn resolve_dependencies(
         )?;
         discover_again = false;
     }
+    drop(external_reexports);
     reexports.finish();
     if !reexport_rustdocs.is_empty() {
         let before = canonical_public_paths.clone();
@@ -601,13 +603,14 @@ fn resolve_dependencies(
     apply_namespace_overlays(&mut projected, &overlays)?;
     resolve_cross_dependency_boundary_conversions(&mut projected);
     let mut bound_dependencies = Vec::new();
+    let versions = super::cargo_workspace::resolved_package_versions(workspace)?;
     normalize_projected_round(
         &mut projected,
         dependencies,
         &public_errors,
         &mut bound_dependencies,
-        workspace,
-        &metadata,
+        &versions,
+        &packages,
         &exact_public_paths.roots,
         true,
     )?;
@@ -634,8 +637,8 @@ fn resolve_dependencies(
         dependencies,
         &public_errors,
         &mut bound_dependencies,
-        workspace,
-        &metadata,
+        &versions,
+        &packages,
         &exact_public_paths.roots,
         false,
     )?;
@@ -726,12 +729,20 @@ fn resolve_dependencies(
         "finalizing and caching Rust projection",
         root.display(),
     );
-    decline_unnameable_bound_owners(&mut projected, dependencies, &bound_dependencies, workspace)?;
+    decline_unnameable_bound_owners(
+        &mut projected,
+        dependencies,
+        &bound_dependencies,
+        packages.graph,
+    );
     decline_functions_with_missing_generic_interfaces(&mut projected);
     borrowed_graph::resolve_optional_selectors(&mut projected, &rustdocs);
-    for dependency in
-        projected_bound_dependencies(&projected, dependencies, &bound_dependencies, &metadata)?
-    {
+    for dependency in projected_bound_dependencies(
+        &projected,
+        dependencies,
+        &bound_dependencies,
+        packages.graph,
+    ) {
         if !bound_dependencies
             .iter()
             .any(|existing| existing.name == dependency.name)
@@ -915,12 +926,11 @@ fn normalize_projected_round(
     dependencies: &[RustDependency],
     public_errors: &BTreeSet<String>,
     bound_dependencies: &mut Vec<super::ProjectedBoundDependency>,
-    workspace: &Path,
-    metadata: &serde_json::Value,
+    versions: &BTreeMap<String, BTreeSet<String>>,
+    packages: &super::package_identities::Packages<'_>,
     exact_roots: &BTreeSet<String>,
     initial_round: bool,
 ) -> Result<(), ProjectionError> {
-    let packages = super::package_identities::Packages::new(metadata, BTreeMap::new());
     let mut owner_roots = BTreeMap::new();
     for dependency in dependencies {
         let root = packages
@@ -941,7 +951,7 @@ fn normalize_projected_round(
     // Preserve already-known private root identity before reconciling methods
     // attached in later rounds. A private name is not itself export evidence.
     for dependency in bound_dependencies.iter() {
-        let root = super::dependency_owners::bound_library_root(metadata, dependency)?;
+        let root = super::dependency_owners::bound_library_root(packages.graph, dependency)?;
         if !exact_roots.contains(root) {
             rewrite_projected_owner_root(projected, root, &dependency.name);
             owner_roots.insert(dependency.name.clone(), root.to_owned());
@@ -951,11 +961,10 @@ fn normalize_projected_round(
     // an opaque error owner or bind it as an unnecessary private dependency.
     canonicalize_projected_type_names(projected, public_errors, &owner_roots);
     if initial_round {
-        *bound_dependencies =
-            recursive_owner_dependencies(projected, dependencies, metadata, false)?;
+        *bound_dependencies = recursive_owner_dependencies(projected, dependencies, packages.graph);
     }
     for dependency in bound_dependencies.iter() {
-        let root = super::dependency_owners::bound_library_root(metadata, dependency)?;
+        let root = super::dependency_owners::bound_library_root(packages.graph, dependency)?;
         if !exact_roots.contains(root) {
             rewrite_projected_owner_root(projected, root, &dependency.name);
         }
@@ -965,7 +974,7 @@ fn normalize_projected_round(
         dependencies,
         bound_dependencies,
         exact_roots,
-        workspace,
+        versions,
         false,
     )?;
     bound_dependencies.sort_by(|left, right| left.name.cmp(&right.name));
@@ -975,7 +984,7 @@ fn normalize_projected_round(
             dependencies,
             bound_dependencies,
             exact_roots,
-            workspace,
+            versions,
             true,
         )?;
     }

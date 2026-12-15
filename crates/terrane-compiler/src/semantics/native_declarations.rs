@@ -1,6 +1,6 @@
 use super::prelude::*;
 use crate::rust_interop::projection::{
-    BindingNominals, ChainRole, ProjectedFunction, ProjectedItem, ProjectedKind,
+    BindingNominals, ChainRole, NamespaceCallable, ProjectedFunction, ProjectedItem, ProjectedKind,
     ProjectedMemberDemands, ProjectedNamespace, ProjectedType, Projection, Receiver,
     binding_namespace, binding_nominal_namespace,
     checked_calls::{CallableKind as BindingKind, PublishedSignature},
@@ -88,10 +88,11 @@ impl<'a> BindingDeclarations<'a> {
         item: &ProjectedItem,
         function: &ProjectedFunction,
         kind: BindingKind,
+        imports: &mut BTreeMap<String, String>,
     ) -> Result<FunctionContract, String> {
         #[cfg(test)]
         crate::rust_interop::projection::work::typed_declaration_production();
-        let plan = binding_namespace(&self.nominals, self.projection, item, function);
+        let plan = binding_namespace(&self.nominals, self.projection, item, function, imports);
         let owner = object_identity(&item.namespace, &item.name, Some(item));
         let kind = match kind {
             BindingKind::Function | BindingKind::UnsafeFunction => CallableKind::Free,
@@ -224,29 +225,18 @@ pub(super) fn publish(
         let key = (*name, item.namespace.as_str(), item.name.as_str());
         imports.entry(key).or_insert_with(|| producer.span(name));
     }
-    for item in &plan.callables {
-        let contract = match &item.kind {
-            ProjectedKind::Function(_) => {
-                let source = projection
-                    .checked_calls
-                    .free_declaration(&item.namespace, &item.name)
-                    .ok_or_else(|| {
-                        format!(
-                            "missing published declaration for `{}::{}`",
-                            item.namespace, item.name
-                        )
-                    })?;
-                producer.import_contract(source, None)
-            }
-            ProjectedKind::Macro(_) => {
+    for callable in &plan.callables {
+        let source = match callable {
+            NamespaceCallable::Published(source) => source,
+            NamespaceCallable::Inventory(item) => {
                 let span = producer.span(&item.name);
                 producer.symbol(&item.name, span, SymbolKind::Macro, false)?;
                 continue;
             }
-            _ => unreachable!("the producer selected a callable declaration"),
         };
+        let contract = producer.import_contract(source, None);
         producer.symbol(
-            &item.name,
+            &source.name,
             contract.span,
             SymbolKind::Function,
             contract.is_unsafe,
@@ -481,7 +471,7 @@ impl<'a> Producer<'a> {
                     self.checked_callable(&mut contract, signature)?;
                     contract
                 }
-                Some(PublishedSignature::Contract(source)) => {
+                Some(PublishedSignature::Contract(source, _)) => {
                     self.import_contract(source, Some(owner))
                 }
                 None => {
@@ -746,17 +736,12 @@ impl<'a> Producer<'a> {
                     identity.with_application(self.value_type(&associated.ty, false)?),
                 );
             }
-            let (borrowed, mutable) = match kind {
-                CallableKind::Protocol(_, provided) => {
-                    (!provided && parameter.borrowed, parameter.mutable_borrow)
-                }
-                _ => (
-                    parameter.mutable_borrow || (parameter.borrowed && scoped_result),
-                    parameter.mutable_borrow,
-                ),
+            let expose_loan = match kind {
+                CallableKind::Protocol(_, provided) => !provided,
+                _ => scoped_result,
             };
-            if borrowed {
-                value_type = reference(value_type, mutable);
+            if parameter.mutable_borrow || (parameter.borrowed && expose_loan) {
+                value_type = reference(value_type, parameter.mutable_borrow);
             }
             parameters.push(ParameterContract {
                 name: parameter.name.clone(),
@@ -939,14 +924,7 @@ impl<'a> Producer<'a> {
                         return nested(owned);
                     }
                 }
-                ValueType::InvocationScopedNative {
-                    rust_type: "host-invocation-scoped-native".to_owned(),
-                    concrete: false,
-                    family: ObjectIdentity::new("/deps", "invocation-scoped-native"),
-                    lifetimes: Vec::new(),
-                    expression_scoped: false,
-                    region: None,
-                }
+                super::types::unresolved_invocation_result()
             }
             ProjectedType::Callback {
                 parameters,

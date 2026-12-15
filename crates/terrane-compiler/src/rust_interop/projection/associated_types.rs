@@ -6,7 +6,7 @@ use terrane_ir_interop::collections::same_constructor;
 
 use super::{
     AssociatedNormalizationError, ProjectedAssociatedEqualityObligation,
-    ProjectedAssociatedImplementation, ProjectedFunction, ProjectedType, Projection,
+    ProjectedAssociatedImplementation, ProjectedType, Projection,
 };
 
 /// Resolves an operation result's associated outputs using retained implementation recipes.
@@ -18,12 +18,12 @@ use super::{
 /// [`AssociatedNormalizationError::Unsupported`] for unresolved substitutions, cycles,
 /// or unsupported associated references.
 pub fn normalize_associated_result<'a>(
-    operation: &ProjectedFunction,
+    result: &ProjectedType,
     substitutions: &BTreeMap<String, ProjectedType>,
     implementations: impl Iterator<Item = &'a ProjectedAssociatedImplementation> + Clone,
     oracle: Option<&crate::rust_interop::ProjectionOracle<'_>>,
 ) -> Result<ProjectedType, AssociatedNormalizationError> {
-    let mut result = operation.result.clone();
+    let mut result = result.clone();
     normalize(&mut result, substitutions, implementations, None, oracle)?;
     Ok(result)
 }
@@ -325,24 +325,16 @@ fn normalize<'b>(
 
 pub(super) fn associated_equality_obligations(
     projection: &Projection,
-    operation: &ProjectedFunction,
+    result: &ProjectedType,
     substitutions: &BTreeMap<String, ProjectedType>,
     oracle: Option<&crate::rust_interop::ProjectionOracle<'_>>,
 ) -> Result<Vec<ProjectedAssociatedEqualityObligation>, AssociatedNormalizationError> {
     let mut obligations = Vec::new();
-    visit(
-        projection,
-        operation,
-        &operation.result,
-        substitutions,
-        &mut obligations,
-        oracle,
-    )?;
+    visit(projection, result, substitutions, &mut obligations, oracle)?;
     Ok(obligations)
 }
 fn visit(
     projection: &Projection,
-    operation: &ProjectedFunction,
     ty: &ProjectedType,
     substitutions: &BTreeMap<String, ProjectedType>,
     obligations: &mut Vec<ProjectedAssociatedEqualityObligation>,
@@ -359,9 +351,7 @@ fn visit(
         for argument in &mut trait_arguments {
             substitute_type(argument, substitutions)?;
         }
-        let mut selected = operation.clone();
-        selected.result = ProjectedType::Associated(reference.clone());
-        let result = projection.normalize_associated_result(&selected, substitutions, oracle)?;
+        let result = projection.normalize_associated_result(ty, substitutions, oracle)?;
         let obligation = ProjectedAssociatedEqualityObligation {
             owner,
             owner_parameter: substitutions
@@ -376,16 +366,7 @@ fn visit(
             obligations.push(obligation);
         }
     }
-    let mut child = |ty: &ProjectedType| {
-        visit(
-            projection,
-            operation,
-            ty,
-            substitutions,
-            obligations,
-            oracle,
-        )
-    };
+    let mut child = |ty: &ProjectedType| visit(projection, ty, substitutions, obligations, oracle);
     match ty {
         ProjectedType::Associated(reference) => {
             if let Some(owner) = &reference.owner_type {

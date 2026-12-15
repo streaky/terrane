@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    ProjectedItem, ProjectedKind, Projection, RequirementKnowledge, checked_calls::CallableKind,
-    namespace_for_rust_path, native_nominals::RecordBinding,
+    ProjectedItem, ProjectedKind, Projection, RequirementKnowledge,
+    checked_calls::PublishedSignature, namespace_for_rust_path, native_nominals::RecordBinding,
 };
 use crate::semantics::native_declarations::{BindingDeclarations, NativeNominal};
 use crate::semantics::{FunctionContract, ValueType};
@@ -115,10 +115,11 @@ impl NativeInterfaceInventory {
                 );
                 match &item.kind {
                     ProjectedKind::Function(function) => {
-                        let kind = CallableKind::for_operation(function, false);
                         declaration.record_function(function);
-                        declaration.signature =
-                            published_signature(projection, item, function, kind);
+                        declaration.signature = projection
+                            .checked_calls
+                            .free_declaration(&item.namespace, &item.name)
+                            .map(|contract| signature(contract, false));
                     }
                     ProjectedKind::Macro(signature) => {
                         declaration.is_callable = true;
@@ -137,28 +138,7 @@ impl NativeInterfaceInventory {
                             constructor.as_ref(),
                             nominal.as_ref(),
                         );
-                        for function in methods {
-                            let Some(signature) = published_signature(
-                                projection,
-                                item,
-                                function,
-                                CallableKind::for_operation(function, true),
-                            ) else {
-                                continue;
-                            };
-                            let origin = function.native_path.clone().unwrap_or_else(|| {
-                                format!("{}::{}", item.rust_path, function.name)
-                            });
-                            let mut member =
-                                NativeInterfaceItem::new(function.name.clone(), origin, None);
-                            member.record_function(function);
-                            member.signature = Some(signature);
-                            declaration
-                                .members
-                                .entry(member.name.clone())
-                                .or_default()
-                                .push(member);
-                        }
+                        declaration.record_methods(projection, item, methods);
                     }
                     ProjectedKind::Interface(interface) => {
                         declaration.is_unsafe = interface.is_unsafe;
@@ -350,6 +330,52 @@ impl NativeInterfaceItem {
         .flatten()
     }
 
+    fn record_methods(
+        &mut self,
+        projection: &Projection,
+        item: &ProjectedItem,
+        methods: &[super::ProjectedFunction],
+    ) {
+        let slots = projection.checked_calls.nominal_slots(item);
+        let mut overloads = BTreeMap::new();
+        for function in methods {
+            let Some(signature) = slots
+                .and_then(|slots| slots.members.get(&function.name))
+                .and_then(|slots| {
+                    if let [slot] = slots.as_slice() {
+                        return Some(slot);
+                    }
+                    let next = overloads.entry(&function.name).or_insert(0);
+                    let slot = slots.get(*next);
+                    *next += 1;
+                    slot
+                })
+                .and_then(|slot| {
+                    projection
+                        .checked_calls
+                        .member_signature(item, &function.name, slot)
+                })
+                .and_then(|published| match published {
+                    PublishedSignature::Scalar(source) => scalar_signature(source),
+                    PublishedSignature::Contract(source, _) => Some(signature(source, false)),
+                })
+            else {
+                continue;
+            };
+            let origin = function
+                .native_path
+                .clone()
+                .unwrap_or_else(|| format!("{}::{}", item.rust_path, function.name));
+            let mut member = NativeInterfaceItem::new(function.name.clone(), origin, None);
+            member.record_function(function);
+            member.signature = Some(signature);
+            self.members
+                .entry(member.name.clone())
+                .or_default()
+                .push(member);
+        }
+    }
+
     fn record_function(&mut self, function: &super::ProjectedFunction) {
         self.is_callable = true;
         self.is_unsafe = function.is_unsafe;
@@ -380,29 +406,6 @@ impl NativeInterfaceItem {
                 .map(|_| CompletionRestriction::ScopedAwait)
         };
     }
-}
-
-fn published_signature(
-    projection: &Projection,
-    item: &ProjectedItem,
-    function: &super::ProjectedFunction,
-    kind: CallableKind,
-) -> Option<NativeInterfaceSignature> {
-    let construction = kind == CallableKind::Constructor;
-    let owner = (!matches!(kind, CallableKind::Function | CallableKind::UnsafeFunction))
-        .then_some(item.name.as_str());
-    if let Some(owner) = owner
-        && let Some(scalar) =
-            projection
-                .checked_calls
-                .scalar_declaration_for(&item.namespace, owner, function)
-    {
-        return scalar_signature(&scalar.declaration.signature);
-    }
-    projection
-        .checked_calls
-        .declaration_for(&item.namespace, owner, function, kind)
-        .map(|contract| signature(contract, construction))
 }
 
 fn scalar_signature(
@@ -443,8 +446,20 @@ fn published_constructor_signature(
     constructor: Option<&super::ProjectedFunction>,
     nominal: Option<&NativeNominal>,
 ) -> Option<NativeInterfaceSignature> {
-    if let Some(constructor) = constructor {
-        return published_signature(projection, item, constructor, CallableKind::Constructor);
+    if constructor.is_some() {
+        let slot = projection
+            .checked_calls
+            .nominal_slots(item)?
+            .constructor
+            .as_ref()?;
+        let PublishedSignature::Contract(contract, _) =
+            projection
+                .checked_calls
+                .member_signature(item, "construct", slot)?
+        else {
+            return None;
+        };
+        return Some(signature(contract, true));
     }
     RecordBinding::from_item(item)?;
     nominal.map(implicit_record_signature)

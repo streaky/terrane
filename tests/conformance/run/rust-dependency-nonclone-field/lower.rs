@@ -20,34 +20,25 @@ impl Holder {
         }
     }
     pub fn read(&self) -> terrane_int_support::Int {
-        return __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let value = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > { Ok((&self.item).value()) }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
+        return {
+            terrane_int_support::Int::from(
+                match &self.item {
+                    __terrane_receiver => {
+                        __terrane_raised(
+                            std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                                )
+                                .map_err(|payload| crate::__terrane_dependency_panic(
                                     payload,
                                     "terrane-nonclone-witness",
                                     "terrane_nonclone_witness::NonClone::value",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<
-                        _,
-                        crate::TerraneForeignError,
-                    >(terrane_int_support::Int::from(i128::from(value)))
-                }
-            }(),
-            1 /* terrane-site: src/main.trn:9:12-9:28 */,
-        );
+                                )),
+                            1 /* terrane-site: src/main.trn:9:12-9:28 */,
+                        )
+                    }
+                } as i128,
+            )
+        };
     }
 }
 fn main() {

@@ -4,170 +4,116 @@ include!("lower.support.rs");
 // Namespace: callbacks
 fn mark_sensitive(header: &mut HeaderValue) -> bool {
     {
-        let __terrane_conversion_input_0 = true;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = (*header)
-                                    .set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            0 /* terrane-site: callbacks/header.trn:6:5-6:31 */,
-        )
+        let __terrane_arg_0 = true;
+        match &mut *header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    0 /* terrane-site: callbacks/header.trn:6:5-6:31 */,
+                )
+            }
+        }
     };
     return true;
 }
 fn clear_sensitive(header: &mut HeaderValue) -> bool {
     {
-        let __terrane_conversion_input_0 = false;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = (*header)
-                                    .set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            1 /* terrane-site: callbacks/header.trn:10:5-10:32 */,
-        )
+        let __terrane_arg_0 = false;
+        match &mut *header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    1 /* terrane-site: callbacks/header.trn:10:5-10:32 */,
+                )
+            }
+        }
     };
     return true;
 }
 fn read_sensitive(header: &HeaderValue) -> bool {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*header).is_sensitive()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "http",
-                                "http::HeaderValue::is_sensitive",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
+    return {
+        match &*header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.is_sensitive()
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::is_sensitive",
+                        )),
+                    2 /* terrane-site: callbacks/header.trn:14:12-14:32 */,
+                )
             }
-        }(),
-        2 /* terrane-site: callbacks/header.trn:14:12-14:32 */,
-    );
+        }
+    };
 }
 fn clear_sensitive_optional(header: &mut HeaderValue) -> Option<bool> {
     {
-        let __terrane_conversion_input_0 = false;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = (*header)
-                                    .set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            3 /* terrane-site: callbacks/header.trn:17:5-17:32 */,
-        )
+        let __terrane_arg_0 = false;
+        match &mut *header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    3 /* terrane-site: callbacks/header.trn:17:5-17:32 */,
+                )
+            }
+        }
     };
     return None;
 }
 // Source: src/main.trn
 // Namespace: app
 fn entry_value(entry: &Entry) -> terrane_int_support::Int {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*entry).value()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
+    return {
+        terrane_int_support::Int::from(
+            match &*entry {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.value()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
                                 payload,
                                 "terrane-borrowed-interior-witness",
                                 "witness::Entry::value",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from(i128::from(value)))
-            }
-        }(),
-        4 /* terrane-site: src/main.trn:17:12-17:24 */,
-    );
+                            )),
+                        4 /* terrane-site: src/main.trn:17:12-17:24 */,
+                    )
+                }
+            } as i128,
+        )
+    };
 }
 fn mapped_entry(
     request: &TerraneNsDepsWitnessRequestIdentity2F646570732F7769746E6573730052657175657374,
@@ -275,34 +221,21 @@ impl TerraneNsAppRootAliasIdentity2F61707000726F6F742D616C696173 {
 fn root_value(
     root: &mut witness::RootAlias<witness::Entry>,
 ) -> terrane_int_support::Int {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*root).view().value()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-borrowed-interior-witness",
-                                "witness::Entry::value",
-                            ),
-                        );
-                    }
-                };
-                Ok::<
-                    _,
-                    crate::TerraneForeignError,
-                >(terrane_int_support::Int::from(i128::from(value)))
-            }
-        }(),
-        7 /* terrane-site: src/main.trn:34:13-34:32 */,
-    );
+    return {
+        terrane_int_support::Int::from(
+            __terrane_raised(
+                std::panic::catch_unwind(
+                        std::panic::AssertUnwindSafe(|| (&*root).view().value()),
+                    )
+                    .map_err(|payload| crate::__terrane_dependency_panic(
+                        payload,
+                        "terrane-borrowed-interior-witness",
+                        "witness::Entry::value",
+                    )),
+                7 /* terrane-site: src/main.trn:34:13-34:32 */,
+            ) as i128,
+        )
+    };
 }
 fn http_request_body(
     request: &mut TerraneNsDepsHttpRequestIdentity2F646570732F687474700052657175657374<
@@ -523,29 +456,25 @@ fn main() {
     };
     (&request).extensions();
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&request).extensions().entry().value()) })) {
-        Ok(result) => result ?, Err(payload) => return Err(crate
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from(__terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+        | (&request).extensions().entry().value())).map_err(| payload | crate
         ::__terrane_dependency_panic(payload, "terrane-borrowed-interior-witness",
-        "witness::Entry::value")) }; Ok:: < _, crate ::TerraneForeignError >
-        (terrane_int_support::Int::from(i128::from(value))) } } (),
-        13 /* terrane-site: src/main.trn:66:13-66:50 */))
+        "witness::Entry::value")), 13 /* terrane-site: src/main.trn:66:13-66:50 */) as
+        i128) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(consume(&(&request)
-        .extensions().entry()), 14 /* terrane-site: src/main.trn:67:13-67:52 */))
+        "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_loan_1 =
+        &(&request).extensions().entry();
+        __terrane_raised(consume(__terrane_native_loan_1), 14 /* terrane-site: src/main.trn:67:13-67:52 */) })
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&request).headers().length()) })) { Ok(result) =>
-        result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-borrowed-interior-witness", "witness::Header::length")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 15 /* terrane-site: src/main.trn:68:13-68:39 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from(__terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+        | (&request).headers().length())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-borrowed-interior-witness",
+        "witness::Header::length")), 15 /* terrane-site: src/main.trn:68:13-68:39 */)
+        as i128) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(clone_count(),
@@ -578,16 +507,13 @@ fn main() {
     );
     if (&selected).is_some() {
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok(match &selected { Some(value) => value, _
-            => unreachable!("flow-proven storage refinement") } .value()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from(match &match &selected { Some(value) => value,
+            _ => unreachable!("flow-proven storage refinement") } { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.value())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-borrowed-interior-witness",
-            "witness::Entry::value")) }; Ok:: < _, crate ::TerraneForeignError >
-            (terrane_int_support::Int::from(i128::from(value))) } } (),
-            18 /* terrane-site: src/main.trn:72:17-72:32 */))
+            "witness::Entry::value")), 18 /* terrane-site: src/main.trn:72:17-72:32 */) } as i128) })
         );
     }
     println!(
@@ -770,14 +696,13 @@ fn main() {
         )
     };
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&host).total()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-borrowed-interior-witness", "witness::Host::total")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 29 /* terrane-site: src/main.trn:88:13-88:24 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &host { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.total())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-borrowed-interior-witness",
+        "witness::Host::total")), 29 /* terrane-site: src/main.trn:88:13-88:24 */) }
+        as i128) })
     );
     let __terrane_completion_0: TerraneCompletion<()> = (|| {
         let __terrane_try_0: TerraneCompletion<()> = (|| {
@@ -889,18 +814,14 @@ fn main() {
         }
     }
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&{ let __terrane_conversion_input_0 =
-        terrane_int_support::Int::from(43_i128);
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from(__terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|
+        | (&{ let __terrane_conversion_input_0 = terrane_int_support::Int::from(43_i128);
         __terrane_raised(terrane_static_trn_54657272616e654e73446570735769746e657373526571756573744964656e74697479324636343635373037333246373736393734364536353733373330303532363537313735363537333734_new(__terrane_conversion_input_0),
         34 /* terrane-site: src/main.trn:98:16-98:32 */) }).extensions().entry()
-        .value()) })) { Ok(result) => result ?, Err(payload) => return Err(crate
-        ::__terrane_dependency_panic(payload, "terrane-borrowed-interior-witness",
-        "witness::Entry::value")) }; Ok:: < _, crate ::TerraneForeignError >
-        (terrane_int_support::Int::from(i128::from(value))) } } (),
-        35 /* terrane-site: src/main.trn:98:13-98:61 */))
+        .value())).map_err(| payload | crate ::__terrane_dependency_panic(payload,
+        "terrane-borrowed-interior-witness", "witness::Entry::value")),
+        35 /* terrane-site: src/main.trn:98:13-98:61 */) as i128) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(root_count(),
@@ -1126,37 +1047,24 @@ fn main() {
     anonymous_update = {
         std::sync::Arc::new(move |header: &mut HeaderValue| -> bool {
             {
-                let __terrane_conversion_input_0 = true;
-                __terrane_raised(
-                    || -> Result<_, crate::TerraneForeignError> {
-                        {
-                            let _ = match std::panic::catch_unwind(
-                                std::panic::AssertUnwindSafe(|| -> Result<
-                                    _,
-                                    crate::TerraneForeignError,
-                                > {
-                                    Ok({
-                                        let _ = (*header)
-                                            .set_sensitive(__terrane_conversion_input_0);
-                                    })
-                                }),
-                            ) {
-                                Ok(result) => result?,
-                                Err(payload) => {
-                                    return Err(
-                                        crate::__terrane_dependency_panic(
-                                            payload,
-                                            "http",
-                                            "http::HeaderValue::set_sensitive",
-                                        ),
-                                    );
-                                }
-                            };
-                            Ok::<_, crate::TerraneForeignError>(())
-                        }
-                    }(),
-                    47 /* terrane-site: src/main.trn:119:9-119:35 */,
-                )
+                let __terrane_arg_0 = true;
+                match &mut *header {
+                    __terrane_receiver => {
+                        __terrane_raised(
+                            std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| {
+                                        __terrane_receiver.set_sensitive(__terrane_arg_0)
+                                    }),
+                                )
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "http",
+                                    "http::HeaderValue::set_sensitive",
+                                )),
+                            47 /* terrane-site: src/main.trn:119:9-119:35 */,
+                        )
+                    }
+                }
             };
             return true;
         })
@@ -1347,31 +1255,25 @@ fn main() {
     );
     anonymous_read = {
         std::sync::Arc::new(move |header: &HeaderValue| -> bool {
-            return __terrane_raised(
-                || -> Result<_, crate::TerraneForeignError> {
-                    {
-                        let value = match std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| -> Result<
-                                _,
-                                crate::TerraneForeignError,
-                            > { Ok((&*header).is_sensitive()) }),
-                        ) {
-                            Ok(result) => result?,
-                            Err(payload) => {
-                                return Err(
-                                    crate::__terrane_dependency_panic(
-                                        payload,
-                                        "http",
-                                        "http::HeaderValue::is_sensitive",
-                                    ),
-                                );
-                            }
-                        };
-                        Ok::<_, crate::TerraneForeignError>(value)
+            return {
+                match &*header {
+                    __terrane_receiver => {
+                        __terrane_raised(
+                            std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| {
+                                        __terrane_receiver.is_sensitive()
+                                    }),
+                                )
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "http",
+                                    "http::HeaderValue::is_sensitive",
+                                )),
+                            53 /* terrane-site: src/main.trn:133:16-133:36 */,
+                        )
                     }
-                }(),
-                53 /* terrane-site: src/main.trn:133:16-133:36 */,
-            );
+                }
+            };
         })
     };
     anonymous_read_result = __terrane_raised(
@@ -1466,51 +1368,36 @@ fn main() {
     }
     if (&snapshot).is_some() {
         {
-            let __terrane_conversion_input_0 = false;
-            __terrane_raised(
-                || -> Result<_, crate::TerraneForeignError> {
-                    {
-                        let _ = match std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| -> Result<
-                                _,
-                                crate::TerraneForeignError,
-                            > {
-                                Ok({
-                                    let _ = match &mut snapshot {
-                                        Some(value) => value,
-                                        _ => unreachable!("flow-proven storage refinement"),
-                                    }
-                                        .set_sensitive(__terrane_conversion_input_0);
-                                })
-                            }),
-                        ) {
-                            Ok(result) => result?,
-                            Err(payload) => {
-                                return Err(
-                                    crate::__terrane_dependency_panic(
-                                        payload,
-                                        "http",
-                                        "http::HeaderValue::set_sensitive",
-                                    ),
-                                );
-                            }
-                        };
-                        Ok::<_, crate::TerraneForeignError>(())
-                    }
-                }(),
-                56 /* terrane-site: src/main.trn:143:9-143:38 */,
-            )
+            let __terrane_arg_0 = false;
+            match &mut match &mut snapshot {
+                Some(value) => value,
+                _ => unreachable!("flow-proven storage refinement"),
+            } {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| {
+                                    __terrane_receiver.set_sensitive(__terrane_arg_0)
+                                }),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
+                                payload,
+                                "http",
+                                "http::HeaderValue::set_sensitive",
+                            )),
+                        56 /* terrane-site: src/main.trn:143:9-143:38 */,
+                    )
+                }
+            }
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok(match &snapshot { Some(value) => value, _
-            => unreachable!("flow-proven storage refinement") } .is_sensitive()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{ match &match &snapshot {
+            Some(value) => value, _ => unreachable!("flow-proven storage refinement") } {
+            __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.is_sensitive())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "http",
-            "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate ::TerraneForeignError
-            > (value) } } (), 57 /* terrane-site: src/main.trn:144:17-144:39 */))
+            "http::HeaderValue::is_sensitive")), 57 /* terrane-site: src/main.trn:144:17-144:39 */) } })
         );
     }
     __terrane_raised(
@@ -1637,13 +1524,11 @@ fn main() {
     );
     anonymous_update(&mut direct);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&direct).is_sensitive()) })) { Ok(result) => result
-        ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload, "http",
-        "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate ::TerraneForeignError >
-        (value) } } (), 62 /* terrane-site: src/main.trn:154:13-154:33 */))
+        "{}", terrane_scalar_support::scalar_text(&{ match &direct { __terrane_receiver
+        => __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.is_sensitive())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "http",
+        "http::HeaderValue::is_sensitive")), 62 /* terrane-site: src/main.trn:154:13-154:33 */) } })
     );
     println!("{}", terrane_scalar_support::scalar_text(&anonymous_read(&direct)));
     println!(
@@ -1658,13 +1543,11 @@ fn main() {
     );
     aliased_update(&mut aliased);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&aliased).is_sensitive()) })) { Ok(result) =>
-        result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "http", "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 64 /* terrane-site: src/main.trn:160:13-160:34 */))
+        "{}", terrane_scalar_support::scalar_text(&{ match &aliased { __terrane_receiver
+        => __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.is_sensitive())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "http",
+        "http::HeaderValue::is_sensitive")), 64 /* terrane-site: src/main.trn:160:13-160:34 */) } })
     );
     named_update = std::sync::Arc::new(mark_sensitive);
     named_target = __terrane_raised(
@@ -1673,13 +1556,12 @@ fn main() {
     );
     named_update(&mut named_target);
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&named_target).is_sensitive()) })) { Ok(result) =>
-        result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "http", "http::HeaderValue::is_sensitive")) }; Ok:: < _, crate
-        ::TerraneForeignError > (value) } } (), 66 /* terrane-site: src/main.trn:164:13-164:39 */))
+        "{}", terrane_scalar_support::scalar_text(&{ match &named_target {
+        __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.is_sensitive())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "http",
+        "http::HeaderValue::is_sensitive")), 66 /* terrane-site: src/main.trn:164:13-164:39 */) } })
     );
     observers = terrane_collection_support::List::<
         std::sync::Arc<dyn Fn(&HeaderValue) -> bool + Send + Sync>,

@@ -44,7 +44,7 @@ impl Holder {
         return {
             let __terrane_index_0 = __terrane_raised(
                 terrane_collection_support::index_from_int(&self.n.clone()),
-                0 /* terrane-site: src/main.trn:16:28-16:46 */,
+                0 /* terrane-site: src/main.trn:19:28-19:46 */,
             );
             let __terrane_index_place_1 = __terrane_raised(
                 self
@@ -53,12 +53,12 @@ impl Holder {
                     .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                         __terrane_index_0,
                     )),
-                0 /* terrane-site: src/main.trn:16:28-16:46 */,
+                0 /* terrane-site: src/main.trn:19:28-19:46 */,
             );
             let __terrane_native_reference_0 = &*__terrane_index_place_1;
             __terrane_raised(
                 join_text(__terrane_native_reference_0, "tail"),
-                1 /* terrane-site: src/main.trn:16:17-16:54 */,
+                1 /* terrane-site: src/main.trn:19:17-19:54 */,
             )
         };
     }
@@ -94,7 +94,7 @@ impl Holder {
                         __terrane_snapshot
                     },
                 ),
-                0 /* terrane-site: src/main.trn:16:28-16:46 */,
+                0 /* terrane-site: src/main.trn:19:28-19:46 */,
             );
             let __terrane_index_place_5 = __terrane_raised(
                 __terrane_index_collection_3
@@ -102,12 +102,12 @@ impl Holder {
                     .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
                         __terrane_index_4,
                     )),
-                0 /* terrane-site: src/main.trn:16:28-16:46 */,
+                0 /* terrane-site: src/main.trn:19:28-19:46 */,
             );
             let __terrane_native_reference_0 = &*__terrane_index_place_5;
             __terrane_raised(
                 join_text(__terrane_native_reference_0, "tail"),
-                1 /* terrane-site: src/main.trn:16:17-16:54 */,
+                1 /* terrane-site: src/main.trn:19:17-19:54 */,
             )
         };
     }
@@ -152,6 +152,19 @@ impl InspectProtocol for Inspector {
     fn marker(&self) -> bool {
         Inspector::marker(&*self)
     }
+    fn replace(&self, items: &mut std::vec::Vec<String>, text: String) {
+        || -> Result<(), crate::TerraneForeignError> {
+            let __terrane_default = <Inspector as witness::Inspect>::replace(
+                &*self,
+                items,
+                text,
+            );
+            Ok(__terrane_default)
+        }()
+            .unwrap_or_else(|error| std::panic::resume_unwind(
+                std::boxed::Box::new(error.render()),
+            ))
+    }
 }
 impl From<Inspector> for Inspect {
     fn from(value: Inspector) -> Self {
@@ -166,15 +179,15 @@ impl witness::Inspect for Inspector {
 fn read_holder(item: &Holder) {
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_text(&item.text,
-        &item.text), 2 /* terrane-site: src/main.trn:23:13-23:44 */))
+        &item.text), 2 /* terrane-site: src/main.trn:26:13-26:44 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_string(&item
-        .text, &item.text), 3 /* terrane-site: src/main.trn:24:13-24:46 */))
+        .text, &item.text), 3 /* terrane-site: src/main.trn:27:13-27:46 */))
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_bytes(&item
-        .data, &item.data), 4 /* terrane-site: src/main.trn:25:13-25:45 */))
+        .data, &item.data), 4 /* terrane-site: src/main.trn:28:13-28:45 */))
     );
 }
 fn with_name(
@@ -193,13 +206,27 @@ fn add_name(names: &mut terrane_collection_support::List<String>, name: String) 
         names.append(__terrane_collection_argument_0);
     };
 }
+fn forward_write(items: &mut terrane_collection_support::List<String>) {
+    {
+        let __terrane_shared_argument_0 = (&mut *items).make_unique();
+        let __terrane_conversion_input_1 = String::from("forwarded");
+        __terrane_raised(
+            replace_first(__terrane_shared_argument_0, __terrane_conversion_input_1),
+            5 /* terrane-site: src/main.trn:38:5-38:38 */,
+        )
+    };
+}
+fn traced(label: String) -> terrane_collection_support::List<String> {
+    println!("{}", terrane_scalar_support::scalar_text(&label));
+    return terrane_collection_support::List::<String>::new(vec![label]);
+}
 fn main() {
     __terrane_run(async move {
         let text: String;
-        let data: Vec<u8>;
+        let mut data: Vec<u8>;
         let mut item: Holder;
         let mut values: terrane_collection_support::List<String>;
-        let nested: terrane_collection_support::List<
+        let mut nested: terrane_collection_support::List<
             terrane_collection_support::List<String>,
         >;
         let map_grid: terrane_collection_support::Map<
@@ -244,29 +271,51 @@ fn main() {
         let observed: ReadObservation;
         let mut method_input: String;
         let alias: std::sync::Arc<TerraneSharedCell<Holder>>;
+        let original: terrane_collection_support::List<String>;
+        let mut updated_list: terrane_collection_support::List<String>;
+        let unique_address: terrane_int_support::Int;
+        let write_list: std::sync::Arc<
+            dyn Fn(
+                &mut terrane_collection_support::List<String>,
+                String,
+            ) -> () + Send + Sync,
+        >;
+        let write_interface: std::sync::Arc<
+            dyn Fn(
+                &mut terrane_collection_support::List<String>,
+                String,
+            ) -> () + Send + Sync,
+        >;
+        let frozen: terrane_collection_support::List<String>;
+        let owned: terrane_collection_support::List<String>;
+        let owned_address: terrane_int_support::Int;
+        let wide: i64;
+        let mut tokens: terrane_collection_support::List<Ticket>;
+        let retained_tokens: terrane_collection_support::List<Ticket>;
+        let pending_tickets;
         text = String::from("ordinary storage");
         data = Vec::<u8>::from([65, 66, 67]);
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_text(&text,
-            &text), 5 /* terrane-site: src/main.trn:37:13-37:34 */))
+            &text), 6 /* terrane-site: src/main.trn:47:13-47:34 */))
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(same_string(&text,
-            &text), 6 /* terrane-site: src/main.trn:38:13-38:36 */))
+            &text), 7 /* terrane-site: src/main.trn:48:13-48:36 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_bytes(&data,
-            &data), 7 /* terrane-site: src/main.trn:39:13-39:35 */))
+            &data), 8 /* terrane-site: src/main.trn:49:13-49:35 */))
         );
         item = Holder::terrane_construct();
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_text(&item
-            .text, &item.text), 8 /* terrane-site: src/main.trn:41:13-41:44 */))
+            .text, &item.text), 9 /* terrane-site: src/main.trn:51:13-51:44 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_bytes(&item
-            .data, &item.data), 9 /* terrane-site: src/main.trn:42:13-42:45 */))
+            .data, &item.data), 10 /* terrane-site: src/main.trn:52:13-52:45 */))
         );
         read_holder(&item);
         values = terrane_collection_support::List::<
@@ -275,42 +324,42 @@ fn main() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_6 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            10 /* terrane-site: src/main.trn:45:24-45:33 */); let
+            11 /* terrane-site: src/main.trn:55:24-55:33 */); let
             __terrane_index_place_7 = __terrane_raised(values.get(__terrane_index_6)
             .ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_6)),
-            10 /* terrane-site: src/main.trn:45:24-45:33 */); let
+            11 /* terrane-site: src/main.trn:55:24-55:33 */); let
             __terrane_native_reference_0 = &* __terrane_index_place_7; let
             __terrane_index_8 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            11 /* terrane-site: src/main.trn:45:35-45:44 */); let
+            12 /* terrane-site: src/main.trn:55:35-55:44 */); let
             __terrane_index_place_9 = __terrane_raised(values.get(__terrane_index_8)
             .ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_8)),
-            11 /* terrane-site: src/main.trn:45:35-45:44 */); let
+            12 /* terrane-site: src/main.trn:55:35-55:44 */); let
             __terrane_native_reference_1 = &* __terrane_index_place_9;
             __terrane_raised(same_text(__terrane_native_reference_0,
-            __terrane_native_reference_1), 12 /* terrane-site: src/main.trn:45:13-45:44 */) })
+            __terrane_native_reference_1), 13 /* terrane-site: src/main.trn:55:13-55:44 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_10 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            13 /* terrane-site: src/main.trn:46:24-46:33 */); let
+            14 /* terrane-site: src/main.trn:56:24-56:33 */); let
             __terrane_index_place_11 = __terrane_raised(values.get(__terrane_index_10)
             .ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_10)),
-            13 /* terrane-site: src/main.trn:46:24-46:33 */); let
+            14 /* terrane-site: src/main.trn:56:24-56:33 */); let
             __terrane_native_reference_0 = &* __terrane_index_place_11; let
             __terrane_index_12 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            14 /* terrane-site: src/main.trn:46:35-46:44 */); let
+            15 /* terrane-site: src/main.trn:56:35-56:44 */); let
             __terrane_index_place_13 = __terrane_raised(values.get(__terrane_index_12)
             .ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_12)),
-            14 /* terrane-site: src/main.trn:46:35-46:44 */); let
+            15 /* terrane-site: src/main.trn:56:35-56:44 */); let
             __terrane_native_reference_1 = &* __terrane_index_place_13;
             __terrane_raised(join_text(__terrane_native_reference_0,
-            __terrane_native_reference_1), 15 /* terrane-site: src/main.trn:46:13-46:44 */) })
+            __terrane_native_reference_1), 16 /* terrane-site: src/main.trn:56:13-56:44 */) })
         );
         nested = terrane_collection_support::List::<
             terrane_collection_support::List<String>,
@@ -324,34 +373,34 @@ fn main() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index_14 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            16 /* terrane-site: src/main.trn:48:24-48:33 */); let
+            17 /* terrane-site: src/main.trn:58:24-58:33 */); let
             __terrane_index_place_15 = __terrane_raised(nested.get(__terrane_index_14)
             .ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_14)),
-            16 /* terrane-site: src/main.trn:48:24-48:33 */); let __terrane_index_16 =
+            17 /* terrane-site: src/main.trn:58:24-58:33 */); let __terrane_index_16 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            17 /* terrane-site: src/main.trn:48:24-48:36 */); let
+            18 /* terrane-site: src/main.trn:58:24-58:36 */); let
             __terrane_index_place_17 = __terrane_raised(__terrane_index_place_15
             .get(__terrane_index_16).ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_16)),
-            17 /* terrane-site: src/main.trn:48:24-48:36 */); let
+            18 /* terrane-site: src/main.trn:58:24-58:36 */); let
             __terrane_native_reference_0 = &* __terrane_index_place_17; let
             __terrane_index_18 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            18 /* terrane-site: src/main.trn:48:38-48:47 */); let
+            19 /* terrane-site: src/main.trn:58:38-58:47 */); let
             __terrane_index_place_19 = __terrane_raised(nested.get(__terrane_index_18)
             .ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_18)),
-            18 /* terrane-site: src/main.trn:48:38-48:47 */); let __terrane_index_20 =
+            19 /* terrane-site: src/main.trn:58:38-58:47 */); let __terrane_index_20 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            19 /* terrane-site: src/main.trn:48:38-48:50 */); let
+            20 /* terrane-site: src/main.trn:58:38-58:50 */); let
             __terrane_index_place_21 = __terrane_raised(__terrane_index_place_19
             .get(__terrane_index_20).ok_or_else(| |
             terrane_collection_support::IndexError::from_usize(__terrane_index_20)),
-            19 /* terrane-site: src/main.trn:48:38-48:50 */); let
+            20 /* terrane-site: src/main.trn:58:38-58:50 */); let
             __terrane_native_reference_1 = &* __terrane_index_place_21;
             __terrane_raised(join_text(__terrane_native_reference_0,
-            __terrane_native_reference_1), 20 /* terrane-site: src/main.trn:48:13-48:50 */) })
+            __terrane_native_reference_1), 21 /* terrane-site: src/main.trn:58:13-58:50 */) })
         );
         map_grid = terrane_collection_support::Map::<
             String,
@@ -376,62 +425,62 @@ fn main() {
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_map_key_22 =
             &String::from("second"); let __terrane_index_place_23 =
             __terrane_raised(map_grid.get(__terrane_map_key_22)
-            .ok_or(terrane_collection_support::MissingKey), 21 /* terrane-site: src/main.trn:50:24-50:42 */); let __terrane_map_key_24 =
+            .ok_or(terrane_collection_support::MissingKey), 22 /* terrane-site: src/main.trn:60:24-60:42 */); let __terrane_map_key_24 =
             &String::from("left"); let __terrane_index_place_25 =
             __terrane_raised(__terrane_index_place_23.get(__terrane_map_key_24)
-            .ok_or(terrane_collection_support::MissingKey), 22 /* terrane-site: src/main.trn:50:24-50:50 */); let __terrane_native_reference_0 = &*
+            .ok_or(terrane_collection_support::MissingKey), 23 /* terrane-site: src/main.trn:60:24-60:50 */); let __terrane_native_reference_0 = &*
             __terrane_index_place_25; let __terrane_map_key_26 = &String::from("first");
             let __terrane_index_place_27 = __terrane_raised(map_grid
             .get(__terrane_map_key_26).ok_or(terrane_collection_support::MissingKey),
-            23 /* terrane-site: src/main.trn:50:52-50:69 */); let __terrane_map_key_28
+            24 /* terrane-site: src/main.trn:60:52-60:69 */); let __terrane_map_key_28
             = &String::from("right"); let __terrane_index_place_29 =
             __terrane_raised(__terrane_index_place_27.get(__terrane_map_key_28)
-            .ok_or(terrane_collection_support::MissingKey), 24 /* terrane-site: src/main.trn:50:52-50:78 */); let __terrane_native_reference_1 = &*
+            .ok_or(terrane_collection_support::MissingKey), 25 /* terrane-site: src/main.trn:60:52-60:78 */); let __terrane_native_reference_1 = &*
             __terrane_index_place_29;
             __terrane_raised(join_text(__terrane_native_reference_0,
-            __terrane_native_reference_1), 25 /* terrane-site: src/main.trn:50:13-50:78 */) })
+            __terrane_native_reference_1), 26 /* terrane-site: src/main.trn:60:13-60:78 */) })
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(same_sequence((&values)
-            .as_vec(), (&values).as_vec()), 26 /* terrane-site: src/main.trn:51:13-51:42 */))
+            .as_vec(), (&values).as_vec()), 27 /* terrane-site: src/main.trn:61:13-61:42 */))
         );
         values_copy = values.clone();
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(same_sequence((&values)
-            .as_vec(), (&values_copy).as_vec()), 27 /* terrane-site: src/main.trn:53:13-53:47 */))
+            .as_vec(), (&values_copy).as_vec()), 28 /* terrane-site: src/main.trn:63:13-63:47 */))
         );
         {
             let __terrane_index = __terrane_raised(
                 terrane_collection_support::index_from_int(
                     &terrane_int_support::Int::from(0_i128),
                 ),
-                28 /* terrane-site: src/main.trn:54:5-54:31 */,
+                29 /* terrane-site: src/main.trn:64:5-64:31 */,
             );
             let __terrane_value = String::from("changed list");
             let _ = __terrane_raised(
                 values.set(__terrane_index, __terrane_value),
-                28 /* terrane-site: src/main.trn:54:5-54:31 */,
+                29 /* terrane-site: src/main.trn:64:5-64:31 */,
             );
         }
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(same_sequence((&values)
-            .as_vec(), (&values_copy).as_vec()), 29 /* terrane-site: src/main.trn:55:13-55:47 */))
+            .as_vec(), (&values_copy).as_vec()), 30 /* terrane-site: src/main.trn:65:13-65:47 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            30 /* terrane-site: src/main.trn:56:19-56:20 */); __terrane_raised(values
-            .get_or_error(__terrane_index), 31 /* terrane-site: src/main.trn:56:12-56:21 */) })
+            31 /* terrane-site: src/main.trn:66:19-66:20 */); __terrane_raised(values
+            .get_or_error(__terrane_index), 32 /* terrane-site: src/main.trn:66:12-66:21 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            32 /* terrane-site: src/main.trn:57:24-57:25 */);
+            33 /* terrane-site: src/main.trn:67:24-67:25 */);
             __terrane_raised(values_copy.get_or_error(__terrane_index),
-            33 /* terrane-site: src/main.trn:57:12-57:26 */) })
+            34 /* terrane-site: src/main.trn:67:12-67:26 */) })
         );
         names = terrane_collection_support::List::<
             String,
@@ -443,19 +492,19 @@ fn main() {
             .length())), String::from(" "), terrane_scalar_support::scalar_text(&{ let
             __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
-            34 /* terrane-site: src/main.trn:60:39-60:40 */); __terrane_raised(updated
-            .get_or_error(__terrane_index), 35 /* terrane-site: src/main.trn:60:31-60:41 */) })
+            35 /* terrane-site: src/main.trn:70:39-70:40 */); __terrane_raised(updated
+            .get_or_error(__terrane_index), 36 /* terrane-site: src/main.trn:70:31-70:41 */) })
         );
         add_name(&mut names, String::from("Dora"));
         println!(
             "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
-            36 /* terrane-site: src/main.trn:62:18-62:19 */); __terrane_raised(names
-            .get_or_error(__terrane_index), 37 /* terrane-site: src/main.trn:62:12-62:20 */) }), String::from(" "),
+            37 /* terrane-site: src/main.trn:72:18-72:19 */); __terrane_raised(names
+            .get_or_error(__terrane_index), 38 /* terrane-site: src/main.trn:72:12-72:20 */) }), String::from(" "),
             terrane_scalar_support::scalar_text(&{ let __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
-            38 /* terrane-site: src/main.trn:62:35-62:36 */); __terrane_raised(updated
-            .get_or_error(__terrane_index), 39 /* terrane-site: src/main.trn:62:27-62:37 */) })
+            39 /* terrane-site: src/main.trn:72:35-72:36 */); __terrane_raised(updated
+            .get_or_error(__terrane_index), 40 /* terrane-site: src/main.trn:72:27-72:37 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
@@ -465,15 +514,15 @@ fn main() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "native-read-witness",
             "witness::same_generic")) }; Ok:: < _, crate ::TerraneForeignError > (value)
-            } } (), 40 /* terrane-site: src/main.trn:63:13-63:37 */))
+            } } (), 41 /* terrane-site: src/main.trn:73:13-73:37 */))
         );
         native = __terrane_raised(
             terrane_static_trn_5265636f7264_new(),
-            41 /* terrane-site: src/main.trn:64:14-64:26 */,
+            42 /* terrane-site: src/main.trn:74:14-74:26 */,
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_text(&native
-            .text, &native.text), 42 /* terrane-site: src/main.trn:65:13-65:48 */))
+            .text, &native.text), 43 /* terrane-site: src/main.trn:75:13-75:48 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
@@ -483,54 +532,46 @@ fn main() {
             Ok(result) => result ?, Err(payload) => return Err(crate
             ::__terrane_dependency_panic(payload, "native-read-witness",
             "witness::Record::same")) }; Ok:: < _, crate ::TerraneForeignError > (value)
-            } } (), 43 /* terrane-site: src/main.trn:66:13-66:37 */))
+            } } (), 44 /* terrane-site: src/main.trn:76:13-76:37 */))
         );
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_5265636f7264_inspect(&item
-            .text, &item.text), 44 /* terrane-site: src/main.trn:67:13-67:50 */))
+            .text, &item.text), 45 /* terrane-site: src/main.trn:77:13-77:50 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_future = same_after_yield(&item.text, &item.text); async move {
-            __terrane_raised_err(__terrane_future. await, 45 /* terrane-site: src/main.trn:68:18-68:56 */) } }). await, 45 /* terrane-site: src/main.trn:68:18-68:56 */))
+            let __terrane_shared_argument_0 = &item.text; let __terrane_shared_argument_1
+            = &item.text; { let __terrane_future =
+            same_after_yield(__terrane_shared_argument_0, __terrane_shared_argument_1);
+            async move { __terrane_raised_err(__terrane_future. await,
+            46 /* terrane-site: src/main.trn:78:18-78:56 */) } } }). await,
+            46 /* terrane-site: src/main.trn:78:18-78:56 */))
         );
         copy = native.clone();
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = native.update();
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "native-read-witness",
-                                    "witness::Record::update",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
+        {
+            match &mut native {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| __terrane_receiver.update()),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
+                                payload,
+                                "native-read-witness",
+                                "witness::Record::update",
+                            )),
+                        47 /* terrane-site: src/main.trn:80:5-80:19 */,
+                    )
                 }
-            }(),
-            46 /* terrane-site: src/main.trn:70:5-70:19 */,
-        );
+            }
+        };
         println!("{}", terrane_scalar_support::scalar_text(&native.text));
         println!("{}", terrane_scalar_support::scalar_text(&copy.text));
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
             = text.clone(); __terrane_raised(owned_text(__terrane_conversion_input_0),
-            47 /* terrane-site: src/main.trn:73:13-73:29 */) })
+            48 /* terrane-site: src/main.trn:83:13-83:29 */) })
         );
         println!("{}", terrane_scalar_support::scalar_text(&text));
         {
@@ -540,17 +581,17 @@ fn main() {
         println!("{}", terrane_scalar_support::scalar_text(&item.text));
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_raised(same_text(&item
-            .text, &item.text), 48 /* terrane-site: src/main.trn:77:13-77:44 */))
+            .text, &item.text), 49 /* terrane-site: src/main.trn:87:13-87:44 */))
         );
         __terrane_raised(
             update_record(&mut native),
-            49 /* terrane-site: src/main.trn:78:5-78:26 */,
+            50 /* terrane-site: src/main.trn:88:5-88:26 */,
         );
         println!("{}", terrane_scalar_support::scalar_text(&native.text));
         println!("{}", terrane_scalar_support::scalar_text(&copy.text));
         reader = std::sync::Arc::new(move |argument_0: String, argument_1: String| __terrane_raised(
             same_text(&argument_0, &argument_1),
-            50 /* terrane-site: src/main.trn:81:14-81:23 */,
+            51 /* terrane-site: src/main.trn:91:14-91:23 */,
         ));
         println!(
             "{}", terrane_scalar_support::scalar_text(&reader(text.clone(), text
@@ -564,17 +605,17 @@ fn main() {
             &shared; let __terrane_native_read_guard_0 = &* __terrane_owner_30.lock()
             .expect("shared reference lock poisoned");
             __terrane_raised(same_text(&__terrane_native_read_guard_0.text,
-            &__terrane_native_read_guard_0.text), 51 /* terrane-site: src/main.trn:84:13-84:48 */) })
+            &__terrane_native_read_guard_0.text), 52 /* terrane-site: src/main.trn:94:13-94:48 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_owner_31 =
             &shared; let __terrane_native_read_guard_0 = &* __terrane_owner_31.lock()
             .expect("shared reference lock poisoned");
             __terrane_raised(same_bytes(&__terrane_native_read_guard_0.data,
-            &__terrane_native_read_guard_0.data), 52 /* terrane-site: src/main.trn:85:13-85:49 */) })
+            &__terrane_native_read_guard_0.data), 53 /* terrane-site: src/main.trn:95:13-95:49 */) })
         );
         pending = {
-            let __terrane_native_value_0 = {
+            let __terrane_native_lender_32 = {
                 let __terrane_snapshot = shared
                     .lock()
                     .expect("shared reference lock poisoned")
@@ -583,22 +624,22 @@ fn main() {
                 __terrane_snapshot
             };
             async move {
-                let __terrane_future = echo_after_yield(&__terrane_native_value_0);
+                let __terrane_future = echo_after_yield(&__terrane_native_lender_32);
                 __terrane_raised_err(
                     __terrane_future.await,
-                    53 /* terrane-site: src/main.trn:86:15-86:44 */,
+                    54 /* terrane-site: src/main.trn:96:15-96:44 */,
                 )
             }
         };
         {
-            let __terrane_owner_32 = &shared;
+            let __terrane_owner_33 = &shared;
             let __terrane_value: String = String::from("replacement before polling");
-            __terrane_owner_32.lock().expect("shared reference lock poisoned").text = __terrane_value;
+            __terrane_owner_33.lock().expect("shared reference lock poisoned").text = __terrane_value;
         }
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await(pending)
-            . await, 54 /* terrane-site: src/main.trn:88:18-88:25 */))
+            . await, 55 /* terrane-site: src/main.trn:98:18-98:25 */))
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_snapshot = shared
@@ -611,7 +652,7 @@ fn main() {
             Box::pin(async move {
                 __terrane_raised(
                     echo_after_yield(&argument_0).await,
-                    55 /* terrane-site: src/main.trn:90:20-90:36 */,
+                    56 /* terrane-site: src/main.trn:100:20-100:36 */,
                 )
             })
         });
@@ -644,21 +685,22 @@ fn main() {
             text))
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_snapshot_0
-            = { let __terrane_snapshot_33 = (* &native.text).clone();
-            __terrane_snapshot_33 };
-            __terrane_raised(join_text(&__terrane_native_snapshot_0,
-            &__terrane_raised(take_text(&mut native), 56 /* terrane-site: src/main.trn:99:38-99:55 */)), 57 /* terrane-site: src/main.trn:99:13-99:56 */) })
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_lender_35 =
+            { let __terrane_snapshot_34 = (* &native.text).clone(); __terrane_snapshot_34
+            }; let __terrane_native_loan_36 = &__terrane_raised(take_text(&mut native),
+            57 /* terrane-site: src/main.trn:109:38-109:55 */);
+            __terrane_raised(join_text(&__terrane_native_lender_35,
+            __terrane_native_loan_36), 58 /* terrane-site: src/main.trn:109:13-109:56 */) })
         );
         {
             let __terrane_value: String = String::from("old receiver");
             native.text = __terrane_value;
         }
         println!(
-            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_receiver_35
-            = { let __terrane_snapshot_34 = (* &native.text).clone();
-            __terrane_snapshot_34 }; let __terrane_string_argument_0 =
-            &__terrane_raised(take_text(&mut native), 58 /* terrane-site: src/main.trn:101:36-101:53 */); __terrane_string_receiver_35
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_string_receiver_38
+            = { let __terrane_snapshot_37 = (* &native.text).clone();
+            __terrane_snapshot_37 }; let __terrane_string_argument_0 =
+            &__terrane_raised(take_text(&mut native), 59 /* terrane-site: src/main.trn:111:36-111:53 */); __terrane_string_receiver_38
             .contains(std::convert::AsRef:: < str >
             ::as_ref(&__terrane_string_argument_0)) })
         );
@@ -666,7 +708,7 @@ fn main() {
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_raised(same_sequence(&native
-            .texts, &native.texts), 59 /* terrane-site: src/main.trn:103:13-103:54 */))
+            .texts, &native.texts), 60 /* terrane-site: src/main.trn:113:13-113:54 */))
         );
         let __terrane_iterable_0 = &native.texts;
         let mut __terrane_iterator_0 = __terrane_iterable_0.iter();
@@ -682,14 +724,14 @@ fn main() {
             argument_1: terrane_collection_support::List<String>|
         __terrane_raised(
             same_sequence(argument_0.as_vec(), argument_1.as_vec()),
-            60 /* terrane-site: src/main.trn:106:19-106:32 */,
+            61 /* terrane-site: src/main.trn:116:19-116:32 */,
         ));
         println!(
             "{}", terrane_scalar_support::scalar_text(&list_reader(values.clone(), values
             .clone()))
         );
         list_inspector = {
-            let receiver = erased;
+            let receiver = erased.clone();
             std::sync::Arc::new(move |
                 argument_0: terrane_collection_support::List<String>,
                 argument_1: terrane_collection_support::List<String>|
@@ -701,12 +743,12 @@ fn main() {
         );
         before = String::from("before replacement");
         pending_value = {
-            let __terrane_native_value_0 = before;
+            let __terrane_native_lender_39 = before;
             async move {
-                let __terrane_future = echo_after_yield(&__terrane_native_value_0);
+                let __terrane_future = echo_after_yield(&__terrane_native_lender_39);
                 __terrane_raised_err(
                     __terrane_future.await,
-                    61 /* terrane-site: src/main.trn:111:21-111:45 */,
+                    62 /* terrane-site: src/main.trn:121:21-121:45 */,
                 )
             }
         };
@@ -714,22 +756,22 @@ fn main() {
         println!(
             "{}",
             terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await(pending_value)
-            . await, 62 /* terrane-site: src/main.trn:113:18-113:31 */))
+            . await, 63 /* terrane-site: src/main.trn:123:18-123:31 */))
         );
         println!("{}", terrane_scalar_support::scalar_text(&before));
         address = __terrane_raised(
             sequence_address((&values).as_vec()),
-            63 /* terrane-site: src/main.trn:115:15-115:39 */,
+            64 /* terrane-site: src/main.trn:125:15-125:39 */,
         );
         pending_list = {
-            let __terrane_native_value_0 = values.clone();
+            let __terrane_native_lender_40 = values.clone();
             async move {
                 let __terrane_future = read_sequence_after_yield(
-                    (&__terrane_native_value_0).as_vec(),
+                    (&__terrane_native_lender_40).as_vec(),
                 );
                 __terrane_raised_err(
                     __terrane_future.await,
-                    64 /* terrane-site: src/main.trn:116:20-116:53 */,
+                    65 /* terrane-site: src/main.trn:126:20-126:53 */,
                 )
             }
         };
@@ -738,17 +780,17 @@ fn main() {
                 terrane_collection_support::index_from_int(
                     &terrane_int_support::Int::from(0_i128),
                 ),
-                65 /* terrane-site: src/main.trn:117:5-117:38 */,
+                66 /* terrane-site: src/main.trn:127:5-127:38 */,
             );
             let __terrane_value = String::from("after retained read");
             let _ = __terrane_raised(
                 values.set(__terrane_index, __terrane_value),
-                65 /* terrane-site: src/main.trn:117:5-117:38 */,
+                66 /* terrane-site: src/main.trn:127:5-127:38 */,
             );
         }
         observed = __terrane_traced(
             __terrane_await(pending_list).await,
-            66 /* terrane-site: src/main.trn:118:22-118:34 */,
+            67 /* terrane-site: src/main.trn:128:22-128:34 */,
         );
         println!(
             "{}",
@@ -759,180 +801,650 @@ fn main() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            67 /* terrane-site: src/main.trn:121:19-121:20 */);
-            __terrane_raised(values.get_or_error(__terrane_index), 68 /* terrane-site: src/main.trn:121:12-121:21 */) })
+            68 /* terrane-site: src/main.trn:131:19-131:20 */);
+            __terrane_raised(values.get_or_error(__terrane_index), 69 /* terrane-site: src/main.trn:131:12-131:21 */) })
         );
         method_input = String::from("before method");
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_future = { let __terrane_call = (&native)
-            .echo_after_yield(&method_input); Box::pin(async move { { let value = crate
-            ::__terrane_dependency_await_unwind(__terrane_call). await .map_err(| payload
-            | crate ::__terrane_dependency_panic(payload, "native-read-witness",
+            let __terrane_native_input_0 = &native; let __terrane_shared_argument_0 =
+            &method_input; { let __terrane_future = { let __terrane_call = crate
+            ::__terrane_dependency_unwind(| | __terrane_native_input_0
+            .echo_after_yield(__terrane_shared_argument_0)); Box::pin(async move { { let
+            value = crate ::__terrane_dependency_await_unwind(__terrane_call,
+            std::convert::identity). await .map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "native-read-witness",
             "witness::Record::echo_after_yield")) ?; Ok:: < _, crate
             ::TerraneForeignError > (value) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 69 /* terrane-site: src/main.trn:123:18-123:55 */) } }). await, 69 /* terrane-site: src/main.trn:123:18-123:55 */))
+            __terrane_raised_err(__terrane_future. await, 70 /* terrane-site: src/main.trn:133:18-133:55 */) } } }). await, 70 /* terrane-site: src/main.trn:133:18-133:55 */))
         );
         method_input = String::from("after method");
         println!("{}", terrane_scalar_support::scalar_text(&method_input));
         println!("{}", terrane_scalar_support::scalar_text(&native.text));
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
-            let __terrane_native_value_0 = { let __terrane_snapshot = shared.lock()
-            .expect("shared reference lock poisoned").text.clone(); __terrane_snapshot };
-            let __terrane_native_future_receiver = &native; async move { let
-            __terrane_future = { let __terrane_call = __terrane_native_future_receiver
-            .echo_after_yield(&__terrane_native_value_0); Box::pin(async move { { let
-            value = crate ::__terrane_dependency_await_unwind(__terrane_call). await
-            .map_err(| payload | crate ::__terrane_dependency_panic(payload,
-            "native-read-witness", "witness::Record::echo_after_yield")) ?; Ok:: < _,
-            crate ::TerraneForeignError > (value) } }) };
-            __terrane_raised_err(__terrane_future. await, 70 /* terrane-site: src/main.trn:127:18-127:54 */) } }). await, 70 /* terrane-site: src/main.trn:127:18-127:54 */))
+            let __terrane_native_future_receiver = &native; let
+            __terrane_native_lender_43 = { let __terrane_owner_41 = &shared; let
+            __terrane_snapshot_42 = (* &__terrane_owner_41.lock()
+            .expect("shared reference lock poisoned").text).clone();
+            __terrane_snapshot_42 }; async move { let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_future_receiver
+            .echo_after_yield(&__terrane_native_lender_43)); Box::pin(async move { { let
+            value = crate ::__terrane_dependency_await_unwind(__terrane_call,
+            std::convert::identity). await .map_err(| payload | crate
+            ::__terrane_dependency_panic(payload, "native-read-witness",
+            "witness::Record::echo_after_yield")) ?; Ok:: < _, crate
+            ::TerraneForeignError > (value) } }) }; __terrane_raised_err(__terrane_future
+            . await, 71 /* terrane-site: src/main.trn:137:18-137:54 */) } }). await,
+            71 /* terrane-site: src/main.trn:137:18-137:54 */))
         );
         println!("{}", terrane_scalar_support::scalar_text(&native.text));
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let
-            __terrane_index_collection_38 = { let __terrane_owner_36 = &shared; let
-            __terrane_snapshot_37 = (* &__terrane_owner_36.lock()
+            __terrane_index_collection_46 = { let __terrane_owner_44 = &shared; let
+            __terrane_snapshot_45 = (* &__terrane_owner_44.lock()
             .expect("shared reference lock poisoned").items).clone();
-            __terrane_snapshot_37 }; let __terrane_index_39 =
+            __terrane_snapshot_45 }; let __terrane_index_47 =
             __terrane_raised(terrane_collection_support::index_from_int(&{ let
             __terrane_snapshot = shared.lock().expect("shared reference lock poisoned").n
-            .clone(); __terrane_snapshot }), 71 /* terrane-site: src/main.trn:129:24-129:46 */); let __terrane_index_place_40 =
-            __terrane_raised(__terrane_index_collection_38.get(__terrane_index_39)
+            .clone(); __terrane_snapshot }), 72 /* terrane-site: src/main.trn:139:24-139:46 */); let __terrane_index_place_48 =
+            __terrane_raised(__terrane_index_collection_46.get(__terrane_index_47)
             .ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_39)),
-            71 /* terrane-site: src/main.trn:129:24-129:46 */); let
-            __terrane_native_reference_0 = &* __terrane_index_place_40;
+            terrane_collection_support::IndexError::from_usize(__terrane_index_47)),
+            72 /* terrane-site: src/main.trn:139:24-139:46 */); let
+            __terrane_native_reference_0 = &* __terrane_index_place_48;
             __terrane_raised(join_text(__terrane_native_reference_0, "tail"),
-            72 /* terrane-site: src/main.trn:129:13-129:54 */) })
+            73 /* terrane-site: src/main.trn:139:13-139:54 */) })
         );
         alias = shared.clone();
         println!(
-            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_snapshot_0
-            = { let __terrane_index_collection_43 = { let __terrane_owner_41 = &shared;
-            let __terrane_snapshot_42 = (* &__terrane_owner_41.lock()
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_lender_55 =
+            { let __terrane_index_collection_51 = { let __terrane_owner_49 = &shared; let
+            __terrane_snapshot_50 = (* &__terrane_owner_49.lock()
             .expect("shared reference lock poisoned").items).clone();
-            __terrane_snapshot_42 }; let __terrane_index_44 =
+            __terrane_snapshot_50 }; let __terrane_index_52 =
             __terrane_raised(terrane_collection_support::index_from_int(&{ let
             __terrane_snapshot = alias.lock().expect("shared reference lock poisoned").n
-            .clone(); __terrane_snapshot }), 73 /* terrane-site: src/main.trn:131:24-131:45 */); let __terrane_index_place_45 =
-            __terrane_raised(__terrane_index_collection_43.get(__terrane_index_44)
+            .clone(); __terrane_snapshot }), 74 /* terrane-site: src/main.trn:141:24-141:45 */); let __terrane_index_place_53 =
+            __terrane_raised(__terrane_index_collection_51.get(__terrane_index_52)
             .ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_44)),
-            73 /* terrane-site: src/main.trn:131:24-131:45 */); let
-            __terrane_snapshot_46 = (* &* __terrane_index_place_45).clone();
-            __terrane_snapshot_46 }; let __terrane_native_snapshot_1 = { let
-            __terrane_owner_47 = &alias; let __terrane_read_guard_48 = __terrane_owner_47
-            .lock().expect("shared reference lock poisoned"); let __terrane_index_49 =
+            terrane_collection_support::IndexError::from_usize(__terrane_index_52)),
+            74 /* terrane-site: src/main.trn:141:24-141:45 */); let
+            __terrane_snapshot_54 = (* &* __terrane_index_place_53).clone();
+            __terrane_snapshot_54 }; let __terrane_native_lender_61 = { let
+            __terrane_owner_56 = &alias; let __terrane_read_guard_57 = __terrane_owner_56
+            .lock().expect("shared reference lock poisoned"); let __terrane_index_58 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            74 /* terrane-site: src/main.trn:131:47-131:61 */); let
-            __terrane_index_place_50 = __terrane_raised(__terrane_read_guard_48.items
-            .get(__terrane_index_49).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_49)),
-            74 /* terrane-site: src/main.trn:131:47-131:61 */); let
-            __terrane_snapshot_51 = (* &* __terrane_index_place_50).clone();
-            __terrane_snapshot_51 };
-            __terrane_raised(join_text(&__terrane_native_snapshot_0,
-            &__terrane_native_snapshot_1), 75 /* terrane-site: src/main.trn:131:13-131:61 */) })
+            75 /* terrane-site: src/main.trn:141:47-141:61 */); let
+            __terrane_index_place_59 = __terrane_raised(__terrane_read_guard_57.items
+            .get(__terrane_index_58).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_58)),
+            75 /* terrane-site: src/main.trn:141:47-141:61 */); let
+            __terrane_snapshot_60 = (* &* __terrane_index_place_59).clone();
+            __terrane_snapshot_60 };
+            __terrane_raised(join_text(&__terrane_native_lender_55,
+            &__terrane_native_lender_61), 76 /* terrane-site: src/main.trn:141:13-141:61 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_snapshot_0
-            = { let __terrane_index_collection_54 = { let __terrane_owner_52 = &shared;
-            let __terrane_snapshot_53 = (* &__terrane_owner_52.lock()
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_lender_68 =
+            { let __terrane_index_collection_64 = { let __terrane_owner_62 = &shared; let
+            __terrane_snapshot_63 = (* &__terrane_owner_62.lock()
             .expect("shared reference lock poisoned").entries).clone();
-            __terrane_snapshot_53 }; let __terrane_map_key_55 = &{ let __terrane_snapshot
+            __terrane_snapshot_63 }; let __terrane_map_key_65 = &{ let __terrane_snapshot
             = alias.lock().expect("shared reference lock poisoned").key.clone();
-            __terrane_snapshot }; let __terrane_index_place_56 =
-            __terrane_raised(__terrane_index_collection_54.get(__terrane_map_key_55)
-            .ok_or(terrane_collection_support::MissingKey), 76 /* terrane-site: src/main.trn:132:24-132:49 */); let __terrane_snapshot_57 = (* &*
-            __terrane_index_place_56).clone(); __terrane_snapshot_57 }; let
-            __terrane_native_snapshot_1 = { let __terrane_owner_58 = &alias; let
-            __terrane_read_guard_59 = __terrane_owner_58.lock()
-            .expect("shared reference lock poisoned"); let __terrane_map_key_60 =
-            &String::from("first"); let __terrane_index_place_61 =
-            __terrane_raised(__terrane_read_guard_59.entries.get(__terrane_map_key_60)
-            .ok_or(terrane_collection_support::MissingKey), 77 /* terrane-site: src/main.trn:132:51-132:73 */); let __terrane_snapshot_62 = (* &*
-            __terrane_index_place_61).clone(); __terrane_snapshot_62 };
-            __terrane_raised(join_text(&__terrane_native_snapshot_0,
-            &__terrane_native_snapshot_1), 78 /* terrane-site: src/main.trn:132:13-132:73 */) })
+            __terrane_snapshot }; let __terrane_index_place_66 =
+            __terrane_raised(__terrane_index_collection_64.get(__terrane_map_key_65)
+            .ok_or(terrane_collection_support::MissingKey), 77 /* terrane-site: src/main.trn:142:24-142:49 */); let __terrane_snapshot_67 = (* &*
+            __terrane_index_place_66).clone(); __terrane_snapshot_67 }; let
+            __terrane_native_lender_74 = { let __terrane_owner_69 = &alias; let
+            __terrane_read_guard_70 = __terrane_owner_69.lock()
+            .expect("shared reference lock poisoned"); let __terrane_map_key_71 =
+            &String::from("first"); let __terrane_index_place_72 =
+            __terrane_raised(__terrane_read_guard_70.entries.get(__terrane_map_key_71)
+            .ok_or(terrane_collection_support::MissingKey), 78 /* terrane-site: src/main.trn:142:51-142:73 */); let __terrane_snapshot_73 = (* &*
+            __terrane_index_place_72).clone(); __terrane_snapshot_73 };
+            __terrane_raised(join_text(&__terrane_native_lender_68,
+            &__terrane_native_lender_74), 79 /* terrane-site: src/main.trn:142:13-142:73 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_snapshot_0
-            = { let __terrane_owner_63 = &shared; let __terrane_read_guard_64 =
-            __terrane_owner_63.lock().expect("shared reference lock poisoned"); let
-            __terrane_index_65 =
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_lender_80 =
+            { let __terrane_owner_75 = &shared; let __terrane_read_guard_76 =
+            __terrane_owner_75.lock().expect("shared reference lock poisoned"); let
+            __terrane_index_77 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            79 /* terrane-site: src/main.trn:133:24-133:39 */); let
-            __terrane_index_place_66 = __terrane_raised(__terrane_read_guard_64.items
-            .get(__terrane_index_65).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_65)),
-            79 /* terrane-site: src/main.trn:133:24-133:39 */); let
-            __terrane_snapshot_67 = (* &* __terrane_index_place_66).clone();
-            __terrane_snapshot_67 }; let __terrane_native_snapshot_1 = { let
-            __terrane_owner_68 = &shared; let __terrane_read_guard_69 =
-            __terrane_owner_68.lock().expect("shared reference lock poisoned"); let
-            __terrane_index_70 =
+            80 /* terrane-site: src/main.trn:143:24-143:39 */); let
+            __terrane_index_place_78 = __terrane_raised(__terrane_read_guard_76.items
+            .get(__terrane_index_77).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_77)),
+            80 /* terrane-site: src/main.trn:143:24-143:39 */); let
+            __terrane_snapshot_79 = (* &* __terrane_index_place_78).clone();
+            __terrane_snapshot_79 }; let __terrane_native_lender_86 = { let
+            __terrane_owner_81 = &shared; let __terrane_read_guard_82 =
+            __terrane_owner_81.lock().expect("shared reference lock poisoned"); let
+            __terrane_index_83 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            80 /* terrane-site: src/main.trn:133:41-133:56 */); let
-            __terrane_index_place_71 = __terrane_raised(__terrane_read_guard_69.items
-            .get(__terrane_index_70).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_70)),
-            80 /* terrane-site: src/main.trn:133:41-133:56 */); let
-            __terrane_snapshot_72 = (* &* __terrane_index_place_71).clone();
-            __terrane_snapshot_72 }; let __terrane_native_snapshot_2 = { let
-            __terrane_owner_73 = &alias; let __terrane_read_guard_74 = __terrane_owner_73
-            .lock().expect("shared reference lock poisoned"); let __terrane_index_75 =
+            81 /* terrane-site: src/main.trn:143:41-143:56 */); let
+            __terrane_index_place_84 = __terrane_raised(__terrane_read_guard_82.items
+            .get(__terrane_index_83).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_83)),
+            81 /* terrane-site: src/main.trn:143:41-143:56 */); let
+            __terrane_snapshot_85 = (* &* __terrane_index_place_84).clone();
+            __terrane_snapshot_85 }; let __terrane_native_lender_92 = { let
+            __terrane_owner_87 = &alias; let __terrane_read_guard_88 = __terrane_owner_87
+            .lock().expect("shared reference lock poisoned"); let __terrane_index_89 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            81 /* terrane-site: src/main.trn:133:58-133:72 */); let
-            __terrane_index_place_76 = __terrane_raised(__terrane_read_guard_74.items
-            .get(__terrane_index_75).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_75)),
-            81 /* terrane-site: src/main.trn:133:58-133:72 */); let
-            __terrane_snapshot_77 = (* &* __terrane_index_place_76).clone();
-            __terrane_snapshot_77 }; let __terrane_native_snapshot_3 = { let
-            __terrane_owner_78 = &alias; let __terrane_read_guard_79 = __terrane_owner_78
-            .lock().expect("shared reference lock poisoned"); let __terrane_index_80 =
+            82 /* terrane-site: src/main.trn:143:58-143:72 */); let
+            __terrane_index_place_90 = __terrane_raised(__terrane_read_guard_88.items
+            .get(__terrane_index_89).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_89)),
+            82 /* terrane-site: src/main.trn:143:58-143:72 */); let
+            __terrane_snapshot_91 = (* &* __terrane_index_place_90).clone();
+            __terrane_snapshot_91 }; let __terrane_native_lender_98 = { let
+            __terrane_owner_93 = &alias; let __terrane_read_guard_94 = __terrane_owner_93
+            .lock().expect("shared reference lock poisoned"); let __terrane_index_95 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
-            82 /* terrane-site: src/main.trn:133:74-133:88 */); let
-            __terrane_index_place_81 = __terrane_raised(__terrane_read_guard_79.items
-            .get(__terrane_index_80).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_80)),
-            82 /* terrane-site: src/main.trn:133:74-133:88 */); let
-            __terrane_snapshot_82 = (* &* __terrane_index_place_81).clone();
-            __terrane_snapshot_82 };
-            __terrane_raised(join_four(&__terrane_native_snapshot_0,
-            &__terrane_native_snapshot_1, &__terrane_native_snapshot_2,
-            &__terrane_native_snapshot_3), 83 /* terrane-site: src/main.trn:133:13-133:88 */) })
+            83 /* terrane-site: src/main.trn:143:74-143:88 */); let
+            __terrane_index_place_96 = __terrane_raised(__terrane_read_guard_94.items
+            .get(__terrane_index_95).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_95)),
+            83 /* terrane-site: src/main.trn:143:74-143:88 */); let
+            __terrane_snapshot_97 = (* &* __terrane_index_place_96).clone();
+            __terrane_snapshot_97 };
+            __terrane_raised(join_four(&__terrane_native_lender_80,
+            &__terrane_native_lender_86, &__terrane_native_lender_92,
+            &__terrane_native_lender_98), 84 /* terrane-site: src/main.trn:143:13-143:88 */) })
         );
         println!(
-            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_snapshot_0
-            = { let __terrane_owner_83 = &shared; let __terrane_read_guard_84 =
-            __terrane_owner_83.lock().expect("shared reference lock poisoned"); let
-            __terrane_index_85 =
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_lender_104
+            = { let __terrane_owner_99 = &shared; let __terrane_read_guard_100 =
+            __terrane_owner_99.lock().expect("shared reference lock poisoned"); let
+            __terrane_index_101 =
             __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
-            84 /* terrane-site: src/main.trn:134:24-134:39 */); let
-            __terrane_index_place_86 = __terrane_raised(__terrane_read_guard_84.items
-            .get(__terrane_index_85).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_85)),
-            84 /* terrane-site: src/main.trn:134:24-134:39 */); let
-            __terrane_snapshot_87 = (* &* __terrane_index_place_86).clone();
-            __terrane_snapshot_87 }; let __terrane_index_88 =
+            85 /* terrane-site: src/main.trn:144:24-144:39 */); let
+            __terrane_index_place_102 = __terrane_raised(__terrane_read_guard_100.items
+            .get(__terrane_index_101).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_101)),
+            85 /* terrane-site: src/main.trn:144:24-144:39 */); let
+            __terrane_snapshot_103 = (* &* __terrane_index_place_102).clone();
+            __terrane_snapshot_103 }; let __terrane_index_105 =
             __terrane_raised(terrane_collection_support::index_from_int(&{ let
             __terrane_snapshot = shared.lock().expect("shared reference lock poisoned").n
-            .clone(); __terrane_snapshot }), 85 /* terrane-site: src/main.trn:134:41-134:57 */); let __terrane_index_place_89 =
-            __terrane_raised(values.get(__terrane_index_88).ok_or_else(| |
-            terrane_collection_support::IndexError::from_usize(__terrane_index_88)),
-            85 /* terrane-site: src/main.trn:134:41-134:57 */); let
-            __terrane_native_reference_1 = &* __terrane_index_place_89;
-            __terrane_raised(join_text(&__terrane_native_snapshot_0,
-            __terrane_native_reference_1), 86 /* terrane-site: src/main.trn:134:13-134:57 */) })
+            .clone(); __terrane_snapshot }), 86 /* terrane-site: src/main.trn:144:41-144:57 */); let __terrane_index_place_106 =
+            __terrane_raised(values.get(__terrane_index_105).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_index_105)),
+            86 /* terrane-site: src/main.trn:144:41-144:57 */); let
+            __terrane_native_reference_0 = &* __terrane_index_place_106;
+            __terrane_raised(join_text(&__terrane_native_lender_104,
+            __terrane_native_reference_0), 87 /* terrane-site: src/main.trn:144:13-144:57 */) })
         );
         println!(
             "{}", terrane_scalar_support::scalar_text(&__terrane_await({ let
             __terrane_shared_call_handle = shared.clone();
             Holder::__terrane_shared_async_joined_read(__terrane_shared_call_handle) }).
             await)
+        );
+        original = terrane_collection_support::List::<
+            String,
+        >::new(vec![String::from("one"), String::from("two")]);
+        updated_list = original.clone();
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_raised(same_vector((&original)
+            .as_vec(), (&updated_list).as_vec()), 88 /* terrane-site: src/main.trn:148:13-148:48 */))
+        );
+        {
+            let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+            __terrane_raised(
+                copy_first((&original).as_vec(), __terrane_shared_argument_0),
+                89 /* terrane-site: src/main.trn:149:5-149:39 */,
+            )
+        };
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_raised(same_vector((&original)
+            .as_vec(), (&updated_list).as_vec()), 90 /* terrane-site: src/main.trn:150:13-150:48 */))
+        );
+        {
+            let __terrane_conversion_input_1 = String::from("new");
+            let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+            __terrane_raised(
+                replace_first(__terrane_shared_argument_0, __terrane_conversion_input_1),
+                91 /* terrane-site: src/main.trn:151:5-151:54 */,
+            )
+        };
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_raised(same_vector((&original)
+            .as_vec(), (&updated_list).as_vec()), 92 /* terrane-site: src/main.trn:152:13-152:48 */))
+        );
+        println!(
+            "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            93 /* terrane-site: src/main.trn:153:21-153:22 */);
+            __terrane_raised(original.get_or_error(__terrane_index),
+            94 /* terrane-site: src/main.trn:153:12-153:23 */) }), String::from(" "),
+            terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            95 /* terrane-site: src/main.trn:153:43-153:44 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            96 /* terrane-site: src/main.trn:153:30-153:45 */) })
+        );
+        unique_address = __terrane_raised(
+            sequence_address((&updated_list).as_vec()),
+            97 /* terrane-site: src/main.trn:154:22-154:52 */,
+        );
+        {
+            let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+            __terrane_raised(
+                swap_pair(__terrane_shared_argument_0),
+                98 /* terrane-site: src/main.trn:155:5-155:28 */,
+            )
+        };
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&(__terrane_raised(sequence_address((&updated_list)
+            .as_vec()), 99 /* terrane-site: src/main.trn:156:13-156:43 */) ==
+            unique_address))
+        );
+        println!(
+            "{}{}{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            100 /* terrane-site: src/main.trn:157:25-157:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            101 /* terrane-site: src/main.trn:157:12-157:27 */) }), String::from(" "),
+            terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(1_i128)),
+            102 /* terrane-site: src/main.trn:157:47-157:48 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            103 /* terrane-site: src/main.trn:157:34-157:49 */) })
+        );
+        forward_write(&mut updated_list);
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            104 /* terrane-site: src/main.trn:159:25-159:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            105 /* terrane-site: src/main.trn:159:12-159:27 */) })
+        );
+        {
+            let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+            __terrane_raised(
+                || -> Result<_, crate::TerraneForeignError> {
+                    {
+                        let _ = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| -> Result<
+                                _,
+                                crate::TerraneForeignError,
+                            > {
+                                Ok({
+                                    let _ = (&native).set_first(__terrane_shared_argument_0);
+                                })
+                            }),
+                        ) {
+                            Ok(result) => result?,
+                            Err(payload) => {
+                                return Err(
+                                    crate::__terrane_dependency_panic(
+                                        payload,
+                                        "native-read-witness",
+                                        "witness::Record::set_first",
+                                    ),
+                                );
+                            }
+                        };
+                        Ok::<_, crate::TerraneForeignError>(())
+                    }
+                }(),
+                106 /* terrane-site: src/main.trn:160:5-160:35 */,
+            )
+        };
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            107 /* terrane-site: src/main.trn:161:25-161:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            108 /* terrane-site: src/main.trn:161:12-161:27 */) })
+        );
+        write_list = std::sync::Arc::new(move |
+            argument_0: &mut terrane_collection_support::List<String>,
+            argument_1: String|
+        __terrane_raised(
+            replace_first(argument_0.make_unique(), argument_1),
+            109 /* terrane-site: src/main.trn:162:18-162:31 */,
+        ));
+        write_list(&mut updated_list, String::from("callable"));
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            110 /* terrane-site: src/main.trn:164:25-164:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            111 /* terrane-site: src/main.trn:164:12-164:27 */) })
+        );
+        {
+            let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+            let __terrane_conversion_input_1 = String::from("interface");
+            (&erased).replace(__terrane_shared_argument_0, __terrane_conversion_input_1)
+        };
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            112 /* terrane-site: src/main.trn:166:25-166:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            113 /* terrane-site: src/main.trn:166:12-166:27 */) })
+        );
+        write_interface = {
+            let receiver = erased;
+            std::sync::Arc::new(move |
+                argument_0: &mut terrane_collection_support::List<String>,
+                argument_1: String|
+            receiver.replace(argument_0.make_unique(), argument_1))
+        };
+        write_interface(&mut updated_list, String::from("bound"));
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            114 /* terrane-site: src/main.trn:169:25-169:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            115 /* terrane-site: src/main.trn:169:12-169:27 */) })
+        );
+        __terrane_traced(
+            __terrane_await({
+                    let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+                    let __terrane_shared_argument_1 = String::from("awaited");
+                    {
+                        let __terrane_future = replace_after_yield(
+                            __terrane_shared_argument_0,
+                            __terrane_shared_argument_1,
+                        );
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                116 /* terrane-site: src/main.trn:170:11-170:55 */,
+                            )
+                        }
+                    }
+                })
+                .await,
+            116 /* terrane-site: src/main.trn:170:11-170:55 */,
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            117 /* terrane-site: src/main.trn:171:25-171:26 */);
+            __terrane_raised(updated_list.get_or_error(__terrane_index),
+            118 /* terrane-site: src/main.trn:171:12-171:27 */) })
+        );
+        frozen = updated_list.clone();
+        let __terrane_completion_0: TerraneCompletion<()> = (|| {
+            let __terrane_try_0: TerraneCompletion<()> = (|| {
+                {
+                    let __terrane_shared_argument_0 = (&mut updated_list).make_unique();
+                    __terrane_raised_completion!(
+                        append_failure(__terrane_shared_argument_0),
+                        119 /* terrane-site: src/main.trn:174:9-174:37 */
+                    )
+                };
+                TerraneCompletion::Normal
+            })();
+            match __terrane_try_0 {
+                TerraneCompletion::Return(value) => {
+                    return TerraneCompletion::Return(value);
+                }
+                TerraneCompletion::Break => return TerraneCompletion::Break,
+                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Normal => {}
+                TerraneCompletion::Error(__terrane_error_0) => {
+                    let mut __terrane_handled_0 = false;
+                    if !__terrane_handled_0 {
+                        __terrane_handled_0 = true;
+                        println!(
+                            "{}{}{}",
+                            terrane_scalar_support::scalar_text(&terrane_int_support::Int::from(frozen
+                            .length())), String::from(" "),
+                            terrane_scalar_support::scalar_text(&{ let __terrane_index =
+                            __terrane_raised_completion!(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(2_i128)),
+                            120 /* terrane-site: src/main.trn:176:49-176:50 */);
+                            __terrane_raised_completion!(updated_list
+                            .get_or_error(__terrane_index), 121 /* terrane-site: src/main.trn:176:36-176:51 */) })
+                        );
+                    }
+                    if !__terrane_handled_0 {
+                        return TerraneCompletion::Error(__terrane_error_0);
+                    }
+                }
+            }
+            TerraneCompletion::Normal
+        })();
+        match __terrane_completion_0 {
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Return(value) => return value,
+            TerraneCompletion::Error(error) => __terrane_uncaught(error),
+            TerraneCompletion::Break | TerraneCompletion::Continue => {
+                __terrane_generated_defect("loop control escaped a non-loop try")
+            }
+        }
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&({ let
+            __terrane_conversion_input_0 = original.clone();
+            __terrane_raised(take_vector(__terrane_conversion_input_0),
+            122 /* terrane-site: src/main.trn:177:13-177:34 */) } ==
+            __terrane_raised(sequence_address((&original).as_vec()),
+            123 /* terrane-site: src/main.trn:177:40-177:66 */)))
+        );
+        owned = terrane_collection_support::List::<
+            String,
+        >::new(vec![String::from("last use")]);
+        owned_address = __terrane_raised(
+            sequence_address((&owned).as_vec()),
+            124 /* terrane-site: src/main.trn:179:21-179:44 */,
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&({ let
+            __terrane_conversion_input_0 = owned;
+            __terrane_raised(take_vector(__terrane_conversion_input_0),
+            125 /* terrane-site: src/main.trn:180:13-180:31 */) } == owned_address))
+        );
+        {
+            let __terrane_shared_argument_0 = &mut native.texts;
+            let __terrane_conversion_input_1 = String::from("native field");
+            __terrane_raised(
+                replace_first(__terrane_shared_argument_0, __terrane_conversion_input_1),
+                126 /* terrane-site: src/main.trn:181:5-181:48 */,
+            )
+        };
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_owner_108
+            = terrane_collection_support::List::new((&native.texts).iter().map(|
+            __terrane_field_item | (* __terrane_field_item).clone()).collect()); { let
+            __terrane_index =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            127 /* terrane-site: src/main.trn:182:25-182:26 */);
+            __terrane_raised(__terrane_receiver_owner_108.get_or_error(__terrane_index),
+            128 /* terrane-site: src/main.trn:182:12-182:27 */) } })
+        );
+        {
+            let __terrane_shared_argument_0 = {
+                let __terrane_index = __terrane_raised(
+                    terrane_collection_support::index_from_int(
+                        &terrane_int_support::Int::from(0_i128),
+                    ),
+                    129 /* terrane-site: src/main.trn:183:20-183:29 */,
+                );
+                __terrane_raised(
+                    nested
+                        .get_mut(__terrane_index)
+                        .ok_or_else(|| terrane_collection_support::IndexError::from_usize(
+                            __terrane_index,
+                        )),
+                    129 /* terrane-site: src/main.trn:183:20-183:29 */,
+                )
+            }
+                .make_unique();
+            let __terrane_conversion_input_1 = String::from("nested write");
+            __terrane_raised(
+                replace_first(__terrane_shared_argument_0, __terrane_conversion_input_1),
+                130 /* terrane-site: src/main.trn:183:5-183:45 */,
+            )
+        };
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_receiver_index_109
+            =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            131 /* terrane-site: src/main.trn:184:12-184:21 */);
+            __terrane_raised(((__terrane_receiver_index_109 as i128) < nested.length())
+            .then_some(()).ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_109)),
+            131 /* terrane-site: src/main.trn:184:12-184:21 */); { let __terrane_index
+            =
+            __terrane_raised(terrane_collection_support::index_from_int(&terrane_int_support::Int::from(0_i128)),
+            132 /* terrane-site: src/main.trn:184:22-184:23 */);
+            __terrane_raised(__terrane_raised(nested.get(__terrane_receiver_index_109)
+            .ok_or_else(| |
+            terrane_collection_support::IndexError::from_usize(__terrane_receiver_index_109)),
+            131 /* terrane-site: src/main.trn:184:12-184:21 */)
+            .get_or_error(__terrane_index), 133 /* terrane-site: src/main.trn:184:12-184:24 */) } })
+        );
+        {
+            let __terrane_shared_argument_0 = &mut data;
+            __terrane_raised(
+                append_byte(__terrane_shared_argument_0),
+                134 /* terrane-site: src/main.trn:185:5-185:22 */,
+            )
+        };
+        println!("{}", terrane_scalar_support::scalar_text(&(data.len() as i128)));
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_shared_argument_0
+            = &mut data; __terrane_raised(reset_byte(__terrane_shared_argument_0),
+            135 /* terrane-site: src/main.trn:187:13-187:29 */) })
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_native_loan_110 =
+            &traced(String::from("a")); let __terrane_shared_argument_0 =
+            __terrane_native_loan_110.as_vec(); let __terrane_conversion_input_1 =
+            traced(String::from("b")); let __terrane_native_loan_111 =
+            &traced(String::from("c")); let __terrane_shared_argument_1 =
+            __terrane_native_loan_111.as_vec();
+            __terrane_raised(join_sequences(__terrane_shared_argument_1,
+            __terrane_conversion_input_1, __terrane_shared_argument_0),
+            136 /* terrane-site: src/main.trn:188:13-188:97 */) })
+        );
+        wide = 256;
+        let __terrane_completion_1: TerraneCompletion<()> = (|| {
+            let __terrane_try_1: TerraneCompletion<()> = (|| {
+                println!(
+                    "{}", terrane_scalar_support::scalar_text(&{ let
+                    __terrane_native_loan_112 = &traced(String::from("first")); let
+                    __terrane_conversion_input_1 = terrane_int_support::Int::from(wide as
+                    i128); let __terrane_checked_native_input_1 =
+                    __terrane_raised_completion!(| | -> Result < _, crate
+                    ::TerraneForeignError > { Ok(terrane_int_support::coerce:: < u8 >
+                    (&__terrane_conversion_input_1).map_err(| error | crate
+                    ::TerraneForeignError(crate ::TerraneRaised::raised(error, crate
+                    ::TERRANE_NO_SITE))) ?) } (), 137 /* terrane-site: src/main.trn:191:57-191:61 */); let __terrane_native_loan_113 =
+                    &traced(String::from("last")); __terrane_raised_completion!(| | ->
+                    Result < _, crate ::TerraneForeignError > { { let value = match
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result <
+                    _, crate ::TerraneForeignError > { Ok((&native)
+                    .read_checked(__terrane_native_loan_112.as_vec(),
+                    __terrane_checked_native_input_1, __terrane_native_loan_113
+                    .as_vec())) })) { Ok(result) => result ?, Err(payload) => return
+                    Err(crate ::__terrane_dependency_panic(payload,
+                    "native-read-witness", "witness::Record::read_checked")) }; Ok:: < _,
+                    crate ::TerraneForeignError > (value) } } (), 138 /* terrane-site: src/main.trn:191:17-191:79 */) })
+                );
+                TerraneCompletion::Normal
+            })();
+            match __terrane_try_1 {
+                TerraneCompletion::Return(value) => {
+                    return TerraneCompletion::Return(value);
+                }
+                TerraneCompletion::Break => return TerraneCompletion::Break,
+                TerraneCompletion::Continue => return TerraneCompletion::Continue,
+                TerraneCompletion::Normal => {}
+                TerraneCompletion::Error(__terrane_error_1) => {
+                    let mut __terrane_handled_1 = false;
+                    if !__terrane_handled_1
+                        && __terrane_error_1.kind
+                            == TerraneErrorKind::IntegerConversionOverflow
+                    {
+                        __terrane_handled_1 = true;
+                        println!("{}", String::from("overflow"));
+                    }
+                    if !__terrane_handled_1 {
+                        return TerraneCompletion::Error(__terrane_error_1);
+                    }
+                }
+            }
+            TerraneCompletion::Normal
+        })();
+        match __terrane_completion_1 {
+            TerraneCompletion::Normal => {}
+            TerraneCompletion::Return(value) => return value,
+            TerraneCompletion::Error(error) => __terrane_uncaught(error),
+            TerraneCompletion::Break | TerraneCompletion::Continue => {
+                __terrane_generated_defect("loop control escaped a non-loop try")
+            }
+        }
+        tokens = __terrane_raised(
+            tickets(),
+            139 /* terrane-site: src/main.trn:194:14-194:22 */,
+        );
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_raised(check_tickets((&tokens)
+            .as_vec()), 140 /* terrane-site: src/main.trn:195:13-195:34 */))
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
+            let __terrane_shared_argument_0 = (&tokens).as_vec(); { let __terrane_future
+            = check_after_yield(__terrane_shared_argument_0); async move {
+            __terrane_raised_err(__terrane_future. await, 141 /* terrane-site: src/main.trn:196:18-196:43 */) } } }). await, 141 /* terrane-site: src/main.trn:196:18-196:43 */))
+        );
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({
+            let __terrane_native_future_argument_0 = (&tokens).as_vec(); let
+            __terrane_native_lender_116 = { let __terrane_owner_114 = &shared; let
+            __terrane_snapshot_115 = (* &__terrane_owner_114.lock()
+            .expect("shared reference lock poisoned").text).clone();
+            __terrane_snapshot_115 }; async move { let __terrane_future =
+            check_both_after_yield(__terrane_native_future_argument_0,
+            &__terrane_native_lender_116); __terrane_raised_err(__terrane_future. await,
+            142 /* terrane-site: src/main.trn:197:18-197:61 */) } }). await,
+            142 /* terrane-site: src/main.trn:197:18-197:61 */))
+        );
+        {
+            let __terrane_shared_argument_0 = (&mut tokens).make_unique_storage();
+            __terrane_raised(
+                add_ticket(__terrane_shared_argument_0),
+                143 /* terrane-site: src/main.trn:198:5-198:23 */,
+            )
+        };
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0
+            = tokens; __terrane_raised(take_tickets(__terrane_conversion_input_0),
+            144 /* terrane-site: src/main.trn:199:13-199:33 */) })
+        );
+        retained_tokens = __terrane_raised(
+            tickets(),
+            145 /* terrane-site: src/main.trn:200:23-200:31 */,
+        );
+        pending_tickets = {
+            let __terrane_native_lender_117 = retained_tokens;
+            async move {
+                let __terrane_future = check_after_yield(
+                    (&__terrane_native_lender_117).as_vec(),
+                );
+                __terrane_raised_err(
+                    __terrane_future.await,
+                    146 /* terrane-site: src/main.trn:201:23-201:57 */,
+                )
+            }
+        };
+        println!(
+            "{}",
+            terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await(pending_tickets)
+            . await, 147 /* terrane-site: src/main.trn:202:18-202:33 */))
         );
     });
 }

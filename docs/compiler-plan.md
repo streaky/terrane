@@ -840,13 +840,13 @@ converge on that function's producer type.
 
 That producer may flow through same-type local bindings, projected calls, ordinary helpers,
 branches, and homogeneous scoped child lists inside one invocation. It may borrow the callback's
-lender parameter but not an ordinary callback-local value. The source spelling
-`host-invocation-scoped-native` explicitly requests this compiler-managed, non-storable native
-value category until destination-driven result inference is available. Unresolved source parameter
-types, mixed native list elements, storage escape, capture, suspension, region mixing, and
-unauthorized return are source errors. Distinct native return types and exact higher-ranked
-anonymous or capturing callbacks remain open work; the compiler declines them rather than
-inferring a helper ABI or cloning an environment on every invocation.
+lender parameter but not an ordinary callback-local value. A named synchronous helper or
+callback omits the result annotation when its explicit value returns or a selected callback
+contract establish an exact invocation-scoped result. Ordinary owned results still require a
+declared type. A final call statement is not a return. Unresolved source parameter types,
+mixed native list elements, storage escape, capture, suspension, region mixing, and unauthorized
+return are source errors. Distinct native return types and exact higher-ranked anonymous or
+capturing callbacks remain open work.
 
 `projected-invocation-scoped-callback` exercises the supported direct, nested, same-type branching,
 helper, bound-and-wrapped return, bound helper-return forwarding, distinct nested-callee producer,

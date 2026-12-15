@@ -1,7 +1,7 @@
 use super::InvocationSite;
 use crate::lowering::emitter::members::GuardScope;
 use crate::lowering::prelude::*;
-use crate::rust_interop::projection::{ProjectedFunction, native_binding::NativeExecution};
+use crate::rust_interop::projection::{NativeDispatch, NativeInvocation};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallableField {
@@ -13,11 +13,7 @@ pub(super) struct TargetContext<'a> {
     pub(super) contract: Option<&'a FunctionContract>,
     pub(super) native_macro_path: Option<&'a str>,
     pub(super) callable_field: Option<CallableField>,
-    /// Declared operation: use its native path, owner, and owner generic binders.
-    pub(super) operation: Option<&'a crate::rust_interop::projection::ProjectedFunction>,
-    /// Receiver-lifetime-instantiated operation for this invocation's ABI.
-    pub(super) projected_function: Option<&'a crate::rust_interop::projection::ProjectedFunction>,
-    pub(super) target_path: Option<&'a str>,
+    pub(super) projected_function: Option<&'a NativeInvocation>,
     pub(super) specialization: Option<&'a crate::semantics::ProjectedCallSpecialization>,
     pub(super) shared_async_receiver: bool,
     pub(super) guarded_method_receiver: Option<&'a (String, String)>,
@@ -54,14 +50,13 @@ impl Emitter<'_> {
             contract,
             native_macro_path,
             callable_field,
-            operation,
             projected_function,
-            target_path,
             specialization,
             shared_async_receiver,
             guarded_method_receiver,
             native_owned_argument_future,
         } = *context;
+        let target_path = projected_function.map(|function| function.target_path.as_str());
         let projected_static_owner = contract.as_ref().and_then(|contract| {
             let owner = contract.owner.as_deref()?;
             let unit = self.package.units.iter().find(|unit| {
@@ -75,30 +70,36 @@ impl Emitter<'_> {
             )
         });
         let mut native_member_receiver = None;
-        let expression_scoped_receiver = projected_function.is_some()
-            && callee.kind == SyntaxKind::MemberExpression
-            && callee.children.first().is_some_and(|receiver| {
-                matches!(
-                    self.value_type(receiver),
-                    Some(ValueType::InvocationScopedNative {
-                        expression_scoped: true,
-                        ..
-                    })
-                )
-            });
+        let native_receiver = callee.children.first().filter(|_| {
+            projected_function.is_some() && callee.kind == SyntaxKind::MemberExpression
+        });
+        let chain_receiver =
+            native_receiver.is_some_and(|receiver| self.unclosed_native_graph(receiver));
+        let expression_scoped_receiver = native_receiver.is_some_and(|receiver| {
+            matches!(
+                self.value_type(receiver),
+                Some(ValueType::InvocationScopedNative {
+                    expression_scoped: true,
+                    ..
+                })
+            )
+        });
         // Source receiver/argument evaluation belongs to the caller's error/async
         // context, not inside the native call's synchronous panic catcher.
+        let stage_future_receiver = !chain_receiver
+            && !native_owned_argument_future
+            && self.package.profile.panic != crate::package::PanicProfile::Abort
+            && projected_function.is_some_and(|function| !function.immediate());
         let stage_native_inputs = native_macro_path.is_none()
-            && projected_function.is_some_and(|function| {
-                function.native_execution() == NativeExecution::Immediate
-                    && function.chain_role.is_none()
-            })
+            && projected_function
+                .is_some_and(|function| function.immediate() && function.chain_role.is_none())
             && (arguments.children.iter().any(|argument| {
                 self.contains_await(argument) || self.expression_throws_synchronously(argument)
             }) || (callee.kind == SyntaxKind::MemberExpression
                 && callee.children.first().is_some_and(|receiver| {
                     // Keep temporary-owner borrow graphs in one expression.
-                    !expression_scoped_receiver
+                    !chain_receiver
+                        && !expression_scoped_receiver
                         && (self.contains_await(receiver)
                             || self.expression_throws_synchronously(receiver))
                 })));
@@ -175,7 +176,7 @@ impl Emitter<'_> {
                 .as_ref()
                 .filter(|_| projected_static_owner.is_some())
             {
-                self.projected_static_target(contract, operation, &applied_identity)
+                self.projected_static_target(contract, projected_function, &applied_identity)
             } else {
                 let rust_type = rust_source_type_application(self.package, &applied_identity);
                 format!(
@@ -226,7 +227,7 @@ impl Emitter<'_> {
             && contract.owner.is_none()
         {
             if (specialization.is_some_and(|specialization| specialization.direct_projected_call)
-                || operation.is_some_and(|operation| {
+                || projected_function.is_some_and(|operation| {
                     operation.chain_role == Some(crate::rust_interop::projection::ChainRole::Root)
                 }))
                 && let Some(path) = target_path
@@ -236,7 +237,7 @@ impl Emitter<'_> {
                 function_name(self.package, contract)
             }
         } else if let Some(projected) = projected_function
-            && projected.scoped_await.is_some()
+            && projected.dispatch == NativeDispatch::ScopedAwait
             && let [receiver, _] = callee.children.as_slice()
         {
             let (_, loan) = self.native_receiver_loan(
@@ -244,7 +245,7 @@ impl Emitter<'_> {
                 false,
                 false,
             );
-            native_member_receiver = Some(loan);
+            native_member_receiver = Some(stage_native_input(loan));
             specialization
                 .and_then(|plan| plan.native_target.clone())
                 .expect("immediately awaited native method has a proven target")
@@ -263,7 +264,7 @@ impl Emitter<'_> {
                 .is_some()
         {
             let consuming = projected
-                .native_receiver()
+                .receiver
                 .is_some_and(crate::rust_interop::projection::Receiver::consumes);
             let source = if consuming {
                 self.consuming_native_receiver_expression(receiver)
@@ -279,27 +280,29 @@ impl Emitter<'_> {
                 .expect("descriptor view has a native constructor");
             write!(shared_argument_setup, "{setup}let {view_name} = {view}; ")
                 .expect("writing cannot fail");
-            if let Some(native_path) = &projected.native_path {
+            if let Some(native_path) = projected.native_path() {
                 native_member_receiver = Some(if consuming {
                     view_name
                 } else {
                     format!("&{view_name}")
                 });
-                native_path.clone()
+                native_path.to_owned()
             } else {
                 format!("({view_name}).{}", rust_name(&projected.name))
             }
         } else if let [receiver, _member] = callee.children.as_slice()
             && let Some(projected) = projected_function
-            && let Some(native_path) = &projected.native_path
+            && let Some(native_path) = projected.native_path()
         {
             let receiver = crate::semantics::ungrouped_expression(receiver);
-            let stage_receiver = !expression_scoped_receiver
-                && (stage_native_inputs
-                    || (receiver.kind != SyntaxKind::Name
-                        && projected.chain_role.is_none()
-                        && projected.native_execution() == NativeExecution::Immediate));
-            let receiver = match projected.native_receiver() {
+            let stage_receiver = stage_future_receiver
+                || (!chain_receiver
+                    && !expression_scoped_receiver
+                    && (stage_native_inputs
+                        || (receiver.kind != SyntaxKind::Name
+                            && projected.chain_role.is_none()
+                            && projected.immediate())));
+            let receiver = match projected.receiver {
                 Some(
                     mode @ (crate::rust_interop::projection::Receiver::Borrow
                     | crate::rust_interop::projection::Receiver::MutableBorrow),
@@ -360,7 +363,7 @@ impl Emitter<'_> {
                 receiver
             };
             native_member_receiver = Some(receiver);
-            native_path.clone()
+            native_path.to_owned()
         } else if let [receiver, _] = callee.children.as_slice()
             && let Some(
                 crate::rust_interop::projection::ProjectedEnumOperation::SelectOptionalVariant {
@@ -375,17 +378,24 @@ impl Emitter<'_> {
             && expression_scoped_receiver
         {
             let mutable = matches!(
-                projected.native_receiver(),
+                projected.receiver,
                 Some(crate::rust_interop::projection::Receiver::MutableBorrow)
             );
-            // Keep the producer with the terminal in its panic catcher. Checked
-            // argument conversions are already staged before this loan.
+            // A completed scoped producer can propagate an error to its caller.
+            // Only an open chain belongs inside the future constructor's catcher.
             let receiver = self.native_receiver_expression(receiver, mutable);
             let receiver = if native_owned_argument_future {
-                Self::staged_native_future_receiver(
-                    format_args!("&{}({receiver})", if mutable { "mut " } else { "" }),
-                    shared_argument_setup,
-                )
+                Self::staged_native_future_receiver(&receiver, shared_argument_setup)
+            } else if stage_future_receiver {
+                let receiver = if projected
+                    .receiver
+                    .is_some_and(crate::rust_interop::projection::Receiver::consumes)
+                {
+                    receiver
+                } else {
+                    format!("&{}({receiver})", if mutable { "mut " } else { "" })
+                };
+                stage_native_input(receiver)
             } else {
                 receiver
             };
@@ -424,8 +434,7 @@ impl Emitter<'_> {
                 })
         {
             let contract = contract.as_ref().expect("method contract exists");
-            let projected_receiver =
-                projected_function.and_then(ProjectedFunction::native_receiver);
+            let projected_receiver = projected_function.and_then(|operation| operation.receiver);
             let mut receiver_setup = String::new();
             let receiver_expression = if let Some((_, receiver)) = &guarded_method_receiver {
                 receiver.clone()
@@ -531,7 +540,7 @@ impl Emitter<'_> {
             };
             let receiver = if native_owned_argument_future {
                 Self::staged_native_future_receiver(&receiver, shared_argument_setup)
-            } else if stage_native_inputs {
+            } else if stage_future_receiver || (stage_native_inputs && !chain_receiver) {
                 let receiver = if !contract.is_async
                     && projected_receiver
                         == Some(crate::rust_interop::projection::Receiver::MutableBorrow)
@@ -608,8 +617,7 @@ impl Emitter<'_> {
         let native_path_generics = projected_function
             .and_then(|projected| {
                 projected
-                    .native_path
-                    .as_deref()
+                    .native_path()
                     .or(projected.native_owner.as_deref())
             })
             .map_or_default(crate::rust_ir::rust_type_parameter_names);
@@ -683,12 +691,14 @@ impl Emitter<'_> {
         &self,
         name: String,
         node: &SyntaxNode,
-        projected_function: Option<&crate::rust_interop::projection::ProjectedFunction>,
+        projected_function: Option<&NativeInvocation>,
         specialization: Option<&crate::semantics::ProjectedCallSpecialization>,
         native_path_generics: &BTreeSet<String>,
         source_method_application: Option<&SyntaxNode>,
     ) -> String {
-        if projected_function.is_some_and(|function| function.scoped_await.is_some()) {
+        if projected_function
+            .is_some_and(|function| function.dispatch == NativeDispatch::ScopedAwait)
+        {
             // Method binders are inferred from the checked operands, including
             // any binders that occur only in the method's Rust bounds.
             return name;
@@ -702,46 +712,40 @@ impl Emitter<'_> {
                 .enumerate()
                 .filter_map(|(index, argument)| {
                     use crate::rust_interop::projection::ProjectedType;
-                    let projected = projected_function;
-                    let template =
-                        projected.and_then(|function| function.rust_generic_arguments.get(index));
+                    let projected = projected_function?;
+                    let template = projected.rust_generic_arguments.get(index)?;
                     // Concrete UFCS owner arguments already belong to the trait path.
-                    if matches!(template, Some(ProjectedType::Foreign { .. }))
+                    if matches!(template, ProjectedType::Foreign { .. })
                         && projected
-                            .and_then(|function| function.native_path.as_deref())
+                            .native_path()
                             .is_some_and(|path| path.starts_with('<'))
                     {
                         return None;
                     }
                     // `rust_generic_arguments` is the ordered list of actual native
                     // function generics; destination-only owner binders are not turbofish args.
-                    let parameter_name = match template {
-                        Some(ProjectedType::Generic(name)) => Some(name.as_str()),
-                        None => return None,
-                        _ => None,
-                    };
-                    if parameter_name.is_some_and(|name| native_path_generics.contains(name)) {
+                    if let ProjectedType::Generic(name) = template
+                        && native_path_generics.contains(name)
+                    {
                         return None;
                     }
                     let callback_generic = match template {
-                        Some(ProjectedType::Callback { .. }) => true,
-                        Some(ProjectedType::Generic(name)) => projected.is_some_and(|function| {
-                            function.parameters.iter().any(|parameter| {
+                        ProjectedType::Callback { .. } => true,
+                        ProjectedType::Generic(name) => {
+                            projected.parameters.iter().any(|parameter| {
                                 parameter.generic_parameter.as_deref() == Some(name.as_str())
                                     && matches!(parameter.ty, ProjectedType::Callback { .. })
                             })
-                        }),
+                        }
                         _ => false,
                     };
                     let native = argument.rust_type();
                     Some(
                         if callback_generic
-                            || projected.is_some_and(|function| {
-                                function
-                                    .generic_parameters
-                                    .iter()
-                                    .any(|parameter| parameter.name == native)
-                            })
+                            || projected
+                                .generic_parameters
+                                .iter()
+                                .any(|parameter| parameter.name == native)
                         {
                             "_".to_owned()
                         } else {

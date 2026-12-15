@@ -3,6 +3,7 @@ use super::{
     prelude::*,
     types::ungrouped_expression,
 };
+use crate::rust_interop::projection::NativeOperation;
 mod callable_captures;
 #[cfg(test)]
 mod evaluation_tests;
@@ -16,6 +17,53 @@ use exclusive_loans::{
 };
 use lifetime_ends::LifetimeEnds;
 use reference_uses::ReferenceUses;
+
+// An escaping read owns its lender. In particular, a non-Clone list must
+// transfer, even when the future eventually passes only a slice to Rust.
+fn retains_sequence(
+    unit: &SemanticUnit,
+    call: Span,
+    asynchronous: bool,
+    parameter: &crate::rust_interop::projection::ProjectedParameter,
+) -> bool {
+    asynchronous && parameter.borrows_sequence() && !immediate_await(unit, &unit.tree.root, call)
+}
+
+fn native_loan(
+    unit: &SemanticUnit,
+    call: Span,
+    function: Option<&NativeOperation>,
+    index: usize,
+) -> Option<ReferenceAuthority> {
+    let function = function?;
+    let parameter = function.parameters.get(index)?;
+    if !parameter.borrowed || retains_sequence(unit, call, function.is_async(), parameter) {
+        return None;
+    }
+    Some(if parameter.mutable_borrow {
+        ReferenceAuthority::Exclusive
+    } else {
+        ReferenceAuthority::ReadOnly
+    })
+}
+
+pub(super) fn immediate_await(unit: &SemanticUnit, ancestor: &SyntaxNode, call: Span) -> bool {
+    if ancestor.kind == SyntaxKind::UnaryExpression
+        && unary_operator_text(unit, ancestor).as_deref() == Some("await")
+        && ancestor
+            .children
+            .last()
+            .is_some_and(|operand| ungrouped_expression(operand).span == call)
+    {
+        return true;
+    }
+    ancestor.children.iter().any(|child| {
+        child.span.start <= call.start
+            && call.end <= child.span.end
+            && child.span != call
+            && immediate_await(unit, child, call)
+    })
+}
 
 fn requires_noncopyable_projection_access(
     package: &SemanticPackage,
@@ -773,7 +821,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 crate::syntax::call_is_unsafe(node),
             );
             if let Some(function) = projected
-                && (function.is_async || function.into_future)
+                && !function.immediate()
                 && function.receiver.is_some()
                 && !function
                     .receiver
@@ -865,11 +913,14 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 {
                     validate_async_receiver_field_borrow(unit, receiver)?;
                 }
+                let asynchronous = projected.is_some_and(|function| function.is_async());
                 for (index, parameter) in contract.parameters.iter().enumerate() {
-                    let borrowed = projected
-                        .and_then(|function| function.parameters.get(index))
-                        .is_some_and(|parameter| parameter.borrowed)
-                        || parameter.element_value_type().is_some_and(|value_type| {
+                    let native = projected.and_then(|function| function.parameters.get(index));
+                    let retained = native.is_some_and(|parameter| {
+                        retains_sequence(unit, node.span, asynchronous, parameter)
+                    });
+                    let borrowed = native.is_some_and(|parameter| parameter.borrowed)
+                        || parameter.value_type.as_ref().is_some_and(|value_type| {
                             matches!(
                                 value_type,
                                 ValueType::Reference(_)
@@ -878,7 +929,35 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                             )
                         });
                     if let Some(value) = argument_for_parameter(unit, arguments, contract, index) {
-                        if borrowed {
+                        if let Some(parameter) = native
+                            && parameter.mutable_borrow
+                            && parameter.borrows_sequence()
+                            && asynchronous
+                            && (retained || observation_needs_guard(package, unit, value))
+                        {
+                            return Err(failure(
+                                &unit.source,
+                                "T0106",
+                                "a writable native sequence needs a stable, guard-free place and an immediate await",
+                                value.span,
+                            ));
+                        }
+                        if retained
+                            && let Some(
+                                ValueType::Reference(inner)
+                                | ValueType::MutableReference(inner)
+                                | ValueType::SharedReference(inner),
+                            ) = unit.inferred_value_type(value)
+                            && !value_type_is_cloneable(package, unit, inner.value_type_ref())
+                        {
+                            return Err(failure(
+                                &unit.source,
+                                "T0135",
+                                "a retained native read cannot copy a move-only list through a reference; await the read immediately or transfer the list",
+                                value.span,
+                            ));
+                        }
+                        if borrowed && !retained {
                             validate_async_field_borrow(package, unit, value)?;
                         } else {
                             validate_field_snapshot(package, unit, value)?;
@@ -1523,16 +1602,7 @@ pub(super) fn validate_moves(package: &SemanticPackage) -> Result<(), SemanticFa
                 ) else {
                     continue;
                 };
-                let projected_parameter = projected.and_then(|function| {
-                    name.and_then(|name| {
-                        function
-                            .parameters
-                            .iter()
-                            .find(|candidate| candidate.name == node_text(&unit.source, name))
-                    })
-                    .or_else(|| function.parameters.get(index))
-                });
-                if projected_parameter.is_some_and(|parameter| parameter.borrowed) {
+                if native_loan(unit, node.span, projected, index).is_some() {
                     continue;
                 }
                 let Some(expected) = parameter.element_value_type() else {
@@ -2321,10 +2391,8 @@ fn call_argument_is_borrowed(
                                     ty,
                                     ValueType::Reference(_) | ValueType::MutableReference(_)
                                 )
-                            }) || projected
-                                .as_ref()
-                                .and_then(|function| function.parameters.get(parameter_index))
-                                .is_some_and(|parameter| parameter.borrowed))
+                            }) || native_loan(unit, call.span, projected, parameter_index)
+                                .is_some())
                     },
                 )
             });
@@ -2401,19 +2469,7 @@ fn direct_call_argument_borrow_authority(
                         .element_value_type()
                         .as_ref()
                         .and_then(authority)
-                        .or_else(|| {
-                            projected
-                                .as_ref()
-                                .and_then(|function| function.parameters.get(parameter_index))
-                                .filter(|parameter| parameter.borrowed)
-                                .map(|parameter| {
-                                    if parameter.mutable_borrow {
-                                        ReferenceAuthority::Exclusive
-                                    } else {
-                                        ReferenceAuthority::ReadOnly
-                                    }
-                                })
-                        })
+                        .or_else(|| native_loan(unit, call.span, projected, parameter_index))
                 })
         } else {
             callable_parameters
@@ -5491,9 +5547,10 @@ fn captured_native_value_move(
                 let native_parameter = selected
                     .and_then(|selected| selected.projected_parameters.get(index))
                     .or_else(|| projected.parameters.get(index));
-                if native_parameter.is_some_and(
-                    crate::rust_interop::projection::ProjectedParameter::borrows_argument,
-                ) || parameter.element_value_type().is_some_and(|ty| {
+                if native_parameter.is_some_and(|parameter| {
+                    parameter.borrows_argument()
+                        && !retains_sequence(unit, node.span, projected.is_async(), parameter)
+                }) || parameter.element_value_type().is_some_and(|ty| {
                     matches!(
                         ty,
                         ValueType::Reference(_)

@@ -2,8 +2,8 @@
 use terrane_interface_ir::native::BindingError;
 
 use super::{
-    ProjectedFunction, Projection,
-    checked_calls::{BoundNativeCall, CallSlot},
+    Projection,
+    checked_calls::{BoundNativeCall, CallSlot, NativeOperation},
     projected_owner_path_matches,
 };
 
@@ -11,8 +11,8 @@ pub(crate) type BoundOperation<'a> = Result<Option<BoundNativeCall<'a>>, Binding
 
 /// Non-invocation consumers can query verified ABI metadata without surfacing
 /// a diagnostic; the call checker reports binding errors at the invocation.
-pub(crate) fn bound_operation(binding: BoundOperation<'_>) -> Option<&ProjectedFunction> {
-    binding.ok().flatten().and_then(BoundNativeCall::projected)
+pub(crate) fn bound_operation(binding: BoundOperation<'_>) -> Option<&NativeOperation> {
+    binding.ok().flatten().and_then(BoundNativeCall::operation)
 }
 
 impl Projection {

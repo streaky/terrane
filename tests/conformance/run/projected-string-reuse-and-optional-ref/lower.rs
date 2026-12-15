@@ -125,65 +125,46 @@ fn parse_twice(text: String) -> terrane_int_support::Int {
     }
 }
 fn sensitive(header: &HeaderValue) -> bool {
-    return __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > { Ok((&*header).is_sensitive()) }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "http",
-                                "http::HeaderValue::is_sensitive",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(value)
+    return {
+        match &*header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.is_sensitive()
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::is_sensitive",
+                        )),
+                    2 /* terrane-site: src/main.trn:20:12-20:32 */,
+                )
             }
-        }(),
-        2 /* terrane-site: src/main.trn:20:12-20:32 */,
-    );
+        }
+    };
 }
 fn mark_sensitive(header: &mut HeaderValue) {
     {
-        let __terrane_conversion_input_0 = true;
-        __terrane_raised(
-            || -> Result<_, crate::TerraneForeignError> {
-                {
-                    let _ = match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| -> Result<
-                            _,
-                            crate::TerraneForeignError,
-                        > {
-                            Ok({
-                                let _ = (*header)
-                                    .set_sensitive(__terrane_conversion_input_0);
-                            })
-                        }),
-                    ) {
-                        Ok(result) => result?,
-                        Err(payload) => {
-                            return Err(
-                                crate::__terrane_dependency_panic(
-                                    payload,
-                                    "http",
-                                    "http::HeaderValue::set_sensitive",
-                                ),
-                            );
-                        }
-                    };
-                    Ok::<_, crate::TerraneForeignError>(())
-                }
-            }(),
-            3 /* terrane-site: src/main.trn:23:5-23:31 */,
-        )
+        let __terrane_arg_0 = true;
+        match &mut *header {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                __terrane_receiver.set_sensitive(__terrane_arg_0)
+                            }),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "http",
+                            "http::HeaderValue::set_sensitive",
+                        )),
+                    3 /* terrane-site: src/main.trn:23:5-23:31 */,
+                )
+            }
+        }
     };
 }
 fn main() {

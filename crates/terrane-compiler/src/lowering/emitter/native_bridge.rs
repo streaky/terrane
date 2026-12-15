@@ -5,19 +5,18 @@ mod invocation;
 mod result;
 mod target;
 
-use std::{borrow::Cow, fmt::Write as _};
+use std::fmt::Write as _;
 
 use terrane_interface_ir::{
     Receiver as PublicReceiver,
-    native::{ArgumentConversion, NativeBinding, NativeTarget},
+    native::{ArgumentConversion, NativeBinding, NativeTarget, ResultConversion},
 };
 
 use super::Emitter;
 use crate::{
     ScalarType,
-    checked_program::expr::CheckedCall,
     lowering::helpers::rust_name,
-    rust_interop::projection::{ProjectedFunction, Receiver, instantiate_receiver_lifetimes},
+    rust_interop::projection::Receiver,
     semantics::{ObjectIdentity, ValueType},
     syntax::{SyntaxKind, SyntaxNode},
 };
@@ -71,11 +70,10 @@ impl Emitter<'_> {
             || !matches!(self.value_type(receiver), Some(ValueType::Reference(_)))
             || !self
                 .unit
-                .checked_projected_call_at(call.span)
+                .checked_invocation_at(call.span)
                 .is_some_and(|operation| {
                     operation.receiver == Some(Receiver::Borrow)
-                        && !operation.is_async
-                        && !operation.into_future
+                        && operation.immediate()
                         && operation.chain_role.is_none()
                         && &operation.result == leaf
                 })
@@ -132,15 +130,11 @@ impl Emitter<'_> {
             };
             write!(setup, "let __terrane_arg_{slot} = {expression}; ").unwrap();
         }
-        let chained = region.is_some();
         let mut call = if let Some(region) = region {
             self.native_regions.push(region);
             let value = self.native_receiver_expression(receiver, mutable);
             format!("({value}).{}(", rust_name(name))
         } else {
-            let borrow = if mutable { "&mut" } else { "&" };
-            let place = place.expect("staged receiver");
-            write!(setup, "let __terrane_receiver = {borrow} ({place}); ").unwrap();
             format!("__terrane_receiver.{}(", rust_name(name))
         };
         for slot in 0..operands.len() {
@@ -161,36 +155,25 @@ impl Emitter<'_> {
                 node,
             );
         }
-        if chained {
+        if let Some(place) = place {
+            // A field getter or index can borrow through a temporary guard.
+            // Keep it alive through the call, but acquire it only after the
+            // operands and outside the dependency's panic boundary.
+            let borrow = if mutable { "&mut" } else { "&" };
+            call = format!("match {borrow} ({place}) {{ __terrane_receiver => {call} }}");
+        } else {
             call = self.finish_native_region(call);
         }
+        if self.discarded_call == Some(node.span) && binding.result() != ResultConversion::Unit {
+            return format!("{{ {setup}let _ = {call}; }}");
+        }
+        if let ResultConversion::WidenInteger(integer) = binding.result() {
+            call = if integer.rust_name().starts_with('u') {
+                format!("terrane_int_support::Int::from_u128(({call}) as u128)")
+            } else {
+                format!("terrane_int_support::Int::from(({call}) as i128)")
+            };
+        }
         format!("{{ {setup}{call} }}")
-    }
-}
-
-impl<'a> CheckedCall<'_, 'a> {
-    pub(super) fn instantiated_operation(
-        &self,
-        emitter: &Emitter<'_>,
-        callee: &SyntaxNode,
-    ) -> Option<Cow<'a, ProjectedFunction>> {
-        let function = self.native?.projected()?;
-        let receiver = callee
-            .children
-            .first()
-            .and_then(|r| emitter.receiver_value_type(r));
-        let Some(ValueType::InvocationScopedNative { rust_type, .. }) = receiver else {
-            return Some(Cow::Borrowed(function));
-        };
-        let arguments = self
-            .specialization
-            .into_iter()
-            .flat_map(|s| &s.substitutions)
-            .map(|(name, ty)| (name.clone(), ty.rust_type()))
-            .collect();
-        Some(
-            instantiate_receiver_lifetimes(function, &rust_type, &arguments)
-                .expect("analyzed native receiver lifetime instantiation"),
-        )
     }
 }

@@ -61,14 +61,11 @@ fn main() {
         2 /* terrane-site: src/main.trn:9:14-9:27 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&returned).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-member-graph-witness",
-        "terrane_member_graph_witness::left::Left::value")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128)) } }
-        (), 3 /* terrane-site: src/main.trn:10:11-10:26 */))
+        "{}", terrane_scalar_support::scalar_text(&{
+        terrane_int_support::Int::from_u128(match &returned { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-member-graph-witness",
+        "terrane_member_graph_witness::left::Left::value")), 3 /* terrane-site: src/main.trn:10:11-10:26 */) } as u128) })
     );
 }

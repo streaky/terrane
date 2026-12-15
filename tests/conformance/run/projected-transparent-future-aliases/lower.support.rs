@@ -509,24 +509,18 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 9] = [
+    pub static SITES: [Site; 6] = [
         /* terrane-site-row: site 0: /app::main (src/main.trn:6:13-6:23) */
         { Site { function: 0, file: 0, line: 6, column: 13, end_line: 6, end_column: 23 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:7:14-7:38) */
-        { Site { function: 0, file: 0, line: 7, column: 14, end_line: 7, end_column: 38 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:7:13-7:45) */
+        /* terrane-site-row: site 1: /app::main (src/main.trn:7:13-7:45) */
         { Site { function: 0, file: 0, line: 7, column: 13, end_line: 7, end_column: 45 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:8:14-8:37) */
-        { Site { function: 0, file: 0, line: 8, column: 14, end_line: 8, end_column: 37 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:8:13-8:44) */
+        /* terrane-site-row: site 2: /app::main (src/main.trn:8:13-8:44) */
         { Site { function: 0, file: 0, line: 8, column: 13, end_line: 8, end_column: 44 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:9:14-9:38) */
-        { Site { function: 0, file: 0, line: 9, column: 14, end_line: 9, end_column: 38 } },
-        /* terrane-site-row: site 6: /app::main (src/main.trn:9:13-9:45) */
+        /* terrane-site-row: site 3: /app::main (src/main.trn:9:13-9:45) */
         { Site { function: 0, file: 0, line: 9, column: 13, end_line: 9, end_column: 45 } },
-        /* terrane-site-row: site 7: /app::main (src/main.trn:10:29-10:53) */
+        /* terrane-site-row: site 4: /app::main (src/main.trn:10:29-10:53) */
         { Site { function: 0, file: 0, line: 10, column: 29, end_line: 10, end_column: 53 } },
-        /* terrane-site-row: site 8: /app::main (src/main.trn:10:23-10:53) */
+        /* terrane-site-row: site 5: /app::main (src/main.trn:10:23-10:53) */
         { Site { function: 0, file: 0, line: 10, column: 23, end_line: 10, end_column: 53 } },
     ];
     #[cold]
@@ -901,20 +895,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             output
         })
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 // Source: <terrane>/projected/deps/terrane-transparent-future-witness.trn
 // Namespace: deps/terrane-transparent-future-witness

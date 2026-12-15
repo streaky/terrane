@@ -1271,7 +1271,7 @@ async fn trial_terrane_effect_await_joined_and_operands(
             dyn for<'run, 'loan> Fn(
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1287,7 +1287,7 @@ async fn trial_terrane_effect_await_joined_and_operands(
             dyn for<'run, 'loan> Fn(
                 &'run String,
                 &'loan String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1308,7 +1308,7 @@ async fn trial_terrane_effect_await_joined_and_operands(
             dyn for<'run, 'loan> Fn(
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -1330,7 +1330,7 @@ async fn trial_terrane_effect_await_joined_and_operands(
                 dyn for<'run, 'loan> Fn(
                     &'run String,
                     &'loan String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -1357,10 +1357,11 @@ async fn trial_terrane_effect_await_joined_and_operands(
                         __terrane_await(match (&__trn_666e, (&a, &b,)) {
                         (TerraneUnionF7S375::Arm0(callable), (__terrane_argument_0,
                         __terrane_argument_1,)) => callable(__terrane_argument_0,
-                        __terrane_argument_1, None), (TerraneUnionF7S375::Arm1(callable),
-                        (__terrane_argument_0, __terrane_argument_1,)) =>
-                        callable(__terrane_argument_0, __terrane_argument_1, None), }).
-                        await, 30 /* terrane-site: tests/integration/effect-await-joined-and-operands/case.trn:20:23-20:33 */
+                        __terrane_argument_1, std::marker::PhantomData),
+                        (TerraneUnionF7S375::Arm1(callable), (__terrane_argument_0,
+                        __terrane_argument_1,)) => callable(__terrane_argument_0,
+                        __terrane_argument_1, std::marker::PhantomData), }). await,
+                        30 /* terrane-site: tests/integration/effect-await-joined-and-operands/case.trn:20:23-20:33 */
                     ),
                 );
             println!(

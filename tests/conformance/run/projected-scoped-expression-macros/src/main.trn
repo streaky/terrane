@@ -2,8 +2,8 @@ namespace app
 from /deps/witness import State, inspect, container as native-container, text as borrowed-text, row as borrowed-row
 from /deps/witness/macros import text as macro-text, row as macro-row, column as macro-column
 from /core/collections import list
-function render host-invocation-scoped-native; state ref State
-    children list of host-invocation-scoped-native = list;
+function render; state ref State
+    children = list;
     for child in ref state.children
         children.append; (render; child)
     try

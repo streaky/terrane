@@ -6,50 +6,58 @@ async fn wait_next(mut sequence: TokioSequence) -> Result<(), TerraneError> {
     let step: terrane_collection_support::AsyncIterationStep<terrane_int_support::Int>;
     step = __terrane_traced_err(
         __terrane_await({
-                let __terrane_future = {
-                    let __terrane_call = (&mut sequence).next();
-                    Box::pin(async move {
-                        match crate::__terrane_dependency_await_unwind(__terrane_call)
-                            .await
-                            .map_err(|payload| crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-sequence-witness",
-                                "terrane_sequence_witness::TokioSequence::next",
-                            ))?
-                        {
-                            Ok(value) => {
-                                Ok(
-                                    match value {
-                                        Some(item) => {
-                                            terrane_collection_support::AsyncIterationStep::item(
-                                                terrane_int_support::Int::from(i128::from(item)),
-                                            )
-                                        }
-                                        None => {
-                                            terrane_collection_support::AsyncIterationStep::end()
-                                        }
-                                    },
+                let __terrane_native_input_0 = &mut sequence;
+                {
+                    let __terrane_future = {
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                            __terrane_native_input_0.next()
+                        });
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                    std::convert::identity,
                                 )
-                            }
-                            Err(error) => {
-                                Err(
-                                    crate::TerraneForeignError(
-                                        crate::TerraneError::custom_raised(
-                                            crate::DescriptorId(2),
-                                            error.to_string(),
-                                            crate::TERRANE_NO_SITE,
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "terrane-sequence-witness",
+                                    "terrane_sequence_witness::TokioSequence::next",
+                                ))?
+                            {
+                                Ok(value) => {
+                                    Ok(
+                                        match value {
+                                            Some(item) => {
+                                                terrane_collection_support::AsyncIterationStep::item(
+                                                    terrane_int_support::Int::from(i128::from(item)),
+                                                )
+                                            }
+                                            None => {
+                                                terrane_collection_support::AsyncIterationStep::end()
+                                            }
+                                        },
+                                    )
+                                }
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
                                         ),
-                                    ),
-                                )
+                                    )
+                                }
                             }
-                        }
-                    })
-                };
-                async move {
-                    __terrane_raised_err(
-                        __terrane_future.await,
-                        0 /* terrane-site: src/main.trn:4:16-4:30 */,
-                    )
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            0 /* terrane-site: src/main.trn:4:16-4:30 */,
+                        )
+                    }
                 }
             })
             .await,

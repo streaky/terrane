@@ -831,6 +831,7 @@ fn checked_call_cannot_rediscover_a_binding() {
 
 #[test]
 fn checked_call_uses_the_published_conversion() {
+    use terrane_interface_ir::native::{ArgumentConversion, NativeScalar};
     let (package, mut projection) = checked_call_fixture();
     let owner = &mut projection.dependencies[0].items[0];
     let ProjectedKind::ForeignType { methods, .. } = &mut owner.kind else {
@@ -853,7 +854,6 @@ fn checked_call_uses_the_published_conversion() {
         panic!("expected a checked scalar method");
     };
     assert_eq!(&**operands, &[(0, ScalarType::Int)]);
-    use terrane_interface_ir::native::{ArgumentConversion, NativeScalar};
     assert_eq!(
         binding.arguments(),
         &[ArgumentConversion::CheckedInteger(NativeScalar::Usize)]
@@ -1014,6 +1014,60 @@ fn published_free_function_rejects_missing_slot() {
 }
 
 #[test]
+fn missing_binding_reports_chain_producer() {
+    use crate::rust_interop::projection::{ProjectedType, Receiver};
+
+    let (package, mut projection) = checked_call_fixture();
+    let counter = &mut projection.dependencies[0].items[0];
+    let ProjectedKind::ForeignType { methods, .. } = &mut counter.kind else {
+        unreachable!()
+    };
+    let mut make = methods[0].clone();
+    make.name = "make".to_owned();
+    make.parameters.clear();
+    make.receiver = None;
+    make.native_owner = None;
+    make.result = ProjectedType::Foreign {
+        name: counter.name.clone(),
+        rust_path: counter.rust_path.clone(),
+        base_rust_path: counter.rust_path.clone(),
+        arguments: Vec::new(),
+    };
+    methods[0].name = "read".to_owned();
+    methods[0].receiver = Some(Receiver::Borrow);
+    methods[0].parameters.clear();
+    methods[0].result = ProjectedType::Bool;
+    projection.dependencies[0].items.push(ProjectedItem {
+        namespace: "/deps/one".to_owned(),
+        name: make.name.clone(),
+        rust_path: "one::make".to_owned(),
+        docs: None,
+        kind: ProjectedKind::Function(make),
+    });
+    projection.checked_calls = Handoff::produce(&projection);
+    projection.interface_inventory = NativeInterfaceInventory::produce(&projection);
+    projection.dependencies[0].items.pop();
+    let mut caller = Package::implicit(
+        "main.trn",
+        "namespace app\nfrom /deps/one import make\nfunction main;\n    print; ((make;).read;)\n"
+            .to_owned(),
+    );
+    caller.rust_dependencies = package.rust_dependencies;
+    let mut wire = serde_json::to_value(&projection.checked_calls).unwrap();
+    analyze_with_projection(&caller, projection.clone()).unwrap();
+
+    // Only the declaration can supply the receiver of `read` now.
+    wire["operations"]["function"]["/deps/one"][""]["make"][0]["binding"] = serde_json::Value::Null;
+    projection.checked_calls = serde_json::from_value(wire).unwrap();
+    let error = analyze_with_projection(&caller, projection).unwrap_err();
+    let diagnostic = &error.diagnostics[0];
+    assert_eq!(diagnostic.code.as_ref(), "T0119");
+    assert_eq!(diagnostic.message, "`make`: missing native binding");
+    let span = diagnostic.primary.unwrap();
+    assert_eq!(&error.source.text()[span.start..span.end], "make");
+}
+
+#[test]
 fn string_borrow_stays_in_native_plan() {
     let (package, mut projection) = borrowed_string_call_fixture();
     let wire = serde_json::to_value(&projection.checked_calls).unwrap();
@@ -1024,12 +1078,13 @@ fn string_borrow_stays_in_native_plan() {
         named_string
     );
     projection.checked_calls = serde_json::from_value(wire.clone()).unwrap();
+    projection.dependencies[0].items.clear();
     analyze_with_projection(&package, projection.clone()).expect("a Terrane string fits the call");
     let binding = projection
         .bind_native_function("/deps/one", "read_text")
         .unwrap()
         .unwrap();
-    assert!(binding.projected().unwrap().parameters[0].borrowed_str);
+    assert!(binding.operation().unwrap().parameters[0].borrowed_str);
 
     let stale = serde_json::json!({"ref": named_string});
     for also_change_public_signature in [false, true] {
@@ -1167,6 +1222,11 @@ fn analyze_native_error_fixture(source: &str) -> Result<SemanticPackage, Semanti
             }
         }),
     );
+    projection.checked_calls = Handoff::produce(&projection);
+    projection.interface_inventory = NativeInterfaceInventory::produce(&projection);
+    projection.dependencies[0]
+        .items
+        .retain(|item| !matches!(item.kind, ProjectedKind::Function(_)));
     let mut package = Package::implicit("main.trn", source.to_owned());
     package.rust_dependencies.push(RustDependency {
         name: "one".to_owned(),

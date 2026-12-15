@@ -1,3 +1,7 @@
+use std::fs;
+
+use super::super::cargo_workspace::resolved_package_versions;
+use super::super::test_support::cargo_metadata;
 use crate::rust_interop::projection::{
     Containment, Projection, ProjectionResolution, ProjectionSource,
 };
@@ -88,13 +92,14 @@ fn locked_transitive_owner() {
         partial_declines: Vec::new(),
     };
 
+    let versions = resolved_package_versions(&directory).unwrap();
     let mut undeclared = vec![response_status()];
     enforce_transitive_reachability(
         &mut undeclared,
         &[dependency("reqwest")],
         &[],
         &BTreeSet::new(),
-        &directory,
+        &versions,
         false,
     )
     .unwrap();
@@ -105,17 +110,12 @@ fn locked_transitive_owner() {
             .contains("references unreachable crate `http` at resolved version `1.3.1`")
     );
 
+    let metadata = cargo_metadata(&[("http", "http", "1.3.1", "http")], &[]);
     let private_dependencies = recursive_owner_dependencies(
         &[response_status()],
         &[dependency("reqwest")],
-        &serde_json::json!({"packages": [{
-            "name": "http", "version": "1.3.1",
-            "source": "registry+https://github.com/rust-lang/crates.io-index",
-            "targets": [{"name": "http", "kind": ["lib"]}]
-        }]}),
-        false,
-    )
-    .unwrap();
+        &metadata.graph(),
+    );
     assert_eq!(
         private_dependencies,
         vec![ProjectedBoundDependency {
@@ -132,7 +132,7 @@ fn locked_transitive_owner() {
         &[dependency("reqwest")],
         &private_dependencies,
         &BTreeSet::new(),
-        &directory,
+        &versions,
         false,
     )
     .unwrap();
@@ -162,7 +162,7 @@ fn locked_transitive_owner() {
         &[dependency("reqwest"), dependency("http")],
         &[],
         &BTreeSet::new(),
-        &directory,
+        &versions,
         false,
     )
     .unwrap();
@@ -178,7 +178,7 @@ fn locked_transitive_owner() {
         &[dependency("reqwest"), dependency("http")],
         &[],
         &BTreeSet::new(),
-        &directory,
+        &resolved_package_versions(&directory).unwrap(),
         false,
     )
     .unwrap_err();
@@ -190,26 +190,22 @@ fn locked_transitive_owner() {
 
 #[test]
 fn library_owners() {
-    let metadata = serde_json::json!({"packages": [
-        {
-            "name": "custom-owner", "version": "1.2.3",
-            "source": "registry+https://github.com/rust-lang/crates.io-index",
-            "targets": [{"name": "custom_library", "kind": ["lib"]}]
-        },
-        {
-            "name": "other-owner", "version": "4.5.6",
-            "source": "registry+https://github.com/rust-lang/crates.io-index",
-            "targets": [{"name": "custom_library", "kind": ["lib"]}]
-        }
-    ]});
+    let mut metadata = cargo_metadata(
+        &[
+            ("one", "custom-owner", "1.2.3", "custom_library"),
+            ("two", "other-owner", "4.5.6", "custom_library"),
+        ],
+        &[],
+    );
     let required = BTreeSet::from(["custom_library".to_owned()]);
     // A target-name collision cannot choose a package by iteration order.
     assert_eq!(
-        resolved_projected_dependencies(required.clone(), &metadata, false).unwrap(),
+        resolved_projected_dependencies(required.clone(), &metadata.graph()),
         Vec::new()
     );
-    let unique = serde_json::json!({"packages": [metadata["packages"][0].clone()]});
-    let resolved = resolved_projected_dependencies(required, &unique, false).unwrap();
+    metadata.packages.pop();
+    let unique = metadata.graph();
+    let resolved = resolved_projected_dependencies(required, &unique);
     assert_eq!(
         resolved,
         vec![ProjectedBoundDependency {

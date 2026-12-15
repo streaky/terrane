@@ -2,9 +2,10 @@
 use std::collections::BTreeMap;
 
 use super::super::{
-    diagnostics::{failure, unary_operator_text},
+    diagnostics::failure,
     expressions::infer_value_type,
     model::{SemanticFailure, SemanticPackage, SemanticUnit, ValueType},
+    ownership::immediate_await,
     ungrouped_expression,
 };
 use super::{
@@ -15,7 +16,7 @@ use super::{
     },
     oracle_diagnostic_summary, projected_call_owner_identity,
 };
-use crate::rust_interop::projection::{ProjectedFunction, ProjectedParameter, ProjectedType};
+use crate::rust_interop::projection::{NativeOperation, ProjectedParameter, ProjectedType};
 use crate::rust_interop::{CallQuestion, ProbeAnswer, ProjectionOracle};
 use crate::{
     Span,
@@ -38,24 +39,6 @@ pub(super) fn proof_failure(unit: &SemanticUnit, span: Span, reason: &str) -> Se
     )
 }
 
-fn immediate_await(unit: &SemanticUnit, ancestor: &SyntaxNode, call: Span) -> bool {
-    if ancestor.kind == SyntaxKind::UnaryExpression
-        && unary_operator_text(unit, ancestor).as_deref() == Some("await")
-        && ancestor
-            .children
-            .last()
-            .is_some_and(|operand| ungrouped_expression(operand).span == call)
-    {
-        return true;
-    }
-    ancestor.children.iter().any(|child| {
-        child.span.start <= call.start
-            && call.end <= child.span.end
-            && child.span != call
-            && immediate_await(unit, child, call)
-    })
-}
-
 pub(super) fn questions(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -63,7 +46,7 @@ pub(super) fn questions(
     callee: &SyntaxNode,
     parameters: &[ProjectedParameter],
     substitutions: &BTreeMap<String, ProjectedType>,
-    operation: &ProjectedFunction,
+    operation: &NativeOperation,
 ) -> Result<(Questions, String), SemanticFailure> {
     if !immediate_await(unit, &unit.tree.root, call.span) {
         return Err(failure(

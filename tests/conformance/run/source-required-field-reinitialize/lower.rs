@@ -41,20 +41,23 @@ fn main() {
                 >(&terrane_int_support::Int::from(3_i128)),
                 2 /* terrane-site: src/main.trn:11:22-11:23 */,
             );
-            let __terrane_receiver = &mut replacement;
-            __terrane_raised(
-                std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| {
-                            __terrane_receiver.set(__terrane_arg_0)
-                        }),
+            match &mut replacement {
+                __terrane_receiver => {
+                    __terrane_raised(
+                        std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| {
+                                    __terrane_receiver.set(__terrane_arg_0)
+                                }),
+                            )
+                            .map_err(|payload| crate::__terrane_dependency_panic(
+                                payload,
+                                "terrane-borrowed-future-witness",
+                                "terrane_borrowed_future_witness::Builder::set",
+                            )),
+                        3 /* terrane-site: src/main.trn:11:5-11:23 */,
                     )
-                    .map_err(|payload| crate::__terrane_dependency_panic(
-                        payload,
-                        "terrane-borrowed-future-witness",
-                        "terrane_borrowed_future_witness::Builder::set",
-                    )),
-                3 /* terrane-site: src/main.trn:11:5-11:23 */,
-            )
+                }
+            }
         };
         {
             let __terrane_value: Builder = replacement;
@@ -63,10 +66,11 @@ fn main() {
         println!(
             "{}{}",
             terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({ let
-            __terrane_future = { let __terrane_call = (&first).serve(); Box::pin(async
-            move { match crate
-            ::__terrane_dependency_await_unwind(std::future::IntoFuture::into_future(__terrane_call))
-            . await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            __terrane_native_input_0 = &first; { let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.serve()); Box::pin(async move { match crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
             "terrane-borrowed-future-witness",
             "terrane_borrowed_future_witness::Builder::serve")) ? { Ok(value) =>
             Ok(terrane_int_support::Int::from_u128(value as u128)), Err(error) =>
@@ -76,13 +80,14 @@ fn main() {
             "terrane-borrowed-future-witness",
             "terrane_borrowed_future_witness::Builder::serve"), crate
             ::TERRANE_NO_SITE))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 4 /* terrane-site: src/main.trn:13:19-13:31 */) } }). await, 4 /* terrane-site: src/main.trn:13:19-13:31 */)),
+            __terrane_raised_err(__terrane_future. await, 4 /* terrane-site: src/main.trn:13:19-13:31 */) } } }). await, 4 /* terrane-site: src/main.trn:13:19-13:31 */)),
             terrane_scalar_support::scalar_text(&__terrane_traced(__terrane_await({ let
-            __terrane_future = { let __terrane_call = (&* h.value.as_ref()
-            .expect("required field initialized")).serve(); Box::pin(async move { match
-            crate
-            ::__terrane_dependency_await_unwind(std::future::IntoFuture::into_future(__terrane_call))
-            . await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
+            __terrane_native_input_0 = &* h.value.as_ref()
+            .expect("required field initialized"); { let __terrane_future = { let
+            __terrane_call = crate ::__terrane_dependency_unwind(| |
+            __terrane_native_input_0.serve()); Box::pin(async move { match crate
+            ::__terrane_dependency_await_unwind(__terrane_call, std::convert::identity).
+            await .map_err(| payload | crate ::__terrane_dependency_panic(payload,
             "terrane-borrowed-future-witness",
             "terrane_borrowed_future_witness::Builder::serve")) ? { Ok(value) =>
             Ok(terrane_int_support::Int::from_u128(value as u128)), Err(error) =>
@@ -92,7 +97,7 @@ fn main() {
             "terrane-borrowed-future-witness",
             "terrane_borrowed_future_witness::Builder::serve"), crate
             ::TERRANE_NO_SITE))) } }) }; async move {
-            __terrane_raised_err(__terrane_future. await, 5 /* terrane-site: src/main.trn:13:41-13:55 */) } }). await, 5 /* terrane-site: src/main.trn:13:41-13:55 */))
+            __terrane_raised_err(__terrane_future. await, 5 /* terrane-site: src/main.trn:13:41-13:55 */) } } }). await, 5 /* terrane-site: src/main.trn:13:41-13:55 */))
         );
     });
 }

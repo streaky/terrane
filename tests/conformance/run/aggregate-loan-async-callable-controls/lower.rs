@@ -51,7 +51,7 @@ async fn trial(alternate: bool) {
         dyn for<'run, 'loan> Fn(
             &'run String,
             &'loan String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -64,7 +64,7 @@ async fn trial(alternate: bool) {
         dyn for<'run, 'loan> Fn(
             &'run String,
             &'loan String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -81,7 +81,7 @@ async fn trial(alternate: bool) {
             dyn for<'run, 'loan> Fn(
                 &'run String,
                 &'loan String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -101,7 +101,7 @@ async fn trial(alternate: bool) {
                     dyn for<'run, 'loan> Fn(
                         &'run String,
                         &'loan String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -125,7 +125,7 @@ async fn trial(alternate: bool) {
     snapshot = callback.clone();
     observed = String::from("branch input");
     kept = String::from("branch lender");
-    chosen = __terrane_await(snapshot(&observed, &kept, None)).await;
+    chosen = __terrane_await(snapshot(&observed, &kept, std::marker::PhantomData)).await;
     println!("{}", terrane_scalar_support::scalar_text(&observed));
     println!(
         "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
@@ -181,7 +181,7 @@ async fn switching(alternate: bool, early: bool) {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -195,7 +195,7 @@ async fn switching(alternate: bool, early: bool) {
                 &'run String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -222,7 +222,7 @@ async fn switching(alternate: bool, early: bool) {
             &'loan String,
             &'loan String,
             &'run String,
-            Option<&'run &'loan ()>,
+            std::marker::PhantomData<(&'run &'loan (),)>,
         ) -> std::pin::Pin<
                 Box<
                     dyn Future<
@@ -246,7 +246,7 @@ async fn switching(alternate: bool, early: bool) {
                 &'loan String,
                 &'run String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -266,7 +266,7 @@ async fn switching(alternate: bool, early: bool) {
                     &'run String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -286,7 +286,7 @@ async fn switching(alternate: bool, early: bool) {
                 match &callback {
                     TerraneUnionF0S1447::Arm2(value) => value,
                     _ => unreachable!("flow-proven storage refinement"),
-                }(&ignored, &right, &early_label, None),
+                }(&ignored, &right, &early_label, std::marker::PhantomData),
             )
             .await;
         println!(
@@ -304,7 +304,7 @@ async fn switching(alternate: bool, early: bool) {
             match &callback {
                 TerraneUnionF0S1447::Arm1(value) => value,
                 _ => unreachable!("flow-proven storage refinement"),
-            }(&before_left, &before_right, &before_label, None),
+            }(&before_left, &before_right, &before_label, std::marker::PhantomData),
         )
         .await;
     println!("{}", terrane_scalar_support::scalar_text(&before_right));
@@ -321,7 +321,7 @@ async fn switching(alternate: bool, early: bool) {
                     &'run String,
                     &'loan String,
                     &'run String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -348,7 +348,7 @@ async fn switching(alternate: bool, early: bool) {
                         __terrane_argument_0,
                         __terrane_argument_1,
                         __terrane_argument_2,
-                        None,
+                        std::marker::PhantomData,
                     )
                 }
                 (
@@ -359,7 +359,7 @@ async fn switching(alternate: bool, early: bool) {
                         __terrane_argument_0,
                         __terrane_argument_1,
                         __terrane_argument_2,
-                        None,
+                        std::marker::PhantomData,
                     )
                 }
                 _ => unreachable!("flow-proven async callable origin"),
@@ -383,7 +383,7 @@ async fn switching(alternate: bool, early: bool) {
                         &'loan String,
                         &'loan String,
                         &'run String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -392,7 +392,12 @@ async fn switching(alternate: bool, early: bool) {
                             >,
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
-                    callable(argument_0, argument_1, argument_2, None)
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        std::marker::PhantomData,
+                    )
                 });
                 __terrane_callable
             }
@@ -405,7 +410,7 @@ async fn switching(alternate: bool, early: bool) {
                         &'loan String,
                         &'loan String,
                         &'run String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -414,7 +419,12 @@ async fn switching(alternate: bool, early: bool) {
                             >,
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
-                    callable(argument_0, argument_1, argument_2, None)
+                    callable(
+                        argument_0,
+                        argument_1,
+                        argument_2,
+                        std::marker::PhantomData,
+                    )
                 });
                 __terrane_callable
             }
@@ -422,7 +432,14 @@ async fn switching(alternate: bool, early: bool) {
         _ => unreachable!("flow-proven async callable origin"),
     };
     snapshot_label = String::from("snapshot");
-    saved = __terrane_await(snapshot(&joined_left, &joined_right, &snapshot_label, None))
+    saved = __terrane_await(
+            snapshot(
+                &joined_left,
+                &joined_right,
+                &snapshot_label,
+                std::marker::PhantomData,
+            ),
+        )
         .await;
     println!(
         "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
@@ -437,7 +454,7 @@ async fn switching(alternate: bool, early: bool) {
                 &'run String,
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -457,7 +474,7 @@ async fn switching(alternate: bool, early: bool) {
             match &callback {
                 TerraneUnionF0S1447::Arm2(value) => value,
                 _ => unreachable!("flow-proven storage refinement"),
-            }(&after_left, &after_right, &after_label, None),
+            }(&after_left, &after_right, &after_label, std::marker::PhantomData),
         )
         .await;
     println!("{}", terrane_scalar_support::scalar_text(&after_left));
@@ -515,7 +532,7 @@ async fn switching(alternate: bool, early: bool) {
                         __terrane_argument_0,
                         __terrane_argument_1,
                         __terrane_argument_2,
-                        None,
+                        std::marker::PhantomData,
                     )
                 }
                 _ => unreachable!("flow-proven async callable origin"),
@@ -573,7 +590,7 @@ fn main() {
             dyn for<'run, 'loan> Fn(
                 &'loan String,
                 &'run String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -589,7 +606,7 @@ fn main() {
             dyn for<'run, 'loan> Fn(
                 &'run String,
                 &'loan String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -623,7 +640,7 @@ fn main() {
             dyn for<'run, 'loan> Fn(
                 &'run String,
                 &'loan String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -639,7 +656,7 @@ fn main() {
             dyn for<'run, 'loan> Fn(
                 terrane_collection_support::List<&'run String>,
                 &'loan String,
-                Option<&'run &'loan ()>,
+                std::marker::PhantomData<(&'run &'loan (),)>,
             ) -> std::pin::Pin<
                     Box<
                         dyn Future<
@@ -726,7 +743,7 @@ fn main() {
                     dyn for<'run, 'loan> Fn(
                         &'loan String,
                         &'run String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -749,7 +766,8 @@ fn main() {
         };
         kept = String::from("lender");
         observed = String::from("not retained");
-        picked = __terrane_await(choose(&kept, &observed, None)).await;
+        picked = __terrane_await(choose(&kept, &observed, std::marker::PhantomData))
+            .await;
         println!("{}", terrane_scalar_support::scalar_text(&observed));
         println!(
             "{}", terrane_scalar_support::scalar_text(&* { let __terrane_index =
@@ -763,7 +781,7 @@ fn main() {
                 dyn for<'run, 'loan> Fn(
                     &'run String,
                     &'loan String,
-                    Option<&'run &'loan ()>,
+                    std::marker::PhantomData<(&'run &'loan (),)>,
                 ) -> std::pin::Pin<
                         Box<
                             dyn Future<
@@ -778,7 +796,7 @@ fn main() {
         };
         first_value = String::from("first input");
         second_value = String::from("second input");
-        second_task = second(&first_value, &second_value, None);
+        second_task = second(&first_value, &second_value, std::marker::PhantomData);
         second_result = __terrane_await(second_task).await;
         println!("{}", terrane_scalar_support::scalar_text(&first_value));
         println!(
@@ -874,7 +892,7 @@ fn main() {
                     dyn for<'run, 'loan> Fn(
                         &'run String,
                         &'loan String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -887,7 +905,11 @@ fn main() {
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, _| {
                     {
-                        let callable_future = callable(argument_0, argument_1, None);
+                        let callable_future = callable(
+                            argument_0,
+                            argument_1,
+                            std::marker::PhantomData,
+                        );
                         Box::pin(async move { Ok(callable_future.await) }) as _
                     }
                 });
@@ -901,7 +923,7 @@ fn main() {
                         dyn for<'run, 'loan> Fn(
                             terrane_collection_support::List<&'run String>,
                             &'loan String,
-                            Option<&'run &'loan ()>,
+                            std::marker::PhantomData<(&'run &'loan (),)>,
                         ) -> std::pin::Pin<
                                 Box<
                                     dyn Future<
@@ -929,7 +951,7 @@ fn main() {
                     dyn for<'run, 'loan> Fn(
                         terrane_collection_support::List<&'run String>,
                         &'loan String,
-                        Option<&'run &'loan ()>,
+                        std::marker::PhantomData<(&'run &'loan (),)>,
                     ) -> std::pin::Pin<
                             Box<
                                 dyn Future<
@@ -942,7 +964,11 @@ fn main() {
                         > + Send + Sync,
                 > = std::sync::Arc::new(move |argument_0, argument_1, _| {
                     {
-                        let callable_future = callable(argument_0, argument_1, None);
+                        let callable_future = callable(
+                            argument_0,
+                            argument_1,
+                            std::marker::PhantomData,
+                        );
                         Box::pin(async move { Ok(callable_future.await) }) as _
                     }
                 });
@@ -958,8 +984,8 @@ fn main() {
                 let _ = alias_result
                     .insert(
                         __terrane_traced_completion!(
-                            __terrane_await(broad(&alias_observed, &alias_kept, None)).
-                            await, 28 /* terrane-site: case.trn:170:30-170:65 */
+                            __terrane_await(broad(&alias_observed, &alias_kept,
+                            std::marker::PhantomData)). await, 28 /* terrane-site: case.trn:170:30-170:65 */
                         ),
                     );
                 println!("{}", terrane_scalar_support::scalar_text(&alias_observed));
@@ -975,7 +1001,8 @@ fn main() {
                     .insert(
                         __terrane_traced_completion!(
                             __terrane_await(broad_closure(wrap(&closure_observed),
-                            &closure_kept, None)). await, 31 /* terrane-site: case.trn:174:32-174:87 */
+                            &closure_kept, std::marker::PhantomData)). await,
+                            31 /* terrane-site: case.trn:174:32-174:87 */
                         ),
                     );
                 println!("{}", terrane_scalar_support::scalar_text(&closure_observed));
@@ -996,7 +1023,7 @@ fn main() {
                                         .as_ref()
                                         .expect("flow-proven available binding"),
                                     &alias_kept,
-                                    None,
+                                    std::marker::PhantomData,
                                 ),
                             )
                             .await,

@@ -1508,11 +1508,16 @@ impl Builder<'_> {
                 ) {
                     return true;
                 }
-                self.unit.checked_projected_call_at(node.span).is_some_and(|operation| {
-                    operation.native_execution()
-                        == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
-                        && operation.error.is_some()
-                })
+                // Contained panics reach local handlers even for a native
+                // signature without `throws`. They are not new public effects.
+                let unwind = self.package.profile.panic != crate::package::PanicProfile::Abort;
+                match self.unit.checked_native_call_at(node.span) {
+                    Some(CheckedNativeCall::Invocation { operation, .. }) => {
+                        operation.immediate() && (unwind || operation.fallible())
+                    }
+                    Some(CheckedNativeCall::Scalar { .. } | CheckedNativeCall::Macro(_)) => unwind,
+                    None => false,
+                }
             }
             SyntaxKind::UnaryExpression
                 if unary_operator_text(self.unit, node).as_deref() == Some("await") =>

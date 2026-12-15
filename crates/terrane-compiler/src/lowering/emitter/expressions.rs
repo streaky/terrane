@@ -7,6 +7,7 @@ use crate::checked_program::{
     },
 };
 use crate::lowering::borrowed_input_callable::AsyncLoanAbi;
+use crate::rust_interop::projection::NativeInvocation;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 fn unary_token(operator: UnaryOperator) -> &'static str {
@@ -215,12 +216,11 @@ impl<'facts> Emitter<'facts> {
         if node.kind == SyntaxKind::CallExpression
             && let Some(callee) = node.children.first()
         {
-            if self.unit.checked_native_call_at(node.span).is_some_and(|call| {
-                call.projected().is_none_or(|function| {
-                    function.native_execution()
-                        == crate::rust_interop::projection::native_binding::NativeExecution::Immediate
-                })
-            }) && !self.interface_call_dispatch(callee)
+            if self
+                .unit
+                .checked_native_call_at(node.span)
+                .is_some_and(|call| call.invocation().is_none_or(NativeInvocation::immediate))
+                && !self.interface_call_dispatch(callee)
             {
                 return true;
             }
@@ -961,8 +961,8 @@ impl<'facts> Emitter<'facts> {
                     producer.kind == SyntaxKind::CallExpression
                         && self
                             .unit
-                            .checked_projected_call_at(producer.span)
-                            .is_some_and(|function| function.destination_result.is_some())
+                            .checked_invocation_at(producer.span)
+                            .is_some_and(|function| function.destination_selected)
                 }
                 _ => false,
             }
@@ -973,7 +973,7 @@ impl<'facts> Emitter<'facts> {
                     expected.replace(lifetime, "'_")
                 });
             let expected = if producer.kind == SyntaxKind::CallExpression
-                && let Some(function) = self.unit.checked_projected_call_at(producer.span)
+                && let Some(function) = self.unit.checked_invocation_at(producer.span)
             {
                 let replacements = function
                     .generic_parameters
@@ -1785,7 +1785,7 @@ impl<'facts> Emitter<'facts> {
                     .contract_for_call(node, false)
                     .filter(|contract| {
                         parameters.iter().enumerate().any(|(index, _)| {
-                            self.interface_read_parameter(contract, index).is_some()
+                            self.interface_borrowed_parameter(contract, index).is_some()
                                 || self.borrows_text_parameter(contract, index)
                         })
                     })
@@ -1798,20 +1798,10 @@ impl<'facts> Emitter<'facts> {
                                 if self.borrows_text_parameter(contract, index) {
                                     return format!("&{name}");
                                 }
-                                if self.interface_read_parameter(contract, index).is_some_and(
-                                    |projected| matches!(projected.ty,
-                                        crate::rust_interop::projection::ProjectedType::Sequence { .. })
-                                ) {
-                                    return format!("({name}).as_vec()");
-                                }
-                                if self.interface_read_parameter(contract, index).is_some()
-                                    && !matches!(
-                                        parameter.value_type_ref(),
-                                        ValueType::Reference(_)
-                                            | ValueType::MutableReference(_)
-                                    )
+                                if let Some(projected) =
+                                    self.interface_borrowed_parameter(contract, index)
                                 {
-                                    format!("&{name}")
+                                    self.forward_native_argument(name, projected, parameter)
                                 } else {
                                     name
                                 }

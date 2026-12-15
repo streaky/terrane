@@ -526,45 +526,12 @@ fn augment_units_with_projection_inner(
         }
         index += 1;
     }
-    let mut destination_functions = BTreeSet::new();
-    for dependency in &projection.dependencies {
-        for item in &dependency.items {
-            match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Function(function)
-                    if function.destination_result.is_some() =>
-                {
-                    destination_functions.insert(format!("{}::{}", item.namespace, item.name));
-                }
-                crate::rust_interop::projection::ProjectedKind::Macro(signature)
-                    if signature.result
-                        == terrane_interface_ir::MacroResult::DestinationOrScoped =>
-                {
-                    destination_functions.insert(format!("{}::{}", item.namespace, item.name));
-                }
-                crate::rust_interop::projection::ProjectedKind::ForeignType {
-                    methods,
-                    static_methods,
-                    ..
-                } => {
-                    for method in methods.iter().chain(static_methods) {
-                        if method.destination_result.is_some() {
-                            destination_functions.insert(format!(
-                                "{}::{}.{}",
-                                item.namespace, item.name, method.name
-                            ));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
     let projected_member_inventory = std::sync::Arc::new(projection.projected_member_inventory());
     for unit in &mut units {
         unit.projected_removals.clone_from(&projection.removed);
         unit.projected_member_inventory = projected_member_inventory.clone();
         unit.projected_destination_functions
-            .clone_from(&destination_functions);
+            .clone_from(&projection.checked_calls.destination_functions);
     }
     Ok((units, names))
 }
@@ -1018,7 +985,12 @@ fn analyze_parsed_with_projection(
                 import.span,
             ));
         }
-        if projection.item(&import.target, &import.object).is_none() {
+        if projection
+            .checked_calls
+            .free_declaration(&import.target, &import.object)
+            .is_none()
+            && projection.item(&import.target, &import.object).is_none()
+        {
             let Some(demand_span) = name_demand_span(&units, import.source.id(), &import.alias)
             else {
                 unused_unavailable_imports.insert((

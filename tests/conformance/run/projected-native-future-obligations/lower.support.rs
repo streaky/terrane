@@ -1407,20 +1407,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             output
         })
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 #[allow(
     dead_code,
@@ -1474,7 +1481,8 @@ pub async fn debug_number() -> Result<
     crate::TerraneForeignError,
 > {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(renamed_witness::debug_number()),
+            crate::__terrane_dependency_unwind(|| renamed_witness::debug_number()),
+            std::convert::identity,
         )
         .await
     {
@@ -1492,7 +1500,8 @@ pub async fn debug_number() -> Result<
 }
 pub async fn deque() -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(renamed_witness::deque()),
+            crate::__terrane_dependency_unwind(|| renamed_witness::deque()),
+            std::convert::identity,
         )
         .await
     {
@@ -1586,7 +1595,8 @@ pub async fn shared_values() -> Result<
     crate::TerraneForeignError,
 > {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(renamed_witness::shared_values()),
+            crate::__terrane_dependency_unwind(|| renamed_witness::shared_values()),
+            std::convert::identity,
         )
         .await
     {

@@ -42,9 +42,10 @@ establishes the crossing, not independence from discovery for arbitrary dependen
   without republishing its declarations or bindings.
 - Keep free-function chain roles on the selected checked operation. The [native result
   emitter](../crates/terrane-compiler/src/lowering/emitter/native_bridge/result.rs) uses that
-  role for the scoped expression. A scalar method carries only its verified binding and
-  source-to-parameter order; richer operations still carry a shared projected function.
-  Retire those richer records by capability, not by rebuilding them from smaller records.
+  role for the scoped expression. Scalar methods use the verified argument and result
+  conversions. Other calls share a `NativeInvocation`, not a `ProjectedFunction`. Receiver
+  requirements, destination templates and conditional completion proofs stay in selection.
+  Keep the written operand order separate from the native slot order in both paths.
 - Extend the binding vocabulary from [frozen surface witnesses](../crates/terrane-interface-ir/CORPUS.md)
   and the [ownership ledger](../crates/terrane-interface-ir/EXTRACTION.md), not from package-specific
   lowering branches. Existing supported calls must work through validated handoffs with executable

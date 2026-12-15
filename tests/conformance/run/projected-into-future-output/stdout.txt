@@ -18,3 +18,7 @@ true
 41
 43
 10
+Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken` panicked: constructor failed
+Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken` panicked: conversion failed
+Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken_facade` panicked: conversion failed
+Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken_poll` panicked: second poll failed

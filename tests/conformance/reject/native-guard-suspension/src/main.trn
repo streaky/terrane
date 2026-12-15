@@ -6,6 +6,7 @@ from /deps/receiver-api import Locks
 async function main;
     locks = Locks::new; 1
     with scoped-access guard = (locks.locked;) (
+        prefix = 'guard: '
         await clock::sleep; (duration::milliseconds; 1)
-        print; (guard.value;)
+        print; prefix, (guard.value;)
     )

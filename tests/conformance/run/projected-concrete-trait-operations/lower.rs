@@ -70,14 +70,13 @@ fn main() {
         5 /* terrane-site: src/main.trn:13:25-13:39 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&response).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-concrete-selection-witness", "witness::Response::value")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 6 /* terrane-site: src/main.trn:14:13-14:28 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &response { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-concrete-selection-witness",
+        "witness::Response::value")), 6 /* terrane-site: src/main.trn:14:13-14:28 */)
+        } as i128) })
     );
     token = __terrane_raised(
         terrane_static_trn_546f6b656e_from_str("good"),
@@ -115,14 +114,13 @@ fn main() {
         8 /* terrane-site: src/main.trn:17:16-17:36 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&response).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-concrete-selection-witness", "witness::Response::value")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 9 /* terrane-site: src/main.trn:18:13-18:28 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &response { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-concrete-selection-witness",
+        "witness::Response::value")), 9 /* terrane-site: src/main.trn:18:13-18:28 */)
+        } as i128) })
     );
     token = __terrane_raised(
         terrane_static_trn_546f6b656e_from_str("good"),
@@ -160,28 +158,26 @@ fn main() {
         11 /* terrane-site: src/main.trn:21:23-21:34 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&element).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-concrete-selection-witness", "witness::Element::value")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 12 /* terrane-site: src/main.trn:22:13-22:27 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &element { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-concrete-selection-witness",
+        "witness::Element::value")), 12 /* terrane-site: src/main.trn:22:13-22:27 */)
+        } as i128) })
     );
     basket = __terrane_raised(
         terrane_static_trn_4261736b6574_new(),
         13 /* terrane-site: src/main.trn:24:21-24:33 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&basket).len()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-concrete-selection-witness", "witness::Basket::len")) }; Ok:: < _, crate
-        ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value))) } }
-        (), 14 /* terrane-site: src/main.trn:25:13-25:24 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &basket { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.len())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-concrete-selection-witness",
+        "witness::Basket::len")), 14 /* terrane-site: src/main.trn:25:13-25:24 */) }
+        as i128) })
     );
     selected = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {
@@ -209,13 +205,12 @@ fn main() {
         15 /* terrane-site: src/main.trn:27:25-27:37 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&selected).value()) })) { Ok(result) => result ?,
-        Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "terrane-concrete-selection-witness", "witness::Selected::value")) }; Ok:: < _,
-        crate ::TerraneForeignError > (terrane_int_support::Int::from(i128::from(value)))
-        } } (), 16 /* terrane-site: src/main.trn:28:13-28:28 */))
+        "{}", terrane_scalar_support::scalar_text(&{ terrane_int_support::Int::from(match
+        &selected { __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.value())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "terrane-concrete-selection-witness",
+        "witness::Selected::value")), 16 /* terrane-site: src/main.trn:28:13-28:28 */)
+        } as i128) })
     );
 }

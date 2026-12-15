@@ -1290,7 +1290,7 @@ fn callback_future_requires_send() {
         })
         .collect::<Vec<_>>();
     let metadata = resolved_dependency_metadata(&workspace).unwrap();
-    let package_id = metadata["resolve"]["root"].as_str().unwrap();
+    let package_id = metadata.resolve.root.as_deref().unwrap();
     let mut answers = BTreeMap::new();
     for evidence in &evidence {
         assert!(evidence.matches_future(package_id));

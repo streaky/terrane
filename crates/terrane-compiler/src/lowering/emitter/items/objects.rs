@@ -1943,8 +1943,12 @@ impl<'a> Emitter<'a> {
                                 .target_path()
                                 .and_then(|path| path.rsplit_once("::"))
                                 .expect("qualified default method target");
-                            let mut projected_method =
-                                binding.projected().expect("default method").clone();
+                            let mut projected_method = binding
+                                .operation()
+                                .expect("default method")
+                                .invocation
+                                .as_ref()
+                                .clone();
                             if let (Some(application), Some(projected_item)) = (
                                 interface_identity.application.as_deref(),
                                 self.package
@@ -1985,7 +1989,8 @@ impl<'a> Emitter<'a> {
                                 .zip(&method.parameters)
                                 .map(|(projected, parameter)| {
                                     if projected.preserves_borrowed_storage()
-                                        && !projected_method.is_async
+                                        && (!projected_method.is_async()
+                                            || projected.mutable_borrow)
                                     {
                                         let name = self
                                             .parameter_source_name(&parameter.name, parameter.span);
@@ -2026,7 +2031,7 @@ impl<'a> Emitter<'a> {
                             } else {
                                 call
                             };
-                            let call = if projected_method.error.is_some() {
+                            let call = if projected_method.fallible() {
                                 format!(
                                     "match {call} {{ Ok(value) => value, Err(error) => return Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::TERRANE_DEPENDENCY_ERROR, format!(\"Rust dependency `{}` member `{}` failed: {{error}}\"), crate::TERRANE_NO_SITE))) }}",
                                     owner_rust_path, projected_method.name
@@ -2035,7 +2040,7 @@ impl<'a> Emitter<'a> {
                                 call
                             };
                             let direct = !method.throws
-                                && projected_method.error.is_none()
+                                && !projected_method.fallible()
                                 && projected_method.result.has_identity_representation()
                                 && projected_method
                                     .parameters

@@ -1,6 +1,7 @@
 //! Shared native Rust graph indexing and exact compiler-probe support.
 //!
 //! Terrane language admission and lowering remain in `terrane-compiler`.
+pub mod cargo_graph;
 mod cargo_toolchain;
 mod oracle;
 mod survey;
@@ -100,14 +101,14 @@ pub fn prefer_public_path(paths: &mut BTreeMap<Id, String>, id: Id, candidate: S
 }
 
 #[derive(Default)]
-struct PublicSurface {
-    paths: BTreeMap<Id, String>,
-    external_reexports: Vec<ExternalReexport>,
+pub struct PublicSurface {
+    pub paths: BTreeMap<Id, String>,
+    pub external_reexports: Vec<ExternalReexport>,
 }
 
 #[must_use]
 pub fn public_paths(document: &RustdocCrate) -> BTreeMap<Id, String> {
-    public_surface(document).paths
+    collect_public_surface(document, false).paths
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -119,16 +120,17 @@ pub struct ExternalReexport {
     pub expands_descendants: bool,
 }
 
+/// Resolve local paths and external aliases in the same module traversal.
 #[must_use]
-pub fn external_reexports(document: &RustdocCrate) -> Vec<ExternalReexport> {
-    public_surface(document).external_reexports
+pub fn public_surface(document: &RustdocCrate) -> PublicSurface {
+    collect_public_surface(document, true)
 }
 
-fn public_surface(document: &RustdocCrate) -> PublicSurface {
+fn collect_public_surface(document: &RustdocCrate, include_external: bool) -> PublicSurface {
     let Some(root) = document
         .paths
         .get(&document.root)
-        .map(|summary| &summary.path)
+        .map(|summary| summary.path.join("::"))
     else {
         return PublicSurface::default();
     };
@@ -136,8 +138,9 @@ fn public_surface(document: &RustdocCrate) -> PublicSurface {
     visit_public_surface(
         document,
         document.root,
-        root,
+        &root,
         &mut surface,
+        include_external,
         &mut BTreeSet::new(),
     );
     surface.external_reexports.sort();
@@ -148,8 +151,9 @@ fn public_surface(document: &RustdocCrate) -> PublicSurface {
 fn visit_public_surface(
     document: &RustdocCrate,
     id: Id,
-    prefix: &[String],
+    prefix: &str,
     surface: &mut PublicSurface,
+    include_external: bool,
     visiting: &mut BTreeSet<Id>,
 ) {
     if !visiting.insert(id) {
@@ -175,37 +179,43 @@ fn visit_public_surface(
             let Some(target) = import.id else {
                 continue;
             };
-            let mut candidate = prefix.to_vec();
-            if !import.is_glob {
-                candidate.push(import.name.clone());
-                prefer_public_path(&mut surface.paths, target, candidate.join("::"));
-            }
+            let alias = (!import.is_glob).then(|| [prefix, &import.name].join("::"));
+            let path = alias.as_deref().unwrap_or(prefix);
             if let Some(summary) = external_target(document, 0, target) {
-                if let Some(external) = document.external_crates.get(&summary.crate_id) {
+                if include_external
+                    && let Some(external) = document.external_crates.get(&summary.crate_id)
+                {
                     surface.external_reexports.push(ExternalReexport {
                         crate_id: summary.crate_id,
                         crate_name: external.name.clone(),
                         canonical_path: summary.path.join("::"),
-                        public_path: candidate.join("::"),
+                        public_path: path.to_owned(),
                         expands_descendants: expands_descendants(import, summary),
                     });
                 }
-            } else if import.is_glob {
-                visit_public_surface(document, target, prefix, surface, visiting);
-            } else if document.index.get(&target).is_some_and(is_module) {
-                visit_public_surface(document, target, &candidate, surface, visiting);
+            } else if import.is_glob || document.index.get(&target).is_some_and(is_module) {
+                visit_public_surface(document, target, path, surface, include_external, visiting);
+            }
+            if let Some(alias) = alias {
+                prefer_public_path(&mut surface.paths, target, alias);
             }
             continue;
         }
         let Some(name) = item.name.as_ref() else {
             continue;
         };
-        let mut candidate = prefix.to_vec();
-        candidate.push(name.clone());
-        prefer_public_path(&mut surface.paths, *child, candidate.join("::"));
+        let candidate = [prefix, name].join("::");
         if is_module(item) {
-            visit_public_surface(document, *child, &candidate, surface, visiting);
+            visit_public_surface(
+                document,
+                *child,
+                &candidate,
+                surface,
+                include_external,
+                visiting,
+            );
         }
+        prefer_public_path(&mut surface.paths, *child, candidate);
     }
     visiting.remove(&id);
 }
@@ -607,7 +617,7 @@ mod tests {
         };
 
         assert_eq!(
-            external_reexports(&document),
+            public_surface(&document).external_reexports,
             vec![
                 ExternalReexport {
                     crate_id: 1,

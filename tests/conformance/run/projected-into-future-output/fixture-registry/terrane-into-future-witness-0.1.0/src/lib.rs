@@ -53,6 +53,41 @@ pub fn conversion_count() -> u32 {
     CONVERSIONS.load(Ordering::SeqCst)
 }
 
+pub struct Broken<T>(T);
+
+pub fn broken<T>(value: T, during_construction: bool) -> Broken<T> {
+    if during_construction {
+        std::panic::resume_unwind(Box::new("constructor failed"));
+    }
+    Broken(value)
+}
+
+pub fn broken_facade() -> Broken<u32> {
+    broken(0, false)
+}
+
+impl<T> IntoFuture for Broken<T> {
+    type Output = T;
+    type IntoFuture = Ready<T>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        std::panic::resume_unwind(Box::new("conversion failed"))
+    }
+}
+
+pub async fn broken_poll() -> u32 {
+    let mut first = true;
+    std::future::poll_fn(|cx| {
+        if std::mem::take(&mut first) {
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        } else {
+            std::panic::resume_unwind(Box::new("second poll failed"))
+        }
+    })
+    .await
+}
+
 pub struct Specialized<T>(T);
 
 impl IntoFuture for Specialized<u8> {

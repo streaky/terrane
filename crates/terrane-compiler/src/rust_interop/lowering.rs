@@ -1188,28 +1188,25 @@ pub(super) fn projected_argument_expression(
             item,
             vector,
         } => {
-            if vector {
-                let consume = if crate::semantics::projected_type_is_cloneable(package, item)
-                    == Some(false)
-                {
-                    "into_unique_vec"
-                } else {
-                    "into_vec"
-                };
-                if item.has_identity_representation() {
-                    format!("{name}.{consume}()")
-                } else {
-                    let converted = projected_argument_expression("item", item, package);
-                    format!(
-                        "{name}.{consume}().into_iter().map(|item| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }}).collect::<Result<{rust_path}, _>>()?"
-                    )
-                }
+            let consume = if !vector {
+                ""
+            } else if matches!(
+                item,
+                crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
+            ) || crate::semantics::projected_type_is_cloneable(package, item)
+                == Some(false)
+            {
+                ".into_unique_vec()"
             } else {
-                let converted = projected_argument_expression("item", item, package);
-                format!(
-                    "{name}.into_iter().map(|item| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }}).collect::<Result<{rust_path}, _>>()?"
-                )
+                ".into_vec()"
+            };
+            if vector && item.has_identity_representation() {
+                return format!("{name}{consume}");
             }
+            let converted = projected_argument_expression("item", item, package);
+            format!(
+                "{name}{consume}.into_iter().map(|item| -> Result<_, crate::TerraneForeignError> {{ Ok({converted}) }}).collect::<Result<{rust_path}, _>>()?"
+            )
         }
         InputConversion::Set {
             destination: rust_path,
@@ -1430,7 +1427,7 @@ pub(super) fn emit_dependency_unit(
     for contract in unit.functions.iter().filter(|contract| {
         contract.span.file == unit.source.id() && (contract.owner.is_none() || contract.is_static)
     }) {
-        let (item, binding, static_owner) =
+        let (binding, static_owner) =
             if let Some(owner) = contract.owner.as_deref().filter(|_| contract.is_static) {
                 let Some(identity) = contract.owner_identity.as_ref() else {
                     continue;
@@ -1464,24 +1461,22 @@ pub(super) fn emit_dependency_unit(
                 ) else {
                     continue;
                 };
-                (item, binding, Some(type_name))
+                (binding, Some(item))
             } else {
-                let Some(item) = package.projection.item(&unit.namespace, &contract.name) else {
-                    continue;
-                };
                 let Ok(Some(binding)) = package
                     .projection
                     .bind_native_function(&unit.namespace, &contract.name)
                 else {
                     continue;
                 };
-                (item, binding, None)
+                (binding, None)
             };
-        let projected = binding.projected().expect("static or free binding");
+        let projected = binding.operation().expect("static or free binding");
+        let origin = static_owner.map_or(projected.target_path.as_str(), |item| &item.rust_path);
         if static_owner.is_some() && projected.enum_operation.is_some() {
             continue;
         }
-        let execution = projected.native_execution();
+        let execution = projected.execution;
         let failure = projected.native_failure();
         if projected
             .generic_parameters
@@ -1521,7 +1516,7 @@ pub(super) fn emit_dependency_unit(
             .dependency_for_namespace(&unit.namespace)
             .map_or_else(
                 || {
-                    crate::rust_ir::rust_callable_origin(&item.rust_path)
+                    crate::rust_ir::rust_callable_origin(origin)
                         .map_or_else(|| "dependency".to_owned(), |(crate_name, _)| crate_name)
                 },
                 |dependency| dependency.package.clone(),
@@ -1572,8 +1567,9 @@ pub(super) fn emit_dependency_unit(
                     )
                 {
                     format!(
-                        "&{}{}",
+                        "&{}{}{}",
                         if invocation_scoped { "'view " } else { "" },
+                        if projected.mutable_borrow { "mut " } else { "" },
                         projected.ty.rust_type()
                     )
                 } else {
@@ -1592,10 +1588,15 @@ pub(super) fn emit_dependency_unit(
                             projected.ty,
                             crate::rust_interop::projection::ProjectedType::Sequence { .. }
                         )
-                        && !matches!(
-                            parameter.value_type.as_ref(),
-                            Some(ValueType::Reference(_) | ValueType::SharedReference(_))
-                        )
+                        && (projected.generic_parameter.is_some()
+                            || !matches!(
+                                parameter.value_type.as_ref(),
+                                Some(
+                                    ValueType::Reference(_)
+                                        | ValueType::MutableReference(_)
+                                        | ValueType::SharedReference(_)
+                                )
+                            ))
                     {
                         if projected.mutable_borrow {
                             "&mut "
@@ -1649,31 +1650,7 @@ pub(super) fn emit_dependency_unit(
                 });
                 continue;
             }
-            if projected.borrowed
-                && matches!(
-                    projected.ty,
-                    crate::rust_interop::projection::ProjectedType::Foreign { .. }
-                )
-            {
-                arguments.push(name);
-                continue;
-            }
-            if projected.borrowed
-                && matches!(
-                    projected.ty,
-                    crate::rust_interop::projection::ProjectedType::String
-                        | crate::rust_interop::projection::ProjectedType::Bytes
-                )
-            {
-                arguments.push(name);
-                continue;
-            }
-            if projected.preserves_borrowed_storage()
-                && matches!(
-                    projected.ty,
-                    crate::rust_interop::projection::ProjectedType::Sequence { .. }
-                )
-            {
+            if projected.preserves_borrowed_storage() {
                 arguments.push(name);
                 continue;
             }
@@ -1759,9 +1736,7 @@ pub(super) fn emit_dependency_unit(
                         "TERRANE_DEPENDENCY_ERROR".to_owned(),
                         format!(
                             "format!(\"Rust dependency `{{}}` member `{{}}` failed: {{error}}\", {dependency_name:?}, {:?})",
-                            crate::rust_ir::rust_type_constructor(&item.rust_path)
-                                .as_deref()
-                                .unwrap_or(&item.rust_path),
+                            crate::rust_ir::rust_type_constructor(origin).as_deref().unwrap_or(origin),
                         ),
                     )
                 },
@@ -1781,20 +1756,17 @@ pub(super) fn emit_dependency_unit(
             _ if projected.destination_result.is_some() => "value".to_owned(),
             _ => projected_result_expression("value", &projected.result),
         };
-        let unit_variant = package.projection.is_unit_variant(item);
+        let unit_variant = package.projection.is_unit_variant(origin);
         if unit_variant {
             writeln!(
                 output,
-                "/// Projected enum variant constructor for `{}`.",
-                item.rust_path
+                "/// Projected enum variant constructor for `{origin}`."
             )
             .expect("writing to a string cannot fail");
         }
         let mut generic_parameters = Vec::new();
         let mut generic_parameter_names = BTreeSet::new();
-        if let Some(owner_item) =
-            static_owner.and_then(|owner| package.projection.item(&unit.namespace, owner))
-        {
+        if let Some(owner_item) = static_owner {
             let owner_generics = if projected.native_owner.is_some() {
                 projected.operation_owner_generics.as_slice()
             } else {
@@ -1871,7 +1843,7 @@ pub(super) fn emit_dependency_unit(
         writeln!(
             output,
             "pub {}{}fn {}{generic_declaration}({}) -> {result} {{",
-            if projected.is_async { "async " } else { "" },
+            if projected.is_async() { "async " } else { "" },
             if projected.is_unsafe { "unsafe " } else { "" },
             static_owner.map_or_else(
                 || function_name(package, contract),
@@ -1883,11 +1855,7 @@ pub(super) fn emit_dependency_unit(
         for conversion in argument_conversions {
             writeln!(output, "{conversion}").expect("writing to a string cannot fail");
         }
-        let value_path = rust_value_path(
-            binding
-                .target_path()
-                .expect("verified static or free target"),
-        );
+        let value_path = rust_value_path(&projected.target_path);
         let call = if unit_variant {
             value_path
         } else {
@@ -1933,25 +1901,18 @@ pub(super) fn emit_dependency_unit(
                 call
             }
         };
-        let invocation = match execution {
-            NativeExecution::IntoFuture { .. } => {
-                format!("std::future::IntoFuture::into_future({call}).await")
-            }
-            NativeExecution::Future => format!("{call}.await"),
-            NativeExecution::Immediate => call.clone(),
-        };
-        let caught = match execution {
-            NativeExecution::IntoFuture { .. } => format!(
-                "crate::__terrane_dependency_await_unwind(std::future::IntoFuture::into_future({call})).await"
-            ),
-            NativeExecution::Future => {
-                format!("crate::__terrane_dependency_await_unwind({call}).await")
-            }
-            NativeExecution::Immediate => {
+        let abort = package.profile.panic == crate::package::PanicProfile::Abort;
+        let invocation = match (abort, execution) {
+            (true, NativeExecution::Immediate) => call,
+            (true, _) => format!("{call}.await"),
+            (false, NativeExecution::Immediate) => {
                 format!("std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {call}))")
             }
+            (false, _) => format!(
+                "crate::__terrane_dependency_await_unwind(crate::__terrane_dependency_unwind(|| {call}), std::convert::identity).await"
+            ),
         };
-        if package.profile.panic == crate::package::PanicProfile::Abort {
+        if abort {
             if matches!(failure, NativeFailure::OptionalResult(_)) {
                 writeln!(
                     output,
@@ -1974,25 +1935,19 @@ pub(super) fn emit_dependency_unit(
         } else if matches!(failure, NativeFailure::OptionalResult(_)) {
             writeln!(
                 output,
-                "    match {caught} {{\n        Ok(None) => Ok(None),\n        Ok(Some(Ok(value))) => Ok(Some({converted_value})),\n        Ok(Some(Err(error))) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))),\n        Err(payload) => Err(crate::__terrane_dependency_panic(payload, {:?}, {:?})),\n    }}",
-                dependency_name,
-                item.rust_path,
+                "    match {invocation} {{\n        Ok(None) => Ok(None),\n        Ok(Some(Ok(value))) => Ok(Some({converted_value})),\n        Ok(Some(Err(error))) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))),\n        Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency_name:?}, {origin:?})),\n    }}",
             )
             .expect("writing to a string cannot fail");
         } else if matches!(failure, NativeFailure::Result(_)) {
             writeln!(
                 output,
-                "    match {caught} {{\n        Ok(Ok(value)) => Ok({converted_value}),\n        Ok(Err(error)) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))),\n        Err(payload) => Err(crate::__terrane_dependency_panic(payload, {:?}, {:?})),\n    }}",
-                dependency_name,
-                item.rust_path,
+                "    match {invocation} {{\n        Ok(Ok(value)) => Ok({converted_value}),\n        Ok(Err(error)) => Err(crate::TerraneForeignError(crate::TerraneError::custom_raised(crate::{error_kind}, {error_message}, crate::TERRANE_NO_SITE))),\n        Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency_name:?}, {origin:?})),\n    }}",
             )
             .expect("writing to a string cannot fail");
         } else {
             writeln!(
                 output,
-                "    match {caught} {{\n        Ok(value) => Ok({converted_value}),\n        Err(payload) => Err(crate::__terrane_dependency_panic(payload, {:?}, {:?})),\n    }}",
-                dependency_name,
-                item.rust_path,
+                "    match {invocation} {{\n        Ok(value) => Ok({converted_value}),\n        Err(payload) => Err(crate::__terrane_dependency_panic(payload, {dependency_name:?}, {origin:?})),\n    }}",
             )
             .expect("writing to a string cannot fail");
         }

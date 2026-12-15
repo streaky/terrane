@@ -18,7 +18,7 @@ use crate::semantics::{
     expressions::infer_value_type,
     model::{
         FunctionContract, SemanticFailure, SemanticPackage, SemanticUnit, TaskTransferability,
-        TypedBinding, ValueType,
+        TypedBinding, ValueType, is_function_node,
     },
     namespaces::class_designator_identity,
     objects::{destination_projected_type, same_projected_native_family},
@@ -288,54 +288,6 @@ fn validate_channel_endpoint_extraction(
     Ok(())
 }
 
-fn validate_projected_borrowed_async_call(
-    package: &SemanticPackage,
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    immediately_awaited: bool,
-) -> Result<(), SemanticFailure> {
-    if node.kind == SyntaxKind::CallExpression
-        && !immediately_awaited
-        && let [callee, _] = node.children.as_slice()
-        && callee.kind == SyntaxKind::MemberExpression
-        && let [receiver, member] = callee.children.as_slice()
-        && receiver.kind == SyntaxKind::Name
-        && package
-            .projection
-            .has_borrowed_async_method_named(node_text(&unit.source, member))
-        && let Some(binding) = unit.typed_bindings.iter().rev().find(|binding| {
-            binding.name == node_text(&unit.source, receiver)
-                && binding.is_visible_at(unit.source.id(), receiver.span.start)
-        })
-        && let ValueType::Object(identity) = &binding.value_type
-        && let Some(method) =
-            crate::rust_interop::projection::bound_operation(package.projection.bind_native_method(
-                &identity.namespace,
-                &identity.name,
-                identity.native_projection.as_deref(),
-                node_text(&unit.source, member),
-                false,
-                false,
-            ))
-        && method.is_async
-        && matches!(
-            method.receiver,
-            Some(
-                crate::rust_interop::projection::Receiver::Borrow
-                    | crate::rust_interop::projection::Receiver::MutableBorrow
-            )
-        )
-    {
-        return Err(failure(
-            &unit.source,
-            "T0106",
-            "borrowed projected async operation must be awaited immediately",
-            node.span,
-        ));
-    }
-    Ok(())
-}
-
 fn validate_scoped_await_loans(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -477,7 +429,7 @@ fn projected_chain_role(
         crate::syntax::call_is_unsafe(node),
     )
     .ok()??
-    .projected();
+    .operation();
     if let Some(receiver) = callee.children.first()
         && callee.kind == SyntaxKind::MemberExpression
         && function.is_some_and(|f| guard_lends_native_result(unit, receiver, f))
@@ -520,11 +472,10 @@ fn projected_chain_role(
 pub(in crate::semantics) fn guard_lends_native_result(
     unit: &SemanticUnit,
     receiver: &SyntaxNode,
-    operation: &crate::rust_interop::projection::ProjectedFunction,
+    operation: &crate::rust_interop::projection::NativeOperation,
 ) -> bool {
     use crate::rust_interop::projection::ProjectedType;
-    !operation.is_async
-        && !operation.into_future
+    operation.immediate()
         && operation.receiver_lifetime.is_some()
         && matches!(operation.result, ProjectedType::InvocationScoped { .. })
         && matches!(
@@ -653,7 +604,7 @@ pub(crate) fn projected_function_for_call<'a>(
     unit: &SemanticUnit,
     callee: &SyntaxNode,
     is_unsafe: bool,
-) -> Option<&'a crate::rust_interop::projection::ProjectedFunction> {
+) -> Option<&'a crate::rust_interop::projection::NativeOperation> {
     crate::rust_interop::projection::bound_operation(projected_function_binding_for_call(
         package, unit, callee, is_unsafe,
     ))
@@ -705,28 +656,7 @@ pub(in crate::semantics) fn projected_function_binding_for_call<'a>(
     let identity = if is_static {
         class_designator_identity(unit, receiver)
     } else {
-        let Some(receiver_type) = infer_value_type(unit, receiver, &unit.typed_bindings)
-            .ok()
-            .flatten()
-        else {
-            return Ok(None);
-        };
-        match receiver_type {
-            ValueType::Object(identity)
-            | ValueType::InvocationScopedNative {
-                family: identity, ..
-            } => Some(identity),
-            ValueType::Reference(inner)
-            | ValueType::MutableReference(inner)
-            | ValueType::SharedReference(inner) => match inner.value_type() {
-                ValueType::Object(identity)
-                | ValueType::InvocationScopedNative {
-                    family: identity, ..
-                } => Some(identity),
-                _ => None,
-            },
-            _ => None,
-        }
+        super::super::namespaces::instance_call_identity(unit, receiver)
     };
     let Some(identity) = identity else {
         return Ok(None);
@@ -919,11 +849,9 @@ fn scoped_native_lender_bindings_inner(
     };
     let mut lender_spans = BTreeSet::new();
     if let Some(call) = call_for_scoped_native(unit, expression, rust_type) {
-        let specialization = unit.projected_call_specializations.get(&(
-            call.span.file,
-            call.span.start,
-            call.span.end,
-        ))?;
+        let specialization = unit
+            .projected_call_specializations
+            .get(&span_key(call.span))?;
         let crate::rust_interop::projection::ProjectedType::InvocationScoped { lifetimes, .. } =
             &specialization.projected_result
         else {
@@ -932,11 +860,15 @@ fn scoped_native_lender_bindings_inner(
         let callee = call.children.first()?;
         let mut matched_lifetimes = BTreeSet::new();
         if let Some(arguments) = call.children.get(1) {
-            for (parameter, argument) in specialization
-                .projected_parameters
-                .iter()
-                .zip(&arguments.children)
-            {
+            for (index, parameter) in specialization.projected_parameters.iter().enumerate() {
+                let Some(argument) = projected_argument_for_parameter(
+                    unit,
+                    &specialization.projected_parameters,
+                    arguments,
+                    index,
+                ) else {
+                    continue;
+                };
                 let mut parameter_lifetimes = Vec::new();
                 projected_native_lifetimes(&parameter.ty, &mut parameter_lifetimes);
                 if let Some(lifetime) = &parameter.borrow_lifetime {
@@ -959,14 +891,12 @@ fn scoped_native_lender_bindings_inner(
                 }
             }
         }
-        if let Some(receiver_lifetime) = &specialization.projected_receiver_lifetime {
-            for lifetime in lifetimes
-                .iter()
-                .filter(|lifetime| lifetime.as_str() != "'static" && *lifetime == receiver_lifetime)
-            {
-                matched_lifetimes.insert(lifetime.clone());
-                collect_scoped_call_receiver(unit, callee, region, visited, &mut lender_spans)?;
-            }
+        if let Some(receiver_lifetime) = &specialization.projected_receiver_lifetime
+            && receiver_lifetime != "'static"
+            && lifetimes.contains(receiver_lifetime)
+        {
+            matched_lifetimes.insert(receiver_lifetime.clone());
+            collect_scoped_call_receiver(unit, callee, region, visited, &mut lender_spans)?;
         }
         collect_scoped_receiver_lenders(
             unit,
@@ -1495,19 +1425,24 @@ fn collect_scoped_append_types(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
-    receiver_name: &str,
+    binding: Span,
     results: &mut Vec<crate::rust_interop::projection::ProjectedType>,
 ) {
+    if results.len() > 1 {
+        return;
+    }
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
         && callee.kind == SyntaxKind::MemberExpression
         && let [receiver, member] = callee.children.as_slice()
-        && node_text(&unit.source, receiver) == receiver_name
+        && receiver.kind == SyntaxKind::Name
+        && visible_binding(unit, receiver).is_some_and(|target| target.span == binding)
         && node_text(&unit.source, member) == "append"
         && let Some(argument) = arguments.children.first()
     {
         let value = argument.children.last().unwrap_or(argument);
         if let Ok(Some(value_type)) = infer_value_type(unit, value, &unit.typed_bindings)
+            && matches!(value_type, ValueType::InvocationScopedNative { .. })
             && let Ok(projected) = destination_projected_type(package, &value_type)
             && !results
                 .iter()
@@ -1516,8 +1451,12 @@ fn collect_scoped_append_types(
             results.push(projected);
         }
     }
-    for child in &node.children {
-        collect_scoped_append_types(package, unit, child, receiver_name, results);
+    for child in node
+        .children
+        .iter()
+        .filter(|child| !is_function_node(child))
+    {
+        collect_scoped_append_types(package, unit, child, binding, results);
     }
 }
 
@@ -1530,102 +1469,43 @@ fn validate_invocation_scoped_node(
     unit: &SemanticUnit,
     node: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
-    if node.kind == SyntaxKind::FunctionDeclaration
-        && let Some(contract) = unit
-            .functions
-            .iter()
-            .find(|contract| contract.span == node.span)
-        && !unit
-            .source
-            .path()
-            .to_string_lossy()
-            .starts_with("<terrane>/projected/")
-        && let Some(parameter) = contract.parameters.iter().find(|parameter| {
-            matches!(
-                &parameter.value_type,
-                Some(ValueType::InvocationScopedNative {
-                    concrete: false,
-                    ..
-                })
-            )
-        })
-    {
-        return Err(failure(
-            &unit.source,
-            "T0119",
-            format!(
-                "parameter `{}` cannot use unresolved `host-invocation-scoped-native` as a source type",
-                parameter.name
-            ),
-            parameter.span,
-        ));
-    }
-    if node.kind == SyntaxKind::ReturnStatement
-        && let Some(contract) = unit.containing_function(node.span)
+    if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+        && let Some(binding) = unit.binding_by_span(node.span)
         && matches!(
-            contract.return_type,
-            Some(ValueType::InvocationScopedNative { .. })
+            &binding.value_type,
+            ValueType::List(item)
+                if matches!(item.value_type_ref(), ValueType::InvocationScopedNative { .. })
         )
-        && let Some((name, span)) =
-            local_lender_in_scoped_expression(package, unit, node, contract, contract.span)
-                .map(LocalNativeLender::into_diagnostic)
+        && let Some(initializer) = binding_initializer(node)
+        && super::super::collections::empty_collection_identity(
+            unit,
+            initializer,
+            &unit.typed_bindings,
+        )
+        .is_some()
+        && let Some(contract) = unit.containing_function(node.span)
+        && let Some(function) = find_node_by_span(&unit.tree.root, contract.span)
     {
-        return Err(failure(
-            &unit.source,
-            "T0119",
-            format!("invocation-scoped native result cannot borrow local value `{name}`"),
-            span,
-        ));
-    }
-
-    if node.kind == SyntaxKind::CallExpression
-        && let [callee, _] = node.children.as_slice()
-        && callee.kind == SyntaxKind::MemberExpression
-        && let [receiver, member] = callee.children.as_slice()
-        && receiver.kind == SyntaxKind::Name
-        && node_text(&unit.source, member) == "append"
-    {
-        let receiver_name = node_text(&unit.source, receiver);
-        let scoped_wildcard_list = unit
-            .typed_bindings
-            .iter()
-            .filter(|binding| {
-                binding.name == receiver_name
-                    && binding.is_visible_at(unit.source.id(), receiver.span.start)
-            })
-            .max_by_key(|binding| binding.visible_from)
-            .is_some_and(|binding| {
-                matches!(
-                    &binding.value_type,
-                    ValueType::List(item)
-                        if matches!(
-                            item.value_type_ref(),
-                            ValueType::InvocationScopedNative {
-                                concrete: false, ..
-                            }
-                        )
-                )
-            });
-        if scoped_wildcard_list
-            && let Some(function_span) = unit
-                .enclosing_function_spans
-                .get(&node.span.start)
-                .copied()
-                .flatten()
-            && let Some(function) = find_node_by_span(&unit.tree.root, function_span)
-        {
-            let mut item_types = Vec::new();
-            collect_scoped_append_types(package, unit, function, receiver_name, &mut item_types);
-            if item_types.len() > 1 {
-                return Err(failure(
-                    &unit.source,
-                    "T0119",
-                    format!(
-                        "invocation-scoped list `{receiver_name}` cannot mix native element types"
-                    ),
-                    node.span,
-                ));
-            }
+        let mut items = Vec::new();
+        collect_scoped_append_types(package, unit, function, binding.span, &mut items);
+        if items.is_empty() {
+            return Err(failure(
+                &unit.source,
+                "T0043",
+                "an empty `list` requires an explicit item type",
+                initializer.span,
+            ));
+        }
+        if items.len() > 1 {
+            return Err(failure(
+                &unit.source,
+                "T0119",
+                format!(
+                    "invocation-scoped list `{}` cannot mix native element types",
+                    binding.name
+                ),
+                node.span,
+            ));
         }
     }
 
@@ -1737,11 +1617,11 @@ fn validate_invocation_scoped_node(
             .typed_bindings
             .iter()
             .filter(|binding| binding.is_visible_at(unit.source.id(), node.span.start))
-            .max_by_key(|binding| binding.visible_from)
             .filter(|binding| {
                 invocation_scoped_region(&binding.value_type).is_some()
                     && !scoped_native_transferable(package, unit, binding)
             })
+            .max_by_key(|binding| binding.visible_from)
     {
         return Err(failure(
             &unit.source,
@@ -1762,27 +1642,12 @@ pub(in crate::semantics) fn projected_argument_for_parameter<'a>(
     arguments: &'a SyntaxNode,
     parameter_index: usize,
 ) -> Option<&'a SyntaxNode> {
-    let mut positional = 0;
-    arguments.children.iter().find_map(|argument| {
-        let named = argument
-            .children
-            .first()
-            .filter(|child| child.kind == SyntaxKind::Name && argument.children.len() > 1);
-        let argument_index = named.map_or_else(
-            || {
-                let current = positional;
-                positional += 1;
-                current
-            },
-            |name| {
-                parameters
-                    .iter()
-                    .position(|candidate| candidate.name == node_text(&unit.source, name))
-                    .unwrap_or(usize::MAX)
-            },
-        );
-        (argument_index == parameter_index).then(|| argument.children.last().unwrap_or(argument))
-    })
+    super::super::ownership::argument_for_parameter_name(
+        unit,
+        arguments,
+        &parameters.get(parameter_index)?.name,
+        parameter_index,
+    )
 }
 
 // Resolve the path back from the guarded producer. Only receiver edges can
@@ -1826,8 +1691,8 @@ fn guarded_chain_has_exit(
             }) else {
                 return (false, false);
             };
-            let method = binding.projected();
-            if method.is_some_and(|m| m.is_async || m.into_future)
+            let method = binding.operation();
+            if method.is_some_and(|m| !m.immediate())
                 || node
                     .children
                     .get(1)
@@ -1953,6 +1818,33 @@ fn validate_scoped_member_decline(
     Ok(())
 }
 
+fn validate_scoped_argument_family(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+    expected: &crate::rust_interop::projection::ProjectedType,
+) -> Result<(), SemanticFailure> {
+    use crate::rust_interop::projection::ProjectedType;
+    if matches!(expected, ProjectedType::InvocationScoped { .. })
+        && let Some(actual) = infer_value_type(unit, value, &unit.typed_bindings)?
+        && let Ok(actual) = destination_projected_type(package, &actual)
+        && matches!(actual, ProjectedType::InvocationScoped { .. })
+        && !same_projected_native_family(expected, &actual)
+    {
+        return Err(failure(
+            &unit.source,
+            "T0019",
+            format!(
+                "incompatible argument types: expected `{}`, found `{}`",
+                projected_native_name(expected),
+                projected_native_name(&actual)
+            ),
+            value.span,
+        ));
+    }
+    Ok(())
+}
+
 fn validate_projected_callback_node(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -1981,12 +1873,28 @@ fn validate_projected_callback_node(
         ));
     }
     validate_channel_endpoint_extraction(unit, node, extracted_channel_endpoints)?;
-    validate_projected_borrowed_async_call(package, unit, node, immediately_awaited)?;
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
         && let Some(function) =
             projected_function_for_call(package, unit, callee, crate::syntax::call_is_unsafe(node))
     {
+        if !immediately_awaited
+            && function.is_async()
+            && matches!(
+                function.receiver,
+                Some(
+                    crate::rust_interop::projection::Receiver::Borrow
+                        | crate::rust_interop::projection::Receiver::MutableBorrow
+                )
+            )
+        {
+            return Err(failure(
+                &unit.source,
+                "T0106",
+                "borrowed projected async operation must be awaited immediately",
+                node.span,
+            ));
+        }
         if function.scoped_await.is_some() {
             validate_scoped_await_loans(package, unit, node, callee, arguments)?;
         }
@@ -1999,28 +1907,7 @@ fn validate_projected_callback_node(
             if parameter.requires_static_text_literal() {
                 validate_static_text_argument(unit, value)?;
             }
-            if matches!(
-                parameter.ty,
-                crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
-            ) && let Some(actual) = infer_value_type(unit, value, &unit.typed_bindings)?
-                && let Ok(actual_projected) = destination_projected_type(package, &actual)
-                && matches!(
-                    actual_projected,
-                    crate::rust_interop::projection::ProjectedType::InvocationScoped { .. }
-                )
-                && !same_projected_native_family(&parameter.ty, &actual_projected)
-            {
-                return Err(failure(
-                    &unit.source,
-                    "T0019",
-                    format!(
-                        "incompatible argument types: expected `{}`, found `{}`",
-                        projected_native_name(&parameter.ty),
-                        projected_native_name(&actual_projected)
-                    ),
-                    value.span,
-                ));
-            }
+            validate_scoped_argument_family(package, unit, value, &parameter.ty)?;
             let callback_parameter = unit
                 .projected_call_specializations
                 .get(&span_key(node.span))
@@ -2058,6 +1945,58 @@ fn validate_projected_callback_node(
                 || node.kind == SyntaxKind::GroupExpression && immediately_awaited,
             chain_receivers,
         )?;
+    }
+    // Diagnose a rejected producer call before its enclosing return.
+    validate_inferred_return(package, unit, node)
+}
+
+fn validate_inferred_return(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+) -> Result<(), SemanticFailure> {
+    if node.kind == SyntaxKind::ReturnStatement
+        && let Some(value) = node.children.first()
+        && let Some(contract) = unit.containing_function(node.span)
+        && matches!(
+            contract.return_type,
+            Some(ValueType::InvocationScopedNative { .. })
+        )
+    {
+        if unit.invocation_scoped_result_at(node.span).is_some() {
+            if let Some((name, span)) =
+                local_lender_in_scoped_expression(package, unit, value, contract, contract.span)
+                    .map(LocalNativeLender::into_diagnostic)
+            {
+                return Err(failure(
+                    &unit.source,
+                    "T0119",
+                    format!("invocation-scoped native result cannot borrow local value `{name}`"),
+                    span,
+                ));
+            }
+            return Ok(());
+        }
+        if matches!(
+            infer_value_type(unit, value, &unit.typed_bindings)?,
+            Some(ValueType::InvocationScopedNative { .. })
+        ) {
+            return Err(failure(
+                &unit.source,
+                "T0129",
+                "returns do not converge on one native type",
+                value.span,
+            ));
+        }
+        return Err(failure(
+            &unit.source,
+            "T0015",
+            format!(
+                "function `{}` does not return a value; declare its result type",
+                contract.name
+            ),
+            value.span,
+        ));
     }
     Ok(())
 }

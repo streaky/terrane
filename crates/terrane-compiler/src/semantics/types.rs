@@ -45,6 +45,18 @@ fn open_projected_associated_interface(unit: &SemanticUnit, value_type: &ValueTy
         _ => false,
     }
 }
+
+pub(super) fn unresolved_invocation_result() -> ValueType {
+    ValueType::InvocationScopedNative {
+        rust_type: "_".to_owned(),
+        concrete: false,
+        family: ObjectIdentity::new("/deps", "invocation-scoped-native"),
+        lifetimes: Vec::new(),
+        expression_scoped: false,
+        region: None,
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "binding analysis keeps destination selection and initialization validation together"
@@ -268,7 +280,7 @@ pub(super) fn analyze_binding_node(
         }
         return Ok(());
     }
-    let declared_value = declared
+    let mut declared_value = declared
         .map(|type_node| {
             let aliases = visible_descriptor_aliases(
                 &unit.descriptor_aliases,
@@ -312,12 +324,28 @@ pub(super) fn analyze_binding_node(
                 initializer.span,
             ));
         }
-        let message = if matches!(collection, "map" | "unordered-map") {
-            format!("an empty `{collection}` requires explicit key and value types")
+        if collection == "list"
+            && initializer.kind == SyntaxKind::CallExpression
+            && unit.containing_function(node.span).is_some_and(|contract| {
+                matches!(
+                    contract.return_type,
+                    Some(ValueType::InvocationScopedNative { .. })
+                )
+            })
+        {
+            // A recursive producer can build its list before the element's
+            // native representation is closed. Its writes are checked together.
+            declared_value = Some(ValueType::List(ElementType::new(
+                unresolved_invocation_result(),
+            )));
         } else {
-            format!("an empty `{collection}` requires an explicit item type")
-        };
-        return Err(failure(&unit.source, "T0043", message, initializer.span));
+            let message = if matches!(collection, "map" | "unordered-map") {
+                format!("an empty `{collection}` requires explicit key and value types")
+            } else {
+                format!("an empty `{collection}` requires an explicit item type")
+            };
+            return Err(failure(&unit.source, "T0043", message, initializer.span));
+        }
     }
     if let Some(initializer) = initializer
         && initializer.kind == SyntaxKind::Name
@@ -971,19 +999,6 @@ pub(super) fn declared_value_type_with_source_interfaces(
     }
     match type_name {
         "host-projected-associated" => return Ok(ValueType::ProjectedAssociated),
-        "host-invocation-scoped-native" => {
-            return Ok(ValueType::InvocationScopedNative {
-                rust_type: "host-invocation-scoped-native".to_owned(),
-                concrete: false,
-                family: ObjectIdentity::new(
-                    "/deps".to_owned(),
-                    "invocation-scoped-native".to_owned(),
-                ),
-                lifetimes: Vec::new(),
-                expression_scoped: false,
-                region: None,
-            });
-        }
         "host-resource-handle" => return Ok(ValueType::PlatformStreamHandle),
         "host-filesystem-authority" => return Ok(ValueType::FilesystemAuthority),
         "host-temporary-path" => return Ok(ValueType::PlatformTemporaryPath),

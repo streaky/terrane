@@ -1,0 +1,6 @@
+namespace app
+
+from /deps/witness import borrowed_label
+
+public function exact-label; state ref string
+    return borrowed_label; state

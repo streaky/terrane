@@ -710,10 +710,10 @@ impl BorrowedSizes {
 }
 pub struct Descriptor {
     native_label: String,
-    values: Vec<String>,
+    values: std::vec::Vec<String>,
     offset: u32,
     note: Option<String>,
-    extra: Option<Vec<String>>,
+    extra: Option<std::vec::Vec<String>>,
 }
 impl Descriptor {
     pub fn terrane_construct(
@@ -725,23 +725,15 @@ impl Descriptor {
     ) -> Result<Self, crate::TerraneForeignError> {
         Ok(Self {
             native_label: native_label,
-            values: values
-                .into_iter()
-                .map(|item| -> Result<_, crate::TerraneForeignError> { Ok(item) })
-                .collect::<Result<Vec<String>, _>>()?,
+            values: values.into_vec(),
             offset: offset,
             note: note.into(),
             extra: extra
                 .into()
-                .map(|value| -> Result<Vec<String>, crate::TerraneForeignError> {
-                    Ok(
-                        value
-                            .into_iter()
-                            .map(|item| -> Result<_, crate::TerraneForeignError> {
-                                Ok(item)
-                            })
-                            .collect::<Result<Vec<String>, _>>()?,
-                    )
+                .map(|
+                    value,
+                | -> Result<std::vec::Vec<String>, crate::TerraneForeignError> {
+                    Ok(value.into_vec())
                 })
                 .transpose()?,
         })

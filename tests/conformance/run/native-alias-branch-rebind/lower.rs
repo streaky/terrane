@@ -71,35 +71,23 @@ fn exercise(flag: bool) {
         let a = next;
         let _ = &a;
     }
-    __terrane_raised(
-        || -> Result<_, crate::TerraneForeignError> {
-            {
-                let _ = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| -> Result<
-                        _,
-                        crate::TerraneForeignError,
-                    > {
-                        Ok({
-                            let _ = k.bump();
-                        })
-                    }),
-                ) {
-                    Ok(result) => result?,
-                    Err(payload) => {
-                        return Err(
-                            crate::__terrane_dependency_panic(
-                                payload,
-                                "terrane-query-witness",
-                                "terrane_query_witness::Holder::bump",
-                            ),
-                        );
-                    }
-                };
-                Ok::<_, crate::TerraneForeignError>(())
+    {
+        match &mut k {
+            __terrane_receiver => {
+                __terrane_raised(
+                    std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| __terrane_receiver.bump()),
+                        )
+                        .map_err(|payload| crate::__terrane_dependency_panic(
+                            payload,
+                            "terrane-query-witness",
+                            "terrane_query_witness::Holder::bump",
+                        )),
+                    4 /* terrane-site: src/main.trn:11:5-11:12 */,
+                )
             }
-        }(),
-        4 /* terrane-site: src/main.trn:11:5-11:12 */,
-    );
+        }
+    };
     println!(
         "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
         crate ::TerraneForeignError > { { let value = match

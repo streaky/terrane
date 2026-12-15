@@ -130,6 +130,39 @@ You can also pass the item directly to a synchronous `ref` parameter that only o
  return value[0]
 ```
 
-**Keep** ordinary value passing when a handler, `finally`, next iteration or later statement might need the old value. A fallible call or replacement expression can leave a binding unrestored. Do not apply this change to async cleanup or insert `move` as a general optimisation.
+**Keep** ordinary value passing when a handler, `finally`, next iteration or later statement might need the old value. A fallible call or replacement expression can leave a binding unrestored. This includes a contained Rust panic even when the declaration has no `throws` clause. A successful path may [consume and replace a native owner on every iteration](../tests/conformance/run/native-try-outer-holder-loop/); [catching the panic and using an unrestored value](../tests/conformance/reject/native-try-outer-view-catch/) is still an error. Do not apply this change to async cleanup or insert `move` as a general optimisation.
 
 **Verify** both success and failure paths, including early exits and nested cleanup. A read before restoration still reports `T0058`. See [error handling](../manual/reference/records/language/errors/handling.yaml), [restored paths](../tests/conformance/run/completion-parameter-body-only-restore/case.trn) and [interrupted restoration](../tests/conformance/reject/completion-explicit-move-fallible-restore/).
+
+### 2026-12-14 — Omit the native callback result marker
+
+**`infer-invocation-result` · required edit.** Search source and generated callers for `host-invocation-scoped-native`. It is no longer a built-in type. Remove it from named synchronous callbacks and forwarding helpers, including public helpers. Let appends establish the element type of an initially empty scoped child list.
+
+```diff
+-function view host-invocation-scoped-native; state ref string
+-    children list of host-invocation-scoped-native = list;
++function view; state ref string
++    children = list;
+     children.append; (borrowed_label; state)
+     return borrowed_row; children
+```
+
+**Keep** the dependency imports, lender's `ref`, and explicit `return`. A call statement alone does not return its result. Keep ordinary owned result annotations. Do not replace the marker with `_` or use it as a parameter. Each helper must resolve to one native result family. This does not allow a returned value to borrow a local, escape its invocation or cross suspension. A retained callback still cannot capture a loan.
+
+**Verify** both the callback and its callers after regenerating dependency interfaces. Exercise every return path and a second invocation with different input. See [callbacks](../manual/reference/records/packages/rust-dependencies.yaml), [helpers and child lists](../tests/conformance/run/projected-invocation-scoped-callback/), [local lender](../tests/conformance/reject/projected-invocation-scoped-local-borrow/) and [mixed children](../tests/conformance/reject/projected-invocation-scoped-mixed-list/).
+
+### 2026-12-14 — Pass native sequences according to the parameter
+
+**`native-sequence-access` · behaviour review and optional cleanup.** Look for wrappers around Rust vector and slice arguments, including bound methods, named arguments supplied out of order and tasks saved for later. Existing read calls usually need no edit. For an imported `replace_first` taking `items: &mut Vec<String>` and `text: String`, use `replace_first; text = 'new', items = values`. Do not add `ref` at the call.
+
+**Change** a copy–update–replace workaround to a direct call only when the caller should observe the mutation, even on failure. A compatible read can borrow the list; an owned vector takes independent contents. A mutable vector or slice needs exclusive writable storage. A separate value assignment such as `saved = values` preserves the old value through copy-on-write. Mutable byte buffers use `bytes`. No write through a converted element buffer is implied.
+
+**Keep** a separate working value if changes should commit only on success. Use `await replace_after_yield; values, 'new'` rather than saving a task that writes the list. A retained read owns its input; await it immediately instead if a move-only list is needed again.
+
+**Verify** the caller's value, any independent copy and the error path. Recheck named calls: a read-only destination (`T0148`), overlapping read and write (`T0149`), deferred write (`T0106`) and reuse after transfer (`T0058`) must fail. See [crossing types](../manual/reference/records/packages/rust-dependencies.yaml), [storage and mutation](../tests/conformance/run/native-read-storage/) and [overlap](../tests/conformance/reject/native-read-storage-overlap/).
+
+### 2026-12-14 — Handle native future setup failures
+
+**`catch-native-future-setup` · behaviour review.** Under an unwinding profile, check handlers around native awaits, including wrappers and re-exports. A panic constructing or converting the future now reaches `catch dependency-panic` in the same way as a panic during polling. Put recovery around the actual await, not just task creation. Do not change catches for projected `Result` errors. This does not recover from process abort or promise recovery from destructor panics.
+
+**Verify** that recovery runs once and reports the original package and member. See [projected async calls](../manual/reference/records/packages/rust-dependencies.yaml) and [construction, conversion and second-poll failures](../tests/conformance/run/projected-into-future-output/).

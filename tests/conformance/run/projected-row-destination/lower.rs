@@ -19,39 +19,45 @@ fn main() {
         );
         connection = __terrane_traced(
             __terrane_await({
-                    let __terrane_future = {
-                        let __terrane_call = (&options).connect();
-                        Box::pin(async move {
-                            match crate::__terrane_dependency_await_unwind(
-                                    __terrane_call,
-                                )
-                                .await
-                                .map_err(|payload| crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-query-witness",
-                                    "terrane_query_witness::ConnectionOptions::connect",
-                                ))?
-                            {
-                                Ok(value) => Ok(value),
-                                Err(error) => {
-                                    Err(
-                                        crate::TerraneForeignError(
-                                            crate::TerraneError::custom_raised(
-                                                crate::DescriptorId(2),
-                                                error.to_string(),
-                                                crate::TERRANE_NO_SITE,
-                                            ),
-                                        ),
+                    let __terrane_native_input_0 = &options;
+                    {
+                        let __terrane_future = {
+                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                                __terrane_native_input_0.connect()
+                            });
+                            Box::pin(async move {
+                                match crate::__terrane_dependency_await_unwind(
+                                        __terrane_call,
+                                        std::convert::identity,
                                     )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::ConnectionOptions::connect",
+                                    ))?
+                                {
+                                    Ok(value) => Ok(value),
+                                    Err(error) => {
+                                        Err(
+                                            crate::TerraneForeignError(
+                                                crate::TerraneError::custom_raised(
+                                                    crate::DescriptorId(2),
+                                                    error.to_string(),
+                                                    crate::TERRANE_NO_SITE,
+                                                ),
+                                            ),
+                                        )
+                                    }
                                 }
-                            }
-                        })
-                    };
-                    async move {
-                        __terrane_raised_err(
-                            __terrane_future.await,
-                            1 /* terrane-site: src/main.trn:8:22-8:38 */,
-                        )
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                1 /* terrane-site: src/main.trn:8:22-8:38 */,
+                            )
+                        }
                     }
                 })
                 .await,
@@ -60,64 +66,71 @@ fn main() {
         selector = String::from("first");
         row = __terrane_traced(
             __terrane_await({
-                    let __terrane_future = {
-                        let __terrane_call = __terrane_raised(
-                                || -> Result<_, crate::TerraneForeignError> {
-                                    {
-                                        let value = match std::panic::catch_unwind(
-                                            std::panic::AssertUnwindSafe(|| -> Result<
-                                                _,
-                                                crate::TerraneForeignError,
-                                            > { Ok(terrane_query_witness::query(&selector)) }),
-                                        ) {
-                                            Ok(result) => result?,
-                                            Err(payload) => {
-                                                return Err(
-                                                    crate::__terrane_dependency_panic(
-                                                        payload,
-                                                        "terrane-query-witness",
-                                                        "terrane_query_witness::query",
-                                                    ),
-                                                );
-                                            }
-                                        };
-                                        Ok::<_, crate::TerraneForeignError>(value)
-                                    }
-                                }(),
-                                2 /* terrane-site: src/main.trn:10:20-10:35 */,
-                            )
-                            .fetch_one(&mut connection);
-                        Box::pin(async move {
-                            match crate::__terrane_dependency_await_unwind(
-                                    __terrane_call,
-                                )
-                                .await
-                                .map_err(|payload| crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-query-witness",
-                                    "terrane_query_witness::Query::fetch_one",
-                                ))?
+                    let __terrane_native_input_0 = __terrane_raised(
+                        || -> Result<_, crate::TerraneForeignError> {
                             {
-                                Ok(value) => Ok(value),
-                                Err(error) => {
-                                    Err(
-                                        crate::TerraneForeignError(
-                                            crate::TerraneError::custom_raised(
-                                                crate::DescriptorId(2),
-                                                error.to_string(),
-                                                crate::TERRANE_NO_SITE,
+                                let value = match std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| -> Result<
+                                        _,
+                                        crate::TerraneForeignError,
+                                    > { Ok(terrane_query_witness::query(&selector)) }),
+                                ) {
+                                    Ok(result) => result?,
+                                    Err(payload) => {
+                                        return Err(
+                                            crate::__terrane_dependency_panic(
+                                                payload,
+                                                "terrane-query-witness",
+                                                "terrane_query_witness::query",
                                             ),
-                                        ),
-                                    )
-                                }
+                                        );
+                                    }
+                                };
+                                Ok::<_, crate::TerraneForeignError>(value)
                             }
-                        })
-                    };
-                    async move {
-                        __terrane_raised_err(
-                            __terrane_future.await,
-                            3 /* terrane-site: src/main.trn:10:19-10:58 */,
-                        )
+                        }(),
+                        2 /* terrane-site: src/main.trn:10:20-10:35 */,
+                    );
+                    let __terrane_shared_argument_0 = &mut connection;
+                    {
+                        let __terrane_future = {
+                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                                __terrane_native_input_0
+                                    .fetch_one(__terrane_shared_argument_0)
+                            });
+                            Box::pin(async move {
+                                match crate::__terrane_dependency_await_unwind(
+                                        __terrane_call,
+                                        std::convert::identity,
+                                    )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::Query::fetch_one",
+                                    ))?
+                                {
+                                    Ok(value) => Ok(value),
+                                    Err(error) => {
+                                        Err(
+                                            crate::TerraneForeignError(
+                                                crate::TerraneError::custom_raised(
+                                                    crate::DescriptorId(2),
+                                                    error.to_string(),
+                                                    crate::TERRANE_NO_SITE,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                }
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                3 /* terrane-site: src/main.trn:10:19-10:58 */,
+                            )
+                        }
                     }
                 })
                 .await,
@@ -306,39 +319,45 @@ fn main() {
         }
         __terrane_traced(
             __terrane_await({
-                    let __terrane_future = {
-                        let __terrane_call = connection.close();
-                        Box::pin(async move {
-                            match crate::__terrane_dependency_await_unwind(
-                                    __terrane_call,
-                                )
-                                .await
-                                .map_err(|payload| crate::__terrane_dependency_panic(
-                                    payload,
-                                    "terrane-query-witness",
-                                    "terrane_query_witness::Connection::close",
-                                ))?
-                            {
-                                Ok(value) => Ok(value),
-                                Err(error) => {
-                                    Err(
-                                        crate::TerraneForeignError(
-                                            crate::TerraneError::custom_raised(
-                                                crate::DescriptorId(2),
-                                                error.to_string(),
-                                                crate::TERRANE_NO_SITE,
-                                            ),
-                                        ),
+                    let __terrane_native_input_0 = connection;
+                    {
+                        let __terrane_future = {
+                            let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                                __terrane_native_input_0.close()
+                            });
+                            Box::pin(async move {
+                                match crate::__terrane_dependency_await_unwind(
+                                        __terrane_call,
+                                        std::convert::identity,
                                     )
+                                    .await
+                                    .map_err(|payload| crate::__terrane_dependency_panic(
+                                        payload,
+                                        "terrane-query-witness",
+                                        "terrane_query_witness::Connection::close",
+                                    ))?
+                                {
+                                    Ok(value) => Ok(value),
+                                    Err(error) => {
+                                        Err(
+                                            crate::TerraneForeignError(
+                                                crate::TerraneError::custom_raised(
+                                                    crate::DescriptorId(2),
+                                                    error.to_string(),
+                                                    crate::TERRANE_NO_SITE,
+                                                ),
+                                            ),
+                                        )
+                                    }
                                 }
-                            }
-                        })
-                    };
-                    async move {
-                        __terrane_raised_err(
-                            __terrane_future.await,
-                            11 /* terrane-site: src/main.trn:23:9-23:26 */,
-                        )
+                            })
+                        };
+                        async move {
+                            __terrane_raised_err(
+                                __terrane_future.await,
+                                11 /* terrane-site: src/main.trn:23:9-23:26 */,
+                            )
+                        }
                     }
                 })
                 .await,

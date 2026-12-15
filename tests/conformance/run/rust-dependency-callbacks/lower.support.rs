@@ -518,7 +518,7 @@ mod __terrane_trace {
         "/app::destruct",
         "/app::main",
     ];
-    pub static SITES: [Site; 52] = [
+    pub static SITES: [Site; 56] = [
         /* terrane-site-row: site 0: /app::stay-pending (src/main.trn:20:24-20:44) */
         { Site { function: 0, file: 0, line: 20, column: 24, end_line: 20, end_column: 44 } },
         /* terrane-site-row: site 1: /app::run-retained (src/main.trn:25:22-25:51) */
@@ -595,33 +595,41 @@ mod __terrane_trace {
         { Site { function: 7, file: 0, line: 152, column: 13, end_line: 152, end_column: 42 } },
         /* terrane-site-row: site 37: /app::main (src/main.trn:153:24-153:50) */
         { Site { function: 7, file: 0, line: 153, column: 24, end_line: 153, end_column: 50 } },
-        /* terrane-site-row: site 38: /app::main (src/main.trn:154:13-154:39) */
+        /* terrane-site-row: site 38: /app::main (src/main.trn:154:38-154:39) */
+        { Site { function: 7, file: 0, line: 154, column: 38, end_line: 154, end_column: 39 } },
+        /* terrane-site-row: site 39: /app::main (src/main.trn:154:13-154:39) */
         { Site { function: 7, file: 0, line: 154, column: 13, end_line: 154, end_column: 39 } },
-        /* terrane-site-row: site 39: /app::main (src/main.trn:154:43-154:68) */
+        /* terrane-site-row: site 40: /app::main (src/main.trn:154:43-154:68) */
         { Site { function: 7, file: 0, line: 154, column: 43, end_line: 154, end_column: 68 } },
-        /* terrane-site-row: site 40: /app::main (src/main.trn:156:19-156:57) */
+        /* terrane-site-row: site 41: /app::main (src/main.trn:156:19-156:57) */
         { Site { function: 7, file: 0, line: 156, column: 19, end_line: 156, end_column: 57 } },
-        /* terrane-site-row: site 41: /app::main (src/main.trn:157:13-157:35) */
+        /* terrane-site-row: site 42: /app::main (src/main.trn:157:33-157:35) */
+        { Site { function: 7, file: 0, line: 157, column: 33, end_line: 157, end_column: 35 } },
+        /* terrane-site-row: site 43: /app::main (src/main.trn:157:13-157:35) */
         { Site { function: 7, file: 0, line: 157, column: 13, end_line: 157, end_column: 35 } },
-        /* terrane-site-row: site 42: /app::main (src/main.trn:157:39-157:59) */
+        /* terrane-site-row: site 44: /app::main (src/main.trn:157:39-157:59) */
         { Site { function: 7, file: 0, line: 157, column: 39, end_line: 157, end_column: 59 } },
-        /* terrane-site-row: site 43: /app::main (src/main.trn:159:20-159:57) */
+        /* terrane-site-row: site 45: /app::main (src/main.trn:159:20-159:57) */
         { Site { function: 7, file: 0, line: 159, column: 20, end_line: 159, end_column: 57 } },
-        /* terrane-site-row: site 44: /app::main (src/main.trn:160:13-160:35) */
+        /* terrane-site-row: site 46: /app::main (src/main.trn:160:34-160:35) */
+        { Site { function: 7, file: 0, line: 160, column: 34, end_line: 160, end_column: 35 } },
+        /* terrane-site-row: site 47: /app::main (src/main.trn:160:13-160:35) */
         { Site { function: 7, file: 0, line: 160, column: 13, end_line: 160, end_column: 35 } },
-        /* terrane-site-row: site 45: /app::main (src/main.trn:160:39-160:60) */
+        /* terrane-site-row: site 48: /app::main (src/main.trn:160:39-160:60) */
         { Site { function: 7, file: 0, line: 160, column: 39, end_line: 160, end_column: 60 } },
-        /* terrane-site-row: site 46: /app::main (src/main.trn:161:19-161:79) */
+        /* terrane-site-row: site 49: /app::main (src/main.trn:161:19-161:79) */
         { Site { function: 7, file: 0, line: 161, column: 19, end_line: 161, end_column: 79 } },
-        /* terrane-site-row: site 47: /app::main (src/main.trn:162:13-162:34) */
+        /* terrane-site-row: site 50: /app::main (src/main.trn:162:33-162:34) */
+        { Site { function: 7, file: 0, line: 162, column: 33, end_line: 162, end_column: 34 } },
+        /* terrane-site-row: site 51: /app::main (src/main.trn:162:13-162:34) */
         { Site { function: 7, file: 0, line: 162, column: 13, end_line: 162, end_column: 34 } },
-        /* terrane-site-row: site 48: /app::main (src/main.trn:162:38-162:58) */
+        /* terrane-site-row: site 52: /app::main (src/main.trn:162:38-162:58) */
         { Site { function: 7, file: 0, line: 162, column: 38, end_line: 162, end_column: 58 } },
-        /* terrane-site-row: site 49: /app::main (src/main.trn:163:13-163:55) */
+        /* terrane-site-row: site 53: /app::main (src/main.trn:163:13-163:55) */
         { Site { function: 7, file: 0, line: 163, column: 13, end_line: 163, end_column: 55 } },
-        /* terrane-site-row: site 50: /app::main (src/main.trn:164:40-164:71) */
+        /* terrane-site-row: site 54: /app::main (src/main.trn:164:40-164:71) */
         { Site { function: 7, file: 0, line: 164, column: 40, end_line: 164, end_column: 71 } },
-        /* terrane-site-row: site 51: /app::main (src/main.trn:164:19-164:72) */
+        /* terrane-site-row: site 55: /app::main (src/main.trn:164:19-164:72) */
         { Site { function: 7, file: 0, line: 164, column: 19, end_line: 164, end_column: 72 } },
     ];
     #[cold]
@@ -1479,20 +1487,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             },
         )
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 use parking_lot::Mutex;
 struct TerraneNativeTaskGroupState<T> {
@@ -2115,7 +2130,11 @@ pub async fn apply_async(
         }
     };
     match crate::__terrane_dependency_await_unwind(
-            terrane_callback_witness::apply_async(value, callback),
+            crate::__terrane_dependency_unwind(|| terrane_callback_witness::apply_async(
+                value,
+                callback,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -2172,7 +2191,11 @@ pub async fn apply_async_concurrently(
         }
     };
     match crate::__terrane_dependency_await_unwind(
-            terrane_callback_witness::apply_async_concurrently(value, callback),
+            crate::__terrane_dependency_unwind(|| terrane_callback_witness::apply_async_concurrently(
+                value,
+                callback,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -2390,7 +2413,10 @@ pub async fn invoke_retained(
         }
     };
     match crate::__terrane_dependency_await_unwind(
-            terrane_callback_witness::invoke_retained(callback),
+            crate::__terrane_dependency_unwind(|| terrane_callback_witness::invoke_retained(
+                callback,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -2414,7 +2440,10 @@ pub async fn pending_value(
             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
         ))?;
     match crate::__terrane_dependency_await_unwind(
-            terrane_callback_witness::pending_value(__trn_5f76616c7565),
+            crate::__terrane_dependency_unwind(|| terrane_callback_witness::pending_value(
+                __trn_5f76616c7565,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -2489,7 +2518,8 @@ pub async fn wait_until_retained_invocation_active() -> Result<
     crate::TerraneForeignError,
 > {
     match crate::__terrane_dependency_await_unwind(
-            terrane_callback_witness::wait_until_retained_invocation_active(),
+            crate::__terrane_dependency_unwind(|| terrane_callback_witness::wait_until_retained_invocation_active()),
+            std::convert::identity,
         )
         .await
     {

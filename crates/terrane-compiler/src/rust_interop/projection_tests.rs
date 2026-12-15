@@ -43,6 +43,8 @@ fn canonical_name_beats_provider_hash() {
         &all_items,
         &ProjectedMemberDemands::new(),
         &|_| None,
+        None,
+        super::source_rendering::SourceForeign::default(),
     );
 
     assert_eq!(
@@ -155,7 +157,7 @@ fn type_lookup_uses_canonical_namespace() {
         };
         item
     };
-    let projection = Projection {
+    let mut projection = Projection {
         native_owner_aliases: BTreeMap::default(),
         cache_identity: "canonical-identities".to_owned(),
         dependency_snapshot: None,
@@ -193,6 +195,10 @@ fn type_lookup_uses_canonical_namespace() {
         resolution: ProjectionResolution::default(),
         removed: Vec::new(),
     };
+    projection.checked_calls = Handoff::produce(&projection);
+    for dependency in &mut projection.dependencies {
+        dependency.items.clear();
+    }
 
     assert_eq!(
         projection
@@ -246,6 +252,8 @@ fn declared_type_refines_only_its_owner() {
         resolution: ProjectionResolution::default(),
         removed: Vec::new(),
     };
+    projection.checked_calls = Handoff::produce(&projection);
+    projection.dependencies[0].items.pop();
     let declared_type = ProjectedType::Foreign {
         rust_path: "client::Message".to_owned(),
         name: "Message".to_owned(),
@@ -713,22 +721,26 @@ fn ambiguous_types_do_not_resolve() {
         dependency.items = vec![item];
         dependency
     };
-    let projection = |dependencies| Projection {
-        native_owner_aliases: BTreeMap::default(),
-        cache_identity: "ambiguous-identities".to_owned(),
-        dependency_snapshot: None,
-        native_build_identity: ResolvedBuildId::new(""),
-        checked_calls: Handoff::default(),
-        interface_inventory: NativeInterfaceInventory::default(),
-        content_hash: String::new(),
-        dependencies,
-        bound_dependencies: Vec::new(),
-        containment: Containment::Enforced,
-        source: ProjectionSource::default(),
-        probes: Vec::new(),
-        probe_wall_time_ms: 0,
-        resolution: ProjectionResolution::default(),
-        removed: Vec::new(),
+    let projection = |dependencies| {
+        let mut projection = Projection {
+            native_owner_aliases: BTreeMap::default(),
+            cache_identity: "ambiguous-identities".to_owned(),
+            dependency_snapshot: None,
+            native_build_identity: ResolvedBuildId::new(""),
+            checked_calls: Handoff::default(),
+            interface_inventory: NativeInterfaceInventory::default(),
+            content_hash: String::new(),
+            dependencies,
+            bound_dependencies: Vec::new(),
+            containment: Containment::Enforced,
+            source: ProjectionSource::default(),
+            probes: Vec::new(),
+            probe_wall_time_ms: 0,
+            resolution: ProjectionResolution::default(),
+            removed: Vec::new(),
+        };
+        projection.checked_calls = Handoff::produce(&projection);
+        projection
     };
 
     let mut first = shared_generic_dependency("one", "one::Generic<A>");
@@ -897,6 +909,23 @@ fn borrowed_signature_boundaries() {
         &parameter.ty,
         ProjectedType::Sequence { item, .. } if item.as_ref() == &ProjectedType::Int
     ));
+
+    let writable_slice = |primitive: &str| Type::BorrowedRef {
+        lifetime: None,
+        is_mutable: true,
+        type_: Box::new(Type::Slice(Box::new(Type::Primitive(primitive.to_owned())))),
+    };
+    let mut writable = boundary_function(writable_slice("i64"));
+    assert!(
+        project_boundary_function(&writable, &index)
+            .unwrap_err()
+            .contains("same element storage")
+    );
+    writable.sig.inputs[0].1 = writable_slice("u8");
+    let projected = project_boundary_function(&writable, &index).unwrap();
+    let bytes = &projected.parameters[0];
+    assert!(bytes.mutable_borrow && bytes.borrows_sequence());
+    assert_eq!(bytes.ty, ProjectedType::Bytes);
 
     let slice = std::mem::replace(&mut function.sig.inputs[0].1, Type::Tuple(vec![]));
     function.sig.inputs[0].1 = Type::Tuple(vec![slice]);
@@ -1113,7 +1142,7 @@ fn method_lookup_keeps_colliding_namespaces() {
             .bind_native_method(namespace, "Response", None, "touch", false, false)
             .unwrap()
             .unwrap();
-        assert_eq!(binding.projected().unwrap().receiver, Some(receiver));
+        assert_eq!(binding.operation().unwrap().receiver, Some(receiver));
     }
 }
 
@@ -1360,33 +1389,28 @@ fn associated_cycles_and_finite_chains() {
         ty,
         requires_native_selection: false,
     };
-    let ProjectedKind::Function(mut operation) =
-        projected_function_item("/deps/provider", "dispatch", "provider::dispatch").kind
-    else {
-        unreachable!();
-    };
-    operation.result = associated("T", "First");
+    let result = associated("T", "First");
     let substitutions = BTreeMap::from([("T".to_owned(), owner.clone())]);
     let mut equations = [
         recipe("First", associated("Self", "Second")),
         recipe("Second", associated("Self", "First")),
     ];
     assert_eq!(
-        normalize_associated_result(&operation, &substitutions, equations.iter(), None),
+        normalize_associated_result(&result, &substitutions, equations.iter(), None),
         Err(AssociatedNormalizationError::Unsupported),
     );
     equations[1].ty = ProjectedType::Bool;
     assert_eq!(
-        normalize_associated_result(&operation, &substitutions, equations.iter(), None),
+        normalize_associated_result(&result, &substitutions, equations.iter(), None),
         Ok(ProjectedType::Bool),
     );
-    operation.result = ProjectedType::Generic("A".to_owned());
+    let result = ProjectedType::Generic("A".to_owned());
     let cyclic_substitutions = BTreeMap::from([
         ("A".to_owned(), ProjectedType::Generic("B".to_owned())),
         ("B".to_owned(), ProjectedType::Generic("A".to_owned())),
     ]);
     assert_eq!(
-        normalize_associated_result(&operation, &cyclic_substitutions, std::iter::empty(), None),
+        normalize_associated_result(&result, &cyclic_substitutions, std::iter::empty(), None),
         Err(AssociatedNormalizationError::Unsupported),
     );
     let finite_substitutions = BTreeMap::from([
@@ -1394,7 +1418,7 @@ fn associated_cycles_and_finite_chains() {
         ("B".to_owned(), ProjectedType::Bool),
     ]);
     assert_eq!(
-        normalize_associated_result(&operation, &finite_substitutions, std::iter::empty(), None),
+        normalize_associated_result(&result, &finite_substitutions, std::iter::empty(), None),
         Ok(ProjectedType::Bool),
     );
 }
@@ -1425,12 +1449,7 @@ fn associated_results_reject_ambiguity() {
             },
         );
     }
-    let ProjectedKind::Function(mut operation) =
-        projected_function_item("/deps/provider", "dispatch", "provider::dispatch").kind
-    else {
-        unreachable!()
-    };
-    operation.result = ProjectedType::Associated(ProjectedAssociatedTypeRef {
+    let result = ProjectedType::Associated(ProjectedAssociatedTypeRef {
         owner: "T".to_owned(),
         owner_type: None,
         owner_arguments: Vec::new(),
@@ -1440,7 +1459,7 @@ fn associated_results_reject_ambiguity() {
     });
     assert_eq!(
         projection.normalize_associated_result(
-            &operation,
+            &result,
             &BTreeMap::from([("T".to_owned(), owner)]),
             None,
         ),
@@ -1530,13 +1549,8 @@ fn associated_outputs_and_owner_identity() {
         ),
         ("X".to_owned(), ProjectedType::String),
     ]);
-    let operation = |trait_rust_path: &str| {
-        let ProjectedKind::Function(mut operation) =
-            projected_function_item("/deps/client", "dispatch", "client::dispatch").kind
-        else {
-            unreachable!();
-        };
-        operation.result = ProjectedType::Optional(Box::new(ProjectedType::Sequence {
+    let result = |trait_rust_path: &str| {
+        ProjectedType::Optional(Box::new(ProjectedType::Sequence {
             rust_path: "Vec".to_owned(),
             item: Box::new(ProjectedType::Associated(ProjectedAssociatedTypeRef {
                 owner: "T".to_owned(),
@@ -1546,15 +1560,14 @@ fn associated_outputs_and_owner_identity() {
                 trait_arguments: vec![ProjectedType::Generic("X".to_owned())],
                 member: "Response".to_owned(),
             })),
-        }));
-        operation
+        }))
     };
-    let text_operation = operation("provider::text::Reply");
+    let text_result = result("provider::text::Reply");
     let text = projection
-        .normalize_associated_result(&text_operation, &substitutions, None)
+        .normalize_associated_result(&text_result, &substitutions, None)
         .unwrap();
     let count = projection
-        .normalize_associated_result(&operation("provider::count::Reply"), &substitutions, None)
+        .normalize_associated_result(&result("provider::count::Reply"), &substitutions, None)
         .unwrap();
     let mut reference_substitutions = substitutions.clone();
     reference_substitutions.insert(
@@ -1565,12 +1578,11 @@ fn associated_outputs_and_owner_identity() {
             lifetime: None,
         },
     );
-    let reference_operation = operation("provider::text::Reply");
     let reference_result = projection
-        .normalize_associated_result(&reference_operation, &reference_substitutions, None)
+        .normalize_associated_result(&text_result, &reference_substitutions, None)
         .unwrap();
     let reference_obligations = projection
-        .associated_equality_obligations(&reference_operation, &reference_substitutions, None)
+        .associated_equality_obligations(&text_result, &reference_substitutions, None)
         .unwrap();
     assert!(matches!(
         &reference_obligations[0].owner,
@@ -1579,7 +1591,7 @@ fn associated_outputs_and_owner_identity() {
     ));
     assert_eq!(reference_result.rust_type(), "Option<Vec<char>>");
     let obligations = projection
-        .associated_equality_obligations(&text_operation, &substitutions, None)
+        .associated_equality_obligations(&text_result, &substitutions, None)
         .unwrap();
     assert_eq!(obligations[0].owner_parameter.as_deref(), Some("T"));
     assert_eq!(obligations[0].trait_rust_path, "provider::text::Reply");

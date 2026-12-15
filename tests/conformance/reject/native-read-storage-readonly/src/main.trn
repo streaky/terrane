@@ -1,0 +1,10 @@
+namespace app
+from /core/collections import list
+from /deps/witness import replace_first
+
+function observe; items ref list of string
+    replace_first; items, 'replacement'
+
+function main;
+    values list of string = list; 'original'
+    observe; values

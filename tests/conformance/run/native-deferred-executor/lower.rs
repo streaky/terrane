@@ -30,38 +30,46 @@ async fn read_borrowed(native: &mut SqliteConnection) -> Result<i64, TerraneErro
     sql = query_text();
     record = __terrane_traced_err(
         __terrane_await({
-                let __terrane_future = {
-                    let __terrane_call = sqlx_core::query::query_with(sql, arguments)
-                        .fetch_one(&mut *native);
-                    Box::pin(async move {
-                        match crate::__terrane_dependency_await_unwind(__terrane_call)
-                            .await
-                            .map_err(|payload| crate::__terrane_dependency_panic(
-                                payload,
-                                "sqlx-core",
-                                "sqlx_core::query::Query::fetch_one",
-                            ))?
-                        {
-                            Ok(value) => Ok(value),
-                            Err(error) => {
-                                Err(
-                                    crate::TerraneForeignError(
-                                        crate::TerraneError::custom_raised(
-                                            crate::DescriptorId(2),
-                                            error.to_string(),
-                                            crate::TERRANE_NO_SITE,
-                                        ),
-                                    ),
+                let __terrane_shared_argument_0 = &mut *native;
+                {
+                    let __terrane_future = {
+                        let __terrane_call = crate::__terrane_dependency_unwind(|| {
+                            sqlx_core::query::query_with(sql, arguments)
+                                .fetch_one(__terrane_shared_argument_0)
+                        });
+                        Box::pin(async move {
+                            match crate::__terrane_dependency_await_unwind(
+                                    __terrane_call,
+                                    std::convert::identity,
                                 )
+                                .await
+                                .map_err(|payload| crate::__terrane_dependency_panic(
+                                    payload,
+                                    "sqlx-core",
+                                    "sqlx_core::query::Query::fetch_one",
+                                ))?
+                            {
+                                Ok(value) => Ok(value),
+                                Err(error) => {
+                                    Err(
+                                        crate::TerraneForeignError(
+                                            crate::TerraneError::custom_raised(
+                                                crate::DescriptorId(2),
+                                                error.to_string(),
+                                                crate::TERRANE_NO_SITE,
+                                            ),
+                                        ),
+                                    )
+                                }
                             }
-                        }
-                    })
-                };
-                async move {
-                    __terrane_raised_err(
-                        __terrane_future.await,
-                        1 /* terrane-site: src/main.trn:26:31-26:84 */,
-                    )
+                        })
+                    };
+                    async move {
+                        __terrane_raised_err(
+                            __terrane_future.await,
+                            1 /* terrane-site: src/main.trn:26:31-26:84 */,
+                        )
+                    }
                 }
             })
             .await,
@@ -114,12 +122,15 @@ fn main() {
                         let _ = native
                             .insert(
                                 __terrane_traced_completion!(
-                                    __terrane_await({ let __terrane_future = { let
-                                    __terrane_call = < sqlx_sqlite::SqliteConnectOptions as
-                                    sqlx_core::connection::ConnectOptions > ::connect(&options);
-                                    Box::pin(async move { match crate
-                                    ::__terrane_dependency_await_unwind(__terrane_call). await
-                                    .map_err(| payload | crate
+                                    __terrane_await({ let __terrane_native_input_0 = &options; {
+                                    let __terrane_future = { let __terrane_call = crate
+                                    ::__terrane_dependency_unwind(| | <
+                                    sqlx_sqlite::SqliteConnectOptions as
+                                    sqlx_core::connection::ConnectOptions >
+                                    ::connect(__terrane_native_input_0)); Box::pin(async move {
+                                    match crate
+                                    ::__terrane_dependency_await_unwind(__terrane_call,
+                                    std::convert::identity). await .map_err(| payload | crate
                                     ::__terrane_dependency_panic(payload, "sqlx-sqlite",
                                     "sqlx_sqlite::SqliteConnectOptions::connect")) ? { Ok(value)
                                     => Ok(value), Err(error) => Err(crate
@@ -127,7 +138,7 @@ fn main() {
                                     ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                                     .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move
                                     { __terrane_raised_err(__terrane_future. await,
-                                    4 /* terrane-site: src/main.trn:33:42-33:58 */) } }).
+                                    4 /* terrane-site: src/main.trn:33:42-33:58 */) } } }).
                                     await, 4 /* terrane-site: src/main.trn:33:42-33:58 */
                                 ),
                             );
@@ -147,28 +158,29 @@ fn main() {
                                             );
                                         let _ = sql.insert(create_text());
                                         __terrane_traced_completion!(
-                                            __terrane_await({ let __terrane_future = { let
-                                            __terrane_call = { let __terrane_native_input_0 =
-                                            sqlx_core::query::query_with(sql.as_ref()
-                                            .expect("flow-proven available binding").clone(), arguments
-                                            .take().expect("flow-proven availability")); let
+                                            __terrane_await({ let __terrane_native_input_0 = { let
                                             __terrane_conversion_input_0 = false;
                                             __terrane_raised_completion!(| | -> Result < _, crate
                                             ::TerraneForeignError > { { let value = match
                                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
                                             Result < _, crate ::TerraneForeignError > {
-                                            Ok(__terrane_native_input_0
+                                            Ok(sqlx_core::query::query_with(sql.as_ref()
+                                            .expect("flow-proven available binding").clone(), arguments
+                                            .take().expect("flow-proven availability"))
                                             .persistent(__terrane_conversion_input_0)) })) { Ok(result)
                                             => result ?, Err(payload) => return Err(crate
                                             ::__terrane_dependency_panic(payload, "sqlx-core",
                                             "sqlx_core::query::Query::persistent")) }; Ok:: < _, crate
                                             ::TerraneForeignError > (value) } } (),
-                                            6 /* terrane-site: src/main.trn:37:20-37:73 */) }
-                                            .execute(native.as_mut()
-                                            .expect("flow-proven available binding")); Box::pin(async
-                                            move { match crate
-                                            ::__terrane_dependency_await_unwind(__terrane_call). await
-                                            .map_err(| payload | crate
+                                            6 /* terrane-site: src/main.trn:37:20-37:73 */) }; let
+                                            __terrane_shared_argument_0 = native.as_mut()
+                                            .expect("flow-proven available binding"); { let
+                                            __terrane_future = { let __terrane_call = crate
+                                            ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                                            .execute(__terrane_shared_argument_0)); Box::pin(async move
+                                            { match crate
+                                            ::__terrane_dependency_await_unwind(__terrane_call,
+                                            std::convert::identity). await .map_err(| payload | crate
                                             ::__terrane_dependency_panic(payload, "sqlx-core",
                                             "sqlx_core::query::Query::execute")) ? { Ok(value) =>
                                             Ok(value), Err(error) => Err(crate
@@ -176,7 +188,7 @@ fn main() {
                                             ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                                             .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move
                                             { __terrane_raised_err(__terrane_future. await,
-                                            7 /* terrane-site: src/main.trn:37:19-37:90 */) } }).
+                                            7 /* terrane-site: src/main.trn:37:19-37:90 */) } } }).
                                             await, 7 /* terrane-site: src/main.trn:37:19-37:90 */
                                         );
                                         let _ = arguments
@@ -190,28 +202,29 @@ fn main() {
                                         let _ = result
                                             .insert(
                                                 __terrane_traced_completion!(
-                                                    __terrane_await({ let __terrane_future = { let
-                                                    __terrane_call = { let __terrane_native_input_0 =
-                                                    sqlx_core::query::query_with(sql.as_ref()
-                                                    .expect("flow-proven available binding").clone(), arguments
-                                                    .take().expect("flow-proven availability")); let
+                                                    __terrane_await({ let __terrane_native_input_0 = { let
                                                     __terrane_conversion_input_0 = false;
                                                     __terrane_raised_completion!(| | -> Result < _, crate
                                                     ::TerraneForeignError > { { let value = match
                                                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
                                                     Result < _, crate ::TerraneForeignError > {
-                                                    Ok(__terrane_native_input_0
+                                                    Ok(sqlx_core::query::query_with(sql.as_ref()
+                                                    .expect("flow-proven available binding").clone(), arguments
+                                                    .take().expect("flow-proven availability"))
                                                     .persistent(__terrane_conversion_input_0)) })) { Ok(result)
                                                     => result ?, Err(payload) => return Err(crate
                                                     ::__terrane_dependency_panic(payload, "sqlx-core",
                                                     "sqlx_core::query::Query::persistent")) }; Ok:: < _, crate
                                                     ::TerraneForeignError > (value) } } (),
-                                                    9 /* terrane-site: src/main.trn:40:49-40:102 */) }
-                                                    .execute(native.as_mut()
-                                                    .expect("flow-proven available binding")); Box::pin(async
-                                                    move { match crate
-                                                    ::__terrane_dependency_await_unwind(__terrane_call). await
-                                                    .map_err(| payload | crate
+                                                    9 /* terrane-site: src/main.trn:40:49-40:102 */) }; let
+                                                    __terrane_shared_argument_0 = native.as_mut()
+                                                    .expect("flow-proven available binding"); { let
+                                                    __terrane_future = { let __terrane_call = crate
+                                                    ::__terrane_dependency_unwind(| | __terrane_native_input_0
+                                                    .execute(__terrane_shared_argument_0)); Box::pin(async move
+                                                    { match crate
+                                                    ::__terrane_dependency_await_unwind(__terrane_call,
+                                                    std::convert::identity). await .map_err(| payload | crate
                                                     ::__terrane_dependency_panic(payload, "sqlx-core",
                                                     "sqlx_core::query::Query::execute")) ? { Ok(value) =>
                                                     Ok(value), Err(error) => Err(crate
@@ -219,25 +232,21 @@ fn main() {
                                                     ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                                                     .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move
                                                     { __terrane_raised_err(__terrane_future. await,
-                                                    10 /* terrane-site: src/main.trn:40:48-40:119 */) } }).
+                                                    10 /* terrane-site: src/main.trn:40:48-40:119 */) } } }).
                                                     await, 10 /* terrane-site: src/main.trn:40:48-40:119 */
                                                 ),
                                             );
                                         println!(
-                                            "{}",
-                                            terrane_scalar_support::scalar_text(&__terrane_raised_completion!(|
-                                            | -> Result < _, crate ::TerraneForeignError > { { let value
-                                            = match
-                                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | ->
-                                            Result < _, crate ::TerraneForeignError > { Ok((&result
-                                            .as_ref().expect("flow-proven available binding"))
-                                            .rows_affected()) })) { Ok(result) => result ?, Err(payload)
-                                            => return Err(crate ::__terrane_dependency_panic(payload,
-                                            "sqlx-sqlite",
-                                            "sqlx_sqlite::SqliteQueryResult::rows_affected")) }; Ok:: <
-                                            _, crate ::TerraneForeignError >
-                                            (terrane_int_support::Int::from_u128(value as u128)) } } (),
-                                            11 /* terrane-site: src/main.trn:41:21-41:42 */))
+                                            "{}", terrane_scalar_support::scalar_text(&{
+                                            terrane_int_support::Int::from_u128(match &result.as_ref()
+                                            .expect("flow-proven available binding") {
+                                            __terrane_receiver =>
+                                            __terrane_raised_completion!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                                            __terrane_receiver.rows_affected())).map_err(| payload |
+                                            crate ::__terrane_dependency_panic(payload, "sqlx-sqlite",
+                                            "sqlx_sqlite::SqliteQueryResult::rows_affected")),
+                                            11 /* terrane-site: src/main.trn:41:21-41:42 */) } as
+                                            u128) })
                                         );
                                         let _ = arguments
                                             .insert(
@@ -250,14 +259,17 @@ fn main() {
                                         let _ = record
                                             .insert(
                                                 __terrane_traced_completion!(
-                                                    __terrane_await({ let __terrane_future = { let
-                                                    __terrane_call = sqlx_core::query::query_with(sql.as_ref()
+                                                    __terrane_await({ let __terrane_shared_argument_0 = native
+                                                    .as_mut().expect("flow-proven available binding"); { let
+                                                    __terrane_future = { let __terrane_call = crate
+                                                    ::__terrane_dependency_unwind(| |
+                                                    sqlx_core::query::query_with(sql.as_ref()
                                                     .expect("flow-proven available binding").clone(), arguments
-                                                    .take().expect("flow-proven availability")).fetch_one(native
-                                                    .as_mut().expect("flow-proven available binding"));
-                                                    Box::pin(async move { match crate
-                                                    ::__terrane_dependency_await_unwind(__terrane_call). await
-                                                    .map_err(| payload | crate
+                                                    .take().expect("flow-proven availability"))
+                                                    .fetch_one(__terrane_shared_argument_0)); Box::pin(async
+                                                    move { match crate
+                                                    ::__terrane_dependency_await_unwind(__terrane_call,
+                                                    std::convert::identity). await .map_err(| payload | crate
                                                     ::__terrane_dependency_panic(payload, "sqlx-core",
                                                     "sqlx_core::query::Query::fetch_one")) ? { Ok(value) =>
                                                     Ok(value), Err(error) => Err(crate
@@ -265,7 +277,7 @@ fn main() {
                                                     ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                                                     .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move
                                                     { __terrane_raised_err(__terrane_future. await,
-                                                    13 /* terrane-site: src/main.trn:44:39-44:92 */) } }).
+                                                    13 /* terrane-site: src/main.trn:44:39-44:92 */) } } }).
                                                     await, 13 /* terrane-site: src/main.trn:44:39-44:92 */
                                                 ),
                                             );
@@ -308,13 +320,16 @@ fn main() {
                             .unwrap_or(TerraneCompletion::Normal);
                         let __terrane_finally_1: TerraneCompletion<()> = async {
                             __terrane_traced_completion!(
-                                __terrane_await({ let __terrane_future = { let
-                                __terrane_call = < sqlx_sqlite::SqliteConnection as
-                                sqlx_core::connection::Connection > ::close(native.take()
-                                .expect("flow-proven availability")); Box::pin(async move {
+                                __terrane_await({ let __terrane_native_input_0 = native
+                                .take().expect("flow-proven availability"); { let
+                                __terrane_future = { let __terrane_call = crate
+                                ::__terrane_dependency_unwind(|| <
+                                sqlx_sqlite::SqliteConnection as
+                                sqlx_core::connection::Connection >
+                                ::close(__terrane_native_input_0)); Box::pin(async move {
                                 match crate
-                                ::__terrane_dependency_await_unwind(__terrane_call). await
-                                .map_err(| payload | crate
+                                ::__terrane_dependency_await_unwind(__terrane_call,
+                                std::convert::identity). await .map_err(| payload | crate
                                 ::__terrane_dependency_panic(payload, "sqlx-sqlite",
                                 "sqlx_sqlite::SqliteConnection::close")) ? { Ok(value) =>
                                 Ok(value), Err(error) => Err(crate
@@ -322,7 +337,7 @@ fn main() {
                                 ::TerraneError::custom_raised(crate ::DescriptorId(2), error
                                 .to_string(), crate ::TERRANE_NO_SITE))) } }) }; async move
                                 { __terrane_raised_err(__terrane_future. await,
-                                15 /* terrane-site: src/main.trn:48:19-48:32 */) } }).
+                                15 /* terrane-site: src/main.trn:48:19-48:32 */) } } }).
                                 await, 15 /* terrane-site: src/main.trn:48:19-48:32 */
                             );
                             TerraneCompletion::Normal

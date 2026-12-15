@@ -1464,20 +1464,27 @@ fn __terrane_run<F: Future>(future: F) -> F::Output {
             output
         })
 }
-async fn __terrane_dependency_await_unwind<F: Future>(
-    future: F,
-) -> Result<F::Output, Box<dyn std::any::Any + Send>> {
-    let mut future = std::pin::pin!(future);
-    std::future::poll_fn(|context| {
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| { future.as_mut().poll(context) }),
-            ) {
-                Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
-                Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-                Err(payload) => std::task::Poll::Ready(Err(payload)),
-            }
-        })
-        .await
+fn __terrane_dependency_unwind<T>(call: impl FnOnce() -> T) -> std::thread::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+}
+fn __terrane_dependency_await_unwind<O, F>(
+    owner: std::thread::Result<O>,
+    pin: impl FnOnce(O::IntoFuture) -> F,
+) -> impl Future<Output = std::thread::Result<O::Output>>
+where
+    O: std::future::IntoFuture,
+    F: Future<Output = O::Output>,
+{
+    let future = owner
+        .and_then(|owner| __terrane_dependency_unwind(|| owner.into_future()))
+        .map(pin);
+    async move {
+        let mut future = std::pin::pin!(future ?);
+        std::future::poll_fn(move |cx| {
+                __terrane_dependency_unwind(|| future.as_mut().poll(cx))?.map(Ok)
+            })
+            .await
+    }
 }
 use parking_lot::Mutex;
 struct TerraneNativeTaskGroupState<T> {
@@ -1809,9 +1816,10 @@ pub async fn read_alias_later(
     value: &str,
 ) -> Result<String, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(
-                terrane_borrowed_future_witness::read_alias_later(value),
-            ),
+            crate::__terrane_dependency_unwind(|| terrane_borrowed_future_witness::read_alias_later(
+                value,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -1831,9 +1839,10 @@ pub async fn read_literal_later(
     value: &str,
 ) -> Result<String, crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            std::future::IntoFuture::into_future(
-                terrane_borrowed_future_witness::read_literal_later(value),
-            ),
+            crate::__terrane_dependency_unwind(|| terrane_borrowed_future_witness::read_literal_later(
+                value,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -1854,7 +1863,10 @@ pub async fn read_owned_later(
 ) -> Result<String, crate::TerraneForeignError> {
     let value = value;
     match crate::__terrane_dependency_await_unwind(
-            terrane_borrowed_future_witness::read_owned_later(value),
+            crate::__terrane_dependency_unwind(|| terrane_borrowed_future_witness::read_owned_later(
+                value,
+            )),
+            std::convert::identity,
         )
         .await
     {
@@ -1872,7 +1884,8 @@ pub async fn read_owned_later(
 }
 pub async fn reject_free() -> Result<(), crate::TerraneForeignError> {
     match crate::__terrane_dependency_await_unwind(
-            terrane_borrowed_future_witness::reject_free(),
+            crate::__terrane_dependency_unwind(|| terrane_borrowed_future_witness::reject_free()),
+            std::convert::identity,
         )
         .await
     {

@@ -516,6 +516,7 @@ fn project_signature<'a>(
     for (parameter_index, (name, ty)) in inputs.iter().enumerate() {
         let parameter_index = parameter_index + usize::from(self_type.is_some());
         let reference = Reference::direct(ty);
+        let mutable_borrow = reference.is_some_and(|reference| reference.loan.mutable);
         let (borrow_lifetime, static_str_reference) =
             input_loan(ty, reference, index, paths, &generic_types, name)?;
         if scoped.is_some()
@@ -564,18 +565,16 @@ fn project_signature<'a>(
             } else {
                 (ProjectedType::Generic(generic.clone()), Some(generic), None)
             }
-        } else if let Some(element) = reference.and_then(Reference::shared_slice) {
+        } else if let Some(Type::Slice(element)) = reference.map(|reference| reference.target) {
             let item =
                 project_type_with_proofs(element, index, paths, &generic_types, future_proofs)
                     .map_err(|reason| format!("parameter `{name}` slice element: {reason}"))?;
-            (
-                ProjectedType::Sequence {
-                    rust_path: format!("std::vec::Vec<{}>", item.rust_type()),
-                    item: Box::new(item),
-                },
-                None,
-                None,
-            )
+            let ty = if mutable_borrow && super::types::is_byte_vector_item(&item) {
+                ProjectedType::Bytes
+            } else {
+                ProjectedType::vector(item)
+            };
+            (ty, None, None)
         } else if view_input == LifetimeInput::ScopedResult {
             (
                 project_invocation_scoped_type(ty, index, paths, &generic_types, future_proofs)?,
@@ -590,10 +589,30 @@ fn project_signature<'a>(
                 None,
             )
         };
-        let mutable_borrow = reference.is_some_and(|reference| reference.loan.mutable);
+        if let Some(reference) = reference
+            && matches!(
+                projected_type,
+                ProjectedType::Sequence { .. } | ProjectedType::Bytes
+            )
+            && type_contains_borrowed_ref_after_aliases(
+                reference.target,
+                index,
+                paths,
+                &generic_types,
+            )?
+        {
+            return Err(format!(
+                "parameter `{name}`: a native sequence cannot borrow its elements through a Terrane list"
+            ));
+        }
         let borrowed = reference.is_some() || static_str_reference;
         if mutable_borrow
-            && !matches!(projected_type, ProjectedType::Foreign { .. })
+            && !matches!(
+                projected_type,
+                ProjectedType::Foreign { .. } | ProjectedType::Bytes
+            )
+            && (projected_type.compatible_vector_item().is_none()
+                || projected_type.contains_open_generic())
             && !(matches!(projected_type, ProjectedType::Generic(_))
                 && function.generics.params.iter().any(|parameter| {
                     type_mentions_generic(ty, &parameter.name)
@@ -606,6 +625,11 @@ fn project_signature<'a>(
                         .is_ok()
                 }))
         {
+            if matches!(projected_type, ProjectedType::Sequence { .. }) {
+                return Err(format!(
+                    "parameter `{name}`: mutable native sequences require the same element storage as a Terrane list"
+                ));
+            }
             return Err("mutable borrowed primitive parameters are not representable".to_owned());
         }
         let boxed_adapter = match &projected_type {

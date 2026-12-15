@@ -1,14 +1,14 @@
 use super::super::prelude::*;
 use super::PendingProjectedBound;
 use crate::rust_interop::projection::{
-    AssociatedNormalizationError, ProjectedFunction, ProjectedType,
+    AssociatedNormalizationError, NativeOperation, ProjectedType,
 };
 
 /// Some existing native graphs infer an owner through another input's trait
 /// equality (for example `E: Executor<Database = DB>`). Preserve that joint
 /// question until Rust selects `DB`; it is not an input-selected owner yet.
 pub(super) fn requires_joint_selection(
-    operation: &ProjectedFunction,
+    operation: &NativeOperation,
     bindings: &BTreeMap<String, ProjectedType>,
 ) -> bool {
     operation
@@ -98,7 +98,7 @@ pub(super) fn equality_bounds(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     span: Span,
-    operation: &ProjectedFunction,
+    operation: &NativeOperation,
     bindings: &BTreeMap<String, ProjectedType>,
     existing: &[PendingProjectedBound],
 ) -> Result<Vec<PendingProjectedBound>, SemanticFailure> {
@@ -111,7 +111,7 @@ pub(super) fn equality_bounds(
     );
     package
         .projection
-        .associated_equality_obligations(operation, bindings, Some(&oracle))
+        .associated_equality_obligations(&operation.result, bindings, Some(&oracle))
         .map_err(|reason| normalization_failure(unit, span, reason))?
         .into_iter()
         .map(|obligation| {

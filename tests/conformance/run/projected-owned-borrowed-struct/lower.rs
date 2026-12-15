@@ -263,6 +263,7 @@ fn main() {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -272,7 +273,7 @@ fn main() {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
             18 /* terrane-site: src/main.trn:21:82-21:95 */,
@@ -393,7 +394,7 @@ fn main() {
         __terrane_text); }, None => __terrane_text.push_str("none"), } __terrane_text }
     );
     {
-        let __terrane_value: Vec<isize> = __terrane_raised(
+        let __terrane_value: std::vec::Vec<isize> = __terrane_raised(
             {
                 let __terrane_field_value: terrane_collection_support::List<
                     terrane_int_support::Int,
@@ -408,6 +409,7 @@ fn main() {
                 || -> Result<_, crate::TerraneForeignError> {
                     Ok(
                         __terrane_field_value
+                            .into_vec()
                             .into_iter()
                             .map(|item| -> Result<_, crate::TerraneForeignError> {
                                 Ok(
@@ -417,7 +419,7 @@ fn main() {
                                         ))?,
                                 )
                             })
-                            .collect::<Result<Vec<isize>, _>>()?,
+                            .collect::<Result<std::vec::Vec<isize>, _>>()?,
                     )
                 }()
             },
@@ -618,12 +620,12 @@ fn main() {
                     >::new(vec![terrane_int_support::Int::from(2_i128)]);
                     let __terrane_checked_native_input_2 = __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_conversion_input_2.into_iter().map(| item | ->
-                        Result < _, crate ::TerraneForeignError > {
+                        Ok(__terrane_conversion_input_2.into_vec().into_iter().map(| item
+                        | -> Result < _, crate ::TerraneForeignError > {
                         Ok(terrane_int_support::coerce:: < isize > (&item).map_err(|
                         error | crate ::TerraneForeignError(crate
                         ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) })
-                        .collect:: < Result < Vec < isize >, _ > > () ?) } (),
+                        .collect:: < Result < std::vec::Vec < isize >, _ > > () ?) } (),
                         38 /* terrane-site: src/main.trn:55:96-55:105 */
                     );
                     __terrane_raised_completion!(
@@ -700,12 +702,12 @@ fn main() {
                     >::new(vec![terrane_int_support::Int::from(2_i128)]);
                     let __terrane_checked_native_input_2 = __terrane_raised_completion!(
                         | | -> Result < _, crate ::TerraneForeignError > {
-                        Ok(__terrane_conversion_input_2.into_iter().map(| item | ->
-                        Result < _, crate ::TerraneForeignError > {
+                        Ok(__terrane_conversion_input_2.into_vec().into_iter().map(| item
+                        | -> Result < _, crate ::TerraneForeignError > {
                         Ok(terrane_int_support::coerce:: < isize > (&item).map_err(|
                         error | crate ::TerraneForeignError(crate
                         ::TerraneRaised::raised(error, crate ::TERRANE_NO_SITE))) ?) })
-                        .collect:: < Result < Vec < isize >, _ > > () ?) } (),
+                        .collect:: < Result < std::vec::Vec < isize >, _ > > () ?) } (),
                         43 /* terrane-site: src/main.trn:60:82-60:91 */
                     );
                     __terrane_raised_completion!(
@@ -807,6 +809,7 @@ fn main() {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -816,7 +819,7 @@ fn main() {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
             49 /* terrane-site: src/main.trn:64:91-64:100 */,
@@ -899,6 +902,7 @@ fn field_errors() -> Result<(), TerraneError> {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -908,7 +912,7 @@ fn field_errors() -> Result<(), TerraneError> {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
             55 /* terrane-site: src/main.trn:72:81-72:90 */,
@@ -1123,6 +1127,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
             || -> Result<_, crate::TerraneForeignError> {
                 Ok(
                     __terrane_conversion_input_2
+                        .into_vec()
                         .into_iter()
                         .map(|item| -> Result<_, crate::TerraneForeignError> {
                             Ok(
@@ -1132,7 +1137,7 @@ fn retarget_and_write() -> Result<(), TerraneError> {
                                     ))?,
                             )
                         })
-                        .collect::<Result<Vec<isize>, _>>()?,
+                        .collect::<Result<std::vec::Vec<isize>, _>>()?,
                 )
             }(),
             69 /* terrane-site: src/main.trn:91:81-91:90 */,

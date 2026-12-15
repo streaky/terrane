@@ -46,9 +46,10 @@ async fn blocked() -> String {
         let _ = observed
             .insert(
                 __terrane_traced_completion!(
-                    __terrane_await({ let __terrane_future = echo_after_yield(cleanup);
+                    __terrane_await({ let __terrane_shared_argument_0 = cleanup; { let
+                    __terrane_future = echo_after_yield(__terrane_shared_argument_0);
                     async move { __terrane_raised_err(__terrane_future. await,
-                    1 /* terrane-site: src/main.trn:10:33-10:58 */) } }). await,
+                    1 /* terrane-site: src/main.trn:10:33-10:58 */) } } }). await,
                     1 /* terrane-site: src/main.trn:10:33-10:58 */
                 ),
             );

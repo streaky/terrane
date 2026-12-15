@@ -10,12 +10,16 @@ use terrane_interface_ir::{
 use crate::semantics::{CallableEffects, CallableParameterType, FunctionContract, ValueType};
 use crate::{InvocationMode, ScalarType};
 
-use super::{ProjectedFunction, ProjectedGenericParameter};
+use super::{
+    ProjectedConditionalFactory, ProjectedGenericParameter, ProjectedScopedAwait,
+    checked_calls::NativeOperation,
+};
 
 /// Fingerprint the full checker declaration, excluding its synthetic spans.
 pub(super) fn compiler_fingerprint(
     contract: &FunctionContract,
-    operation: &ProjectedFunction,
+    conditional_factory: Option<&ProjectedConditionalFactory>,
+    scoped_await: Option<&ProjectedScopedAwait>,
 ) -> String {
     let generics = contract
         .generic_parameters
@@ -55,15 +59,15 @@ pub(super) fn compiler_fingerprint(
         params,
         &contract.return_type,
         effects,
-        &operation.conditional_factory,
-        &operation.scoped_await,
+        conditional_factory,
+        scoped_await,
     ))
     .expect("typed native declarations serialize");
     format!("{:x}", Sha256::digest(bytes))
 }
 
-pub(super) fn slot_fingerprint(operation: &ProjectedFunction) -> String {
-    let encoded = serde_json::to_vec(operation).expect("projected operation serializes");
+pub(super) fn slot_fingerprint(operation: &NativeOperation) -> String {
+    let encoded = serde_json::to_vec(operation).expect("native operation serializes");
     format!("{:x}", Sha256::digest(encoded))
 }
 

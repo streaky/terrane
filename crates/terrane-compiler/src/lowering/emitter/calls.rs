@@ -1885,7 +1885,7 @@ impl Emitter<'_> {
         }
         // Source calls and builtins never enter native region planning.
         let mut region = false;
-        if let Some(operation) = call.native.and_then(|native| native.projected()) {
+        if let Some(operation) = call.native.and_then(|native| native.invocation()) {
             if let Some(producer) = self
                 .native_regions
                 .last()

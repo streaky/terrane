@@ -67,34 +67,25 @@ fn construct_without_await() -> Result<u32, TerraneError> {
             terrane_int_support::coerce::<
                 u32,
             >(
-                &__terrane_raised_err(
-                    || -> Result<_, crate::TerraneForeignError> {
-                        {
-                            let value = match std::panic::catch_unwind(
-                                std::panic::AssertUnwindSafe(|| -> Result<
-                                    _,
-                                    crate::TerraneForeignError,
-                                > { Ok((&ticket).number()) }),
-                            ) {
-                                Ok(result) => result?,
-                                Err(payload) => {
-                                    return Err(
-                                        crate::__terrane_dependency_panic(
+                &{
+                    terrane_int_support::Int::from_u128(
+                        match &ticket {
+                            __terrane_receiver => {
+                                __terrane_raised_err(
+                                    std::panic::catch_unwind(
+                                            std::panic::AssertUnwindSafe(|| __terrane_receiver.number()),
+                                        )
+                                        .map_err(|payload| crate::__terrane_dependency_panic(
                                             payload,
                                             "terrane-conditional-factory-witness",
                                             "factory_witness::Ticket::number",
-                                        ),
-                                    );
-                                }
-                            };
-                            Ok::<
-                                _,
-                                crate::TerraneForeignError,
-                            >(terrane_int_support::Int::from_u128(value as u128))
-                        }
-                    }(),
-                    3 /* terrane-site: src/main.trn:10:12-10:26 */,
-                )?,
+                                        )),
+                                    3 /* terrane-site: src/main.trn:10:12-10:26 */,
+                                )?
+                            }
+                        } as u128,
+                    )
+                },
             ),
             3 /* terrane-site: src/main.trn:10:12-10:26 */,
         )?,
@@ -162,8 +153,8 @@ async fn ready_factory() -> Result<u32, TerraneError> {
                 };
                 __terrane_raised_err(
                     match __terrane_await(
-                            crate::__terrane_dependency_into_future_unwind(
-                                __terrane_await_owner,
+                            crate::__terrane_dependency_await_unwind(
+                                Ok(__terrane_await_owner),
                                 Box::pin,
                             ),
                         )
@@ -268,8 +259,8 @@ async fn pinned_factory() -> Result<u32, TerraneError> {
         let __terrane_await_owner = pending;
         __terrane_raised_err(
             match __terrane_await(
-                    crate::__terrane_dependency_into_future_unwind(
-                        __terrane_await_owner,
+                    crate::__terrane_dependency_await_unwind(
+                        Ok(__terrane_await_owner),
                         std::convert::identity,
                     ),
                 )
@@ -439,8 +430,8 @@ fn main() {
             let __terrane_await_owner = direct_ticket;
             __terrane_raised(
                 match __terrane_await(
-                        crate::__terrane_dependency_into_future_unwind(
-                            __terrane_await_owner,
+                        crate::__terrane_dependency_await_unwind(
+                            Ok(__terrane_await_owner),
                             Box::pin,
                         ),
                     )
@@ -534,15 +525,12 @@ fn main() {
         };
         loan = &ticket;
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&* loan).number()) })) { Ok(result) =>
-            result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &* loan { __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.number())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
-            "factory_witness::Ticket::number")) }; Ok:: < _, crate ::TerraneForeignError
-            > (terrane_int_support::Int::from_u128(value as u128)) } } (),
-            18 /* terrane-site: src/main.trn:75:13-75:25 */))
+            "factory_witness::Ticket::number")), 18 /* terrane-site: src/main.trn:75:13-75:25 */) } as u128) })
         );
         stored = __terrane_raised(
             terrane_int_support::coerce::<
@@ -552,8 +540,8 @@ fn main() {
                     let __terrane_await_owner = ticket;
                     __terrane_raised(
                         match __terrane_await(
-                                crate::__terrane_dependency_into_future_unwind(
-                                    __terrane_await_owner,
+                                crate::__terrane_dependency_await_unwind(
+                                    Ok(__terrane_await_owner),
                                     Box::pin,
                                 ),
                             )
@@ -635,7 +623,7 @@ fn main() {
                     };
                     __terrane_raised_completion!(
                         match __terrane_await(crate
-                        ::__terrane_dependency_into_future_unwind(__terrane_await_owner,
+                        ::__terrane_dependency_await_unwind(Ok(__terrane_await_owner),
                         Box::pin)). await { Ok(output) => match output { Ok(_) => Ok(()),
                         Err(error) => Err(crate ::TerraneForeignError(crate
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
@@ -759,15 +747,12 @@ fn main() {
             )
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&error_ticket).number()) })) { Ok(result)
-            => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &error_ticket { __terrane_receiver
+            => __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.number())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
-            "factory_witness::Ticket::number")) }; Ok:: < _, crate ::TerraneForeignError
-            > (terrane_int_support::Int::from_u128(value as u128)) } } (),
-            27 /* terrane-site: src/main.trn:91:13-91:33 */))
+            "factory_witness::Ticket::number")), 27 /* terrane-site: src/main.trn:91:13-91:33 */) } as u128) })
         );
         let __terrane_completion_1: TerraneCompletion<()> = async {
             let __terrane_try_1: TerraneCompletion<()> = async {
@@ -775,7 +760,7 @@ fn main() {
                     let __terrane_await_owner = error_ticket;
                     __terrane_raised_completion!(
                         match __terrane_await(crate
-                        ::__terrane_dependency_into_future_unwind(__terrane_await_owner,
+                        ::__terrane_dependency_await_unwind(Ok(__terrane_await_owner),
                         Box::pin)). await { Ok(output) => match output { Ok(_) => Ok(()),
                         Err(error) => Err(crate ::TerraneForeignError(crate
                         ::TerraneError::custom_raised(crate ::TERRANE_DEPENDENCY_ERROR,
@@ -881,7 +866,7 @@ fn main() {
         println!(
             "{}", terrane_scalar_support::scalar_text(&{ let __terrane_await_owner =
             pending; __terrane_raised(match __terrane_await(crate
-            ::__terrane_dependency_into_future_unwind(__terrane_await_owner, Box::pin)).
+            ::__terrane_dependency_await_unwind(Ok(__terrane_await_owner), Box::pin)).
             await { Ok(output) => { let value = output; Ok:: < _, crate
             ::TerraneForeignError > (value) }, Err(payload) => Err(crate
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
@@ -938,15 +923,13 @@ fn main() {
             )
         };
         println!(
-            "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
-            _, crate ::TerraneForeignError > { { let value = match
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _,
-            crate ::TerraneForeignError > { Ok((&unprintable_ticket).number()) })) {
-            Ok(result) => result ?, Err(payload) => return Err(crate
+            "{}", terrane_scalar_support::scalar_text(&{
+            terrane_int_support::Int::from_u128(match &unprintable_ticket {
+            __terrane_receiver =>
+            __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+            __terrane_receiver.number())).map_err(| payload | crate
             ::__terrane_dependency_panic(payload, "terrane-conditional-factory-witness",
-            "factory_witness::UnprintableTicket::number")) }; Ok:: < _, crate
-            ::TerraneForeignError > (terrane_int_support::Int::from_u128(value as u128))
-            } } (), 34 /* terrane-site: src/main.trn:106:13-106:39 */))
+            "factory_witness::UnprintableTicket::number")), 34 /* terrane-site: src/main.trn:106:13-106:39 */) } as u128) })
         );
         println!("{}", terrane_scalar_support::scalar_text(&factory_await_boundary()));
         println!(

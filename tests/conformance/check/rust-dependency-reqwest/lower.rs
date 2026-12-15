@@ -71,13 +71,12 @@ fn main() {
         1 /* terrane-site: src/main.trn:7:34-7:50 */,
     );
     println!(
-        "{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _,
-        crate ::TerraneForeignError > { { let value = match
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
-        ::TerraneForeignError > { Ok((&response_status).is_success()) })) { Ok(result) =>
-        result ?, Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
-        "http", "http::StatusCode::is_success")) }; Ok:: < _, crate ::TerraneForeignError
-        > (value) } } (), 2 /* terrane-site: src/main.trn:8:13-8:40 */))
+        "{}", terrane_scalar_support::scalar_text(&{ match &response_status {
+        __terrane_receiver =>
+        __terrane_raised(std::panic::catch_unwind(std::panic::AssertUnwindSafe(| |
+        __terrane_receiver.is_success())).map_err(| payload | crate
+        ::__terrane_dependency_panic(payload, "http", "http::StatusCode::is_success")),
+        2 /* terrane-site: src/main.trn:8:13-8:40 */) } })
     );
     body = __terrane_raised(
         || -> Result<_, crate::TerraneForeignError> {

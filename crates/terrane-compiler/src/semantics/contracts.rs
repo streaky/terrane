@@ -53,39 +53,57 @@ pub(crate) fn descriptor_expression_category(
 }
 
 pub(super) fn collect_type_declarations(
-    package: &str,
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
     functions: &mut Vec<FunctionContract>,
 ) -> Result<(), SemanticFailure> {
     for node in &unit.tree.root.children {
-        collect_type_node(unit, node, aliases, functions, None, Some(package))?;
+        collect_type_node(package, unit, node, aliases, functions, None, true)?;
     }
     Ok(())
 }
 
 fn collect_type_node(
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     aliases: &mut BTreeMap<String, Vec<DescriptorAlias>>,
     functions: &mut Vec<FunctionContract>,
-    scope: Option<Span>,
-    top_level_package: Option<&str>,
+    scope: Option<usize>,
+    top_level: bool,
 ) -> Result<(), SemanticFailure> {
-    if let Some((name, alias)) = descriptor_alias(unit, node, aliases, scope) {
+    let enclosing_span = scope.map(|index| functions[index].span);
+    if let Some((name, alias)) = descriptor_alias(unit, node, aliases, enclosing_span) {
         aliases.entry(name).or_default().push(alias);
     }
+    let mut child_scope = scope;
     if is_function_node(node) {
         let visible = visible_descriptor_aliases(aliases, unit.source.id(), node.span.start);
-        functions.push(if let Some(package) = top_level_package {
-            super::source_call_interface::check_top_level(package, unit, node, &visible)?
+        functions.push(if top_level {
+            super::source_call_interface::check_top_level(&package.identity, unit, node, &visible)?
         } else {
             analyze_function_contract(unit, node, &visible, scope.is_some())?
         });
+        child_scope = Some(functions.len() - 1);
+    } else if node.kind == SyntaxKind::ReturnStatement
+        && !node.children.is_empty()
+        && !package.projection.dependencies.is_empty()
+        && let Some(index) = scope
+    {
+        let contract = &mut functions[index];
+        // A header cache hit must not decide a body-dependent result. Only
+        // the innermost body's own value returns ask for native inference;
+        // the producer graph must close the result before it can be used.
+        if contract.return_type.is_none()
+            && !contract.is_async
+            && !matches!(contract.name.as_str(), "construct" | "destruct" | "main")
+        {
+            contract.return_type = Some(super::types::unresolved_invocation_result());
+        }
     }
-    let child_scope = is_function_node(node).then_some(node.span).or(scope);
     for child in &node.children {
-        collect_type_node(unit, child, aliases, functions, child_scope, None)?;
+        collect_type_node(package, unit, child, aliases, functions, child_scope, false)?;
     }
     Ok(())
 }

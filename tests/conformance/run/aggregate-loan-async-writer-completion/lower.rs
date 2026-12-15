@@ -52,14 +52,14 @@ fn main() {
             TerraneSharedCell<terrane_collection_support::List<&String>>,
         >;
         let shared_writer: std::sync::Arc<
-            dyn for<'run, 'loan, 'arg0, 'arg2> Fn(
+            dyn for<'run, 'arg0, 'arg2> Fn(
                 std::sync::Arc<
                     TerraneSharedCell<terrane_collection_support::List<&'arg0 String>>,
                 >,
                 &'run String,
                 &'arg2 String,
-                Option<
-                    (&'run &'loan (), &'run &'arg0 (), &'run &'arg2 (), &'arg0 &'arg2 ()),
+                std::marker::PhantomData<
+                    (&'run &'arg0 (), &'run &'arg2 (), &'arg0 &'arg2 ()),
                 >,
             ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'run>> + Send + Sync,
         >;
@@ -72,12 +72,12 @@ fn main() {
         let alias_note: String;
         let mut alias_list: terrane_collection_support::List<&String>;
         let mutable_writer: std::sync::Arc<
-            dyn for<'run, 'loan, 'arg0, 'arg2> Fn(
+            dyn for<'run, 'arg0, 'arg2> Fn(
                 &'run mut terrane_collection_support::List<&'arg0 String>,
                 &'run String,
                 &'arg2 String,
-                Option<
-                    (&'run &'loan (), &'run &'arg0 (), &'run &'arg2 (), &'arg0 &'arg2 ()),
+                std::marker::PhantomData<
+                    (&'run &'arg0 (), &'run &'arg2 (), &'arg0 &'arg2 ()),
                 >,
             ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'run>> + Send + Sync,
         >;
@@ -108,7 +108,7 @@ fn main() {
         );
         shared_writer = {
             let __terrane_callable: std::sync::Arc<
-                dyn for<'run, 'loan, 'arg0, 'arg2> Fn(
+                dyn for<'run, 'arg0, 'arg2> Fn(
                     std::sync::Arc<
                         TerraneSharedCell<
                             terrane_collection_support::List<&'arg0 String>,
@@ -116,13 +116,8 @@ fn main() {
                     >,
                     &'run String,
                     &'arg2 String,
-                    Option<
-                        (
-                            &'run &'loan (),
-                            &'run &'arg0 (),
-                            &'run &'arg2 (),
-                            &'arg0 &'arg2 (),
-                        ),
+                    std::marker::PhantomData<
+                        (&'run &'arg0 (), &'run &'arg2 (), &'arg0 &'arg2 ()),
                     >,
                 ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'run>> + Send + Sync,
             > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
@@ -130,7 +125,12 @@ fn main() {
             });
             __terrane_callable
         };
-        shared_task = shared_writer(shared_list.clone(), &shared_note, &second, None);
+        shared_task = shared_writer(
+            shared_list.clone(),
+            &shared_note,
+            &second,
+            std::marker::PhantomData,
+        );
         transferred_task = shared_task;
         __terrane_await(transferred_task).await;
         println!("{}", terrane_scalar_support::scalar_text(&shared_note));
@@ -160,17 +160,12 @@ fn main() {
         alias_list = terrane_collection_support::List::<&String>::new(Vec::new());
         mutable_writer = {
             let __terrane_callable: std::sync::Arc<
-                dyn for<'run, 'loan, 'arg0, 'arg2> Fn(
+                dyn for<'run, 'arg0, 'arg2> Fn(
                     &'run mut terrane_collection_support::List<&'arg0 String>,
                     &'run String,
                     &'arg2 String,
-                    Option<
-                        (
-                            &'run &'loan (),
-                            &'run &'arg0 (),
-                            &'run &'arg2 (),
-                            &'arg0 &'arg2 (),
-                        ),
+                    std::marker::PhantomData<
+                        (&'run &'arg0 (), &'run &'arg2 (), &'arg0 &'arg2 ()),
                     >,
                 ) -> std::pin::Pin<Box<dyn Future<Output = ()> + 'run>> + Send + Sync,
             > = std::sync::Arc::new(move |argument_0, argument_1, argument_2, _| {
@@ -178,7 +173,14 @@ fn main() {
             });
             __terrane_callable
         };
-        __terrane_await(mutable_writer(&mut alias_list, &alias_note, &fourth, None))
+        __terrane_await(
+                mutable_writer(
+                    &mut alias_list,
+                    &alias_note,
+                    &fourth,
+                    std::marker::PhantomData,
+                ),
+            )
             .await;
         println!("{}", terrane_scalar_support::scalar_text(&alias_note));
         println!(

@@ -122,9 +122,8 @@ pub(super) fn hydrate(
     containment: Containment,
 ) -> Result<bool, ProjectionError> {
     let workspace = inputs.workspace;
-    let metadata = inputs.metadata;
     let packages = super::package_identities::Packages::new(
-        metadata,
+        &inputs.graph,
         super::package_identities::read_artifacts(workspace)?,
     );
     let mut attempted = BTreeSet::new();
@@ -162,17 +161,14 @@ pub(super) fn hydrate(
             let Some(package) = packages.package(identity) else {
                 continue;
             };
-            let Some(name) = package["name"].as_str() else {
-                continue;
-            };
-            let Some(crate_name) = packages.library_name(identity) else {
+            let Some(crate_name) = package.library_name() else {
                 continue;
             };
             let document = super::reexports::cached_rustdoc(
                 inputs,
                 identity,
                 crate_name,
-                name,
+                &package.name,
                 target,
                 containment,
                 true,

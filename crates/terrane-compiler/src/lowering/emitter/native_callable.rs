@@ -1,5 +1,5 @@
 use super::super::prelude::*;
-use crate::rust_interop::projection::{ProjectedFunction, ProjectedKind, ProjectedType};
+use crate::rust_interop::projection::{NativeInvocation, ProjectedKind, ProjectedType};
 
 fn callback_storage_matches(
     package: &SemanticPackage,
@@ -116,7 +116,7 @@ impl Emitter<'_> {
     pub(super) fn projected_static_target(
         &self,
         contract: &FunctionContract,
-        operation: Option<&ProjectedFunction>,
+        operation: Option<&NativeInvocation>,
         identity: &ObjectIdentity,
     ) -> String {
         let name =
@@ -204,30 +204,7 @@ impl Emitter<'_> {
             .zip(parameters)
             .enumerate()
             .map(|(index, (projected, parameter))| {
-                let name = format!("argument_{index}");
-                if projected.preserves_borrowed_storage()
-                    && matches!(
-                        projected.ty,
-                        crate::rust_interop::projection::ProjectedType::Sequence { .. }
-                    )
-                {
-                    return format!("({name}).as_vec()");
-                }
-                if projected.preserves_borrowed_storage()
-                    && !matches!(
-                        parameter.value_type_ref(),
-                        ValueType::Reference(_)
-                            | ValueType::MutableReference(_)
-                            | ValueType::SharedReference(_)
-                    )
-                {
-                    format!(
-                        "&{}{name}",
-                        if projected.mutable_borrow { "mut " } else { "" }
-                    )
-                } else {
-                    name
-                }
+                self.forward_native_argument(format!("argument_{index}"), projected, parameter)
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -243,7 +220,31 @@ impl Emitter<'_> {
         })
     }
 
-    pub(super) fn interface_read_parameter(
+    pub(super) fn forward_native_argument(
+        &self,
+        name: String,
+        projected: &crate::rust_interop::projection::ProjectedParameter,
+        parameter: &CallableParameterType,
+    ) -> String {
+        if !projected.preserves_borrowed_storage() {
+            return name;
+        }
+        if let Some(item) = projected.ty.compatible_vector_item() {
+            return self.native_vector_loan(&name, item, projected.mutable_borrow);
+        }
+        if matches!(
+            parameter.value_type_ref(),
+            ValueType::Reference(_)
+                | ValueType::MutableReference(_)
+                | ValueType::SharedReference(_)
+        ) {
+            name
+        } else {
+            format!("&{name}")
+        }
+    }
+
+    pub(super) fn interface_borrowed_parameter(
         &self,
         method: &FunctionContract,
         index: usize,
@@ -262,13 +263,12 @@ impl Emitter<'_> {
                 method.is_unsafe,
             ),
         )?;
-        if projected.is_async {
-            return None;
-        }
-        projected
-            .parameters
-            .get(index)
-            .filter(|parameter| parameter.preserves_borrowed_storage() && !parameter.mutable_borrow)
+        // A supplied async read owns its argument until completion. An
+        // exclusive loan, unlike that value, must retain the actual place.
+        projected.parameters.get(index).filter(|parameter| {
+            parameter.preserves_borrowed_storage()
+                && (!projected.is_async() || parameter.mutable_borrow)
+        })
     }
 
     pub(super) fn forwarded_parameter_type(
@@ -284,7 +284,7 @@ impl Emitter<'_> {
             || "i128".to_owned(),
             |value| rust_value_type(self.package, value),
         );
-        let Some(projected) = self.interface_read_parameter(method, index) else {
+        let Some(projected) = self.interface_borrowed_parameter(method, index) else {
             return source;
         };
         if projected.borrowed_str {
@@ -293,7 +293,11 @@ impl Emitter<'_> {
             projected.ty,
             crate::rust_interop::projection::ProjectedType::Sequence { .. }
         ) {
-            format!("&{}", projected.ty.rust_type())
+            format!(
+                "&{}{}",
+                if projected.mutable_borrow { "mut " } else { "" },
+                projected.ty.rust_type()
+            )
         } else if matches!(
             parameter.binding_value_type(),
             Some(ValueType::Reference(_) | ValueType::MutableReference(_))

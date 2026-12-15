@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rustdoc_types::ExternalCrate;
-use serde_json::Value;
+use terrane_rust_analysis::cargo_graph::{Graph, MetadataPackage};
 
 use super::{ProjectionError, RustdocCrate};
 
@@ -23,22 +23,23 @@ pub(super) fn read_artifacts(
 }
 
 pub(super) fn record_artifacts(workspace: &Path, stdout: &[u8]) -> Result<(), ProjectionError> {
+    #[derive(serde::Deserialize)]
+    struct Artifact {
+        reason: String,
+        package_id: String,
+        filenames: Vec<PathBuf>,
+    }
+
     let mut artifacts = read_artifacts(workspace)?;
     for line in stdout.split(|byte| *byte == b'\n') {
-        let Ok(message) = serde_json::from_slice::<Value>(line) else {
+        let Ok(message) = serde_json::from_slice::<Artifact>(line) else {
             continue;
         };
-        if message["reason"] != "compiler-artifact" {
+        if message.reason != "compiler-artifact" {
             continue;
         }
-        let (Some(package), Some(files)) = (
-            message["package_id"].as_str(),
-            message["filenames"].as_array(),
-        ) else {
-            continue;
-        };
-        for file in files.iter().filter_map(Value::as_str) {
-            artifacts.insert(PathBuf::from(file), package.to_owned());
+        for file in message.filenames {
+            artifacts.insert(file, message.package_id.clone());
         }
     }
     let bytes = serde_json::to_vec(&artifacts).map_err(|error| ProjectionError {
@@ -48,43 +49,45 @@ pub(super) fn record_artifacts(workspace: &Path, stdout: &[u8]) -> Result<(), Pr
 }
 
 pub(super) struct Packages<'a> {
-    metadata: &'a Value,
+    pub(super) graph: &'a Graph<'a>,
     artifacts: BTreeMap<PathBuf, String>,
     reachable: RefCell<BTreeMap<&'a str, BTreeSet<&'a str>>>,
 }
 
 impl<'a> Packages<'a> {
-    pub(super) fn new(metadata: &'a Value, artifacts: BTreeMap<PathBuf, String>) -> Self {
+    pub(super) fn new(graph: &'a Graph<'a>, artifacts: BTreeMap<PathBuf, String>) -> Self {
         Self {
-            metadata,
+            graph,
             artifacts,
             reachable: RefCell::new(BTreeMap::new()),
         }
     }
 
-    pub(super) fn package(&self, identity: &str) -> Option<&'a Value> {
-        self.metadata["packages"]
-            .as_array()?
-            .iter()
-            .find(|package| package["id"].as_str() == Some(identity))
+    pub(super) fn package(&self, identity: &str) -> Option<&'a MetadataPackage> {
+        self.graph.packages.get(identity).copied()
     }
 
     pub(super) fn direct(&self, name: &str) -> Option<&'a str> {
-        let root = self.metadata["resolve"]["root"].as_str()?;
-        let node = self.metadata["resolve"]["nodes"]
-            .as_array()?
+        let direct = &self.graph.nodes.get(self.graph.root?)?.deps;
+        let mut named = direct.iter().filter(|edge| {
+            edge.name.bytes().eq(name
+                .bytes()
+                .map(|byte| if byte == b'-' { b'_' } else { byte }))
+        });
+        if let Some(edge) = named.next() {
+            return named.next().is_none().then_some(&edge.pkg);
+        }
+        // An unrenamed dependency with an explicit [lib] name has that target
+        // name on its Cargo edge. Only a unique direct package may fill the gap.
+        let mut by_package = direct
             .iter()
-            .find(|node| node["id"].as_str() == Some(root))?;
-        let cargo_name = name.replace('-', "_");
-        node["deps"]
-            .as_array()?
-            .iter()
-            .find(|dependency| dependency["name"].as_str() == Some(cargo_name.as_str()))?["pkg"]
-            .as_str()
+            .filter(|edge| self.package(&edge.pkg).is_some_and(|p| p.name == name));
+        let edge = by_package.next()?;
+        by_package.next().is_none().then_some(&edge.pkg)
     }
 
     pub(super) fn library_name(&self, identity: &str) -> Option<&'a str> {
-        library_name(self.package(identity)?)
+        self.package(identity)?.library_name()
     }
 
     pub(super) fn colliding_library_roots<'name>(
@@ -93,8 +96,8 @@ impl<'a> Packages<'a> {
     ) -> BTreeSet<String> {
         let mut libraries = BTreeMap::new();
         let mut collisions = BTreeSet::new();
-        for package in self.metadata["packages"].as_array().into_iter().flatten() {
-            if let (Some(library), Some(id)) = (library_name(package), package["id"].as_str())
+        for (&id, package) in &self.graph.packages {
+            if let Some(library) = package.library_name()
                 && libraries
                     .insert(library, id)
                     .is_some_and(|other| other != id)
@@ -123,22 +126,20 @@ impl<'a> Packages<'a> {
             });
         }
         let version = document.crate_version.as_deref()?;
-        let mut matches = self.metadata["packages"]
-            .as_array()?
-            .iter()
-            .filter(|package| {
-                package["version"].as_str() == Some(version) && library_named(package, name)
+        let mut matches =
+            self.graph.packages.values().filter(|package| {
+                package.version == version && package.library_name() == Some(name)
             });
         let package = matches.next()?;
         if matches.next().is_some() {
             return None;
         }
-        package["id"].as_str()
+        Some(&package.id)
     }
 
     pub(super) fn artifact(&self, external: &ExternalCrate) -> Option<&'a str> {
         let identity = self.artifacts.get(&external.path)?;
-        self.package(identity)?["id"].as_str()
+        Some(&self.package(identity)?.id)
     }
 
     pub(super) fn external(&self, referring: &str, external: &ExternalCrate) -> Option<&'a str> {
@@ -148,44 +149,20 @@ impl<'a> Packages<'a> {
             "alloc" => return Some("alloc"),
             _ => {}
         }
-        let referring = self.package(referring)?["id"].as_str()?;
+        let referring = self.package(referring)?.id.as_str();
         let mut closures = self.reachable.borrow_mut();
-        let reachable = closures.entry(referring).or_insert_with(|| {
-            let mut reachable = BTreeSet::new();
-            let mut pending = vec![referring];
-            while let Some(identity) = pending.pop() {
-                if !reachable.insert(identity) {
-                    continue;
-                }
-                let Some(nodes) = self.metadata["resolve"]["nodes"].as_array() else {
-                    continue;
-                };
-                let Some(node) = nodes
-                    .iter()
-                    .find(|node| node["id"].as_str() == Some(identity))
-                else {
-                    continue;
-                };
-                if let Some(deps) = node["deps"].as_array() {
-                    pending.extend(
-                        deps.iter()
-                            .filter_map(|dependency| dependency["pkg"].as_str()),
-                    );
-                }
-            }
-            reachable
-        });
+        let reachable = closures
+            .entry(referring)
+            .or_insert_with(|| self.graph.closure(referring));
         // A renamed extern can have the same library name as another version.
         // Cargo's emitted artifact path disambiguates that exact dependency edge.
-        if let Some(identity) = self.artifacts.get(&external.path)
-            && reachable.contains(identity.as_str())
-        {
-            return self.package(identity)?["id"].as_str();
+        if let Some(identity) = self.artifact(external) {
+            return reachable.contains(identity).then_some(identity);
         }
-        let mut candidates = reachable.iter().copied().filter(|identity| {
-            self.package(identity)
-                .is_some_and(|package| library_named(package, &external.name))
-        });
+        let mut candidates = reachable
+            .iter()
+            .copied()
+            .filter(|identity| self.library_name(identity) == Some(external.name.as_str()));
         let identity = candidates.next()?;
         if candidates.next().is_some() {
             return None;
@@ -204,7 +181,7 @@ impl<'a> Packages<'a> {
                 "std" => Some("std"),
                 "core" => Some("core"),
                 "alloc" => Some("alloc"),
-                _ => self.package(package)?["id"].as_str(),
+                _ => Some(&self.package(package)?.id),
             }
         } else {
             self.external(package, document.external_crates.get(&crate_id)?)
@@ -224,33 +201,4 @@ impl<'a> Packages<'a> {
                 .map_or_default(|(path, _)| path.clone()),
         }
     }
-}
-
-pub(super) fn library_name(package: &Value) -> Option<&str> {
-    package["targets"]
-        .as_array()?
-        .iter()
-        .find(|target| library_target(target))?["name"]
-        .as_str()
-}
-
-fn library_named(package: &Value, name: &str) -> bool {
-    package["targets"].as_array().is_some_and(|targets| {
-        targets
-            .iter()
-            .any(|target| target["name"].as_str() == Some(name) && library_target(target))
-    })
-}
-
-fn library_target(target: &Value) -> bool {
-    target["kind"].as_array().is_some_and(|kinds| {
-        kinds.iter().any(|kind| {
-            kind.as_str().is_some_and(|kind| {
-                matches!(
-                    kind,
-                    "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
-                )
-            })
-        })
-    })
 }

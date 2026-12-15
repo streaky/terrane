@@ -1460,16 +1460,10 @@ fn main() {
                     }
                         .map(|
                             value,
-                        | -> Result<Vec<witness::Tree>, crate::TerraneForeignError> {
-                            Ok(
-                                value
-                                    .into_iter()
-                                    .map(|item| -> Result<_, crate::TerraneForeignError> {
-                                        Ok(item)
-                                    })
-                                    .collect::<Result<Vec<witness::Tree>, _>>()?,
-                            )
-                        })
+                        | -> Result<
+                            std::vec::Vec<witness::Tree>,
+                            crate::TerraneForeignError,
+                        > { Ok(value.into_vec()) })
                         .transpose()?,
                 )
             }(),
@@ -1513,16 +1507,10 @@ fn main() {
                     }
                         .map(|
                             value,
-                        | -> Result<Vec<witness::Tree>, crate::TerraneForeignError> {
-                            Ok(
-                                value
-                                    .into_iter()
-                                    .map(|item| -> Result<_, crate::TerraneForeignError> {
-                                        Ok(item)
-                                    })
-                                    .collect::<Result<Vec<witness::Tree>, _>>()?,
-                            )
-                        })
+                        | -> Result<
+                            std::vec::Vec<witness::Tree>,
+                            crate::TerraneForeignError,
+                        > { Ok(value.into_vec()) })
                         .transpose()?,
                 )
             }(),
@@ -1572,7 +1560,7 @@ fn main() {
                         .map_err(|error| crate::TerraneForeignError(
                             crate::TerraneRaised::raised(error, crate::TERRANE_NO_SITE),
                         ))?,
-                    children: None::<Vec<witness::Tree>>,
+                    children: None::<std::vec::Vec<witness::Tree>>,
                 })
             }(),
             52 /* terrane-site: src/main.trn:154:14-154:39 */,

@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use terrane_rust_analysis::cargo_graph::Metadata;
+
 use crate::cache_io::HashWriter;
 
 pub(crate) const COMPILER: &str = env!("TERRANE_COMPILER_CACHE_ID");
@@ -35,11 +37,8 @@ impl LocalRustInputs {
             .is_ok()
     }
 
-    pub(crate) fn use_resolved_metadata(
-        &mut self,
-        metadata: &serde_json::Value,
-    ) -> Result<(), String> {
-        let manifests = mutable_rust_manifests(metadata)?;
+    pub(crate) fn use_resolved_metadata(&mut self, metadata: &Metadata) -> Result<(), String> {
+        let manifests = mutable_rust_manifests(metadata);
         if self.manifests != manifests {
             self.identity = local_source_identity(&self.configuration, &manifests)?;
             self.manifests = manifests;
@@ -80,16 +79,16 @@ pub(crate) fn local_rust_inputs(workspace: &Path) -> Result<LocalRustInputs, Str
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    let metadata: serde_json::Value =
+    let metadata: Metadata =
         serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
     local_rust_inputs_from_metadata(workspace, &metadata)
 }
 
 pub(crate) fn local_rust_inputs_from_metadata(
     workspace: &Path,
-    metadata: &serde_json::Value,
+    metadata: &Metadata,
 ) -> Result<LocalRustInputs, String> {
-    let manifests = mutable_rust_manifests(metadata)?;
+    let manifests = mutable_rust_manifests(metadata);
     // Hash effective configuration, including included config files and environment overrides.
     let configuration = cargo_config_command(workspace)
         .args(["--format", "json"])
@@ -109,26 +108,17 @@ pub(crate) fn local_rust_inputs_from_metadata(
     })
 }
 
-fn mutable_rust_manifests(metadata: &serde_json::Value) -> Result<Vec<PathBuf>, String> {
+fn mutable_rust_manifests(metadata: &Metadata) -> Vec<PathBuf> {
     // Virtual workspaces have no root package: fingerprint every local member.
-    let root = metadata["resolve"]["root"].as_str();
-    let packages = metadata["packages"]
-        .as_array()
-        .ok_or("Cargo metadata has no packages")?;
-    let mut manifests = packages
+    let root = metadata.resolve.root.as_deref();
+    let mut manifests = metadata
+        .packages
         .iter()
-        .filter(|package| root.is_none_or(|id| package["id"].as_str() != Some(id)))
-        .filter_map(|package| {
-            let path = Path::new(package["manifest_path"].as_str()?);
-            let directory = path.parent()?;
-            let archive = package["source"].as_str().is_some_and(|source| {
-                source.starts_with("registry+") || source.starts_with("sparse+")
-            }) && directory.join(".cargo-ok").is_file();
-            (!archive).then(|| path.to_path_buf())
-        })
+        .filter(|package| root != Some(package.id.as_str()) && !package.is_registry_archive())
+        .map(|package| package.manifest_path.clone())
         .collect::<Vec<_>>();
     manifests.sort();
-    Ok(manifests)
+    manifests
 }
 
 fn local_source_identity(configuration: &[u8], manifests: &[PathBuf]) -> Result<String, String> {

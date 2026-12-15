@@ -1,12 +1,36 @@
 use super::bindings::projected_function_binding_for_call;
 use super::prelude::*;
 use crate::rust_interop::projection::{
-    ProjectedFunction, ProjectedParameter, checked_calls::BoundNativeCall,
+    NativeOperation, ProjectedParameter, checked_calls::BoundNativeCall,
+    instantiate_receiver_lifetimes,
 };
 
 struct CallChecks<'a> {
     contracts: &'a BTreeMap<(u32, usize, usize), &'a FunctionContract>,
     checked: BTreeMap<(u32, usize, usize), CheckedNativeCall>,
+}
+
+/// Result inference and argument checking must report the same broken binding
+/// at its producer, before a dependent member or callback can mask the error.
+pub(super) fn resolve_native_call<'a>(
+    package: &'a SemanticPackage,
+    unit: &SemanticUnit,
+    callee: &SyntaxNode,
+    is_unsafe: bool,
+) -> Result<Option<BoundNativeCall<'a>>, SemanticFailure> {
+    projected_function_binding_for_call(package, unit, callee, is_unsafe).map_err(|error| {
+        let name = function_contract_for_call_with_safety(package, unit, callee, is_unsafe)
+            .map_or_else(
+                || node_text(&unit.source, callee),
+                |contract| contract.name.as_str(),
+            );
+        failure(
+            &unit.source,
+            "T0119",
+            format!("`{name}`: {error}"),
+            callee.span,
+        )
+    })
 }
 
 pub(super) fn validate_calls(package: &SemanticPackage) -> Result<(), SemanticFailure> {
@@ -449,23 +473,7 @@ fn validate_node_call_contracts<'a>(
         let requested_unsafe = crate::syntax::call_is_unsafe(node);
         let selected =
             function_contract_for_call_with_safety(package, unit, callee, requested_unsafe);
-        selected_native =
-            projected_function_binding_for_call(package, unit, callee, requested_unsafe).map_err(
-                |error| {
-                    failure(
-                        &unit.source,
-                        "T0119",
-                        format!(
-                            "`{}`: {error}",
-                            selected.map_or_else(
-                                || node_text(&unit.source, callee),
-                                |contract| contract.name.as_str()
-                            )
-                        ),
-                        callee.span,
-                    )
-                },
-            )?;
+        selected_native = resolve_native_call(package, unit, callee, requested_unsafe)?;
         if let (Some(contract), Some(BoundNativeCall::Scalar(binding)), [_, arguments]) =
             (selected, selected_native, node.children.as_slice())
         {
@@ -488,13 +496,6 @@ fn validate_node_call_contracts<'a>(
             );
             return Ok(CallTraversal::Ordinary);
         }
-        validate_projected_generic_arguments(
-            package,
-            unit,
-            node,
-            scoped_bindings,
-            selected_native.and_then(BoundNativeCall::projected),
-        )?;
         let opposite =
             function_contract_for_call_with_safety(package, unit, callee, !requested_unsafe);
         if selected.is_none() && (requested_unsafe || opposite.is_some()) {
@@ -804,6 +805,7 @@ fn validate_node_call_contracts<'a>(
                 arguments.span,
             ));
         }
+        let mut slots = Vec::new();
         if let Some(contract) = base_contract {
             let specialization = unit.projected_call_specializations.get(&(
                 node.span.file,
@@ -824,14 +826,12 @@ fn validate_node_call_contracts<'a>(
                 selected
             });
             let contract = specialized.as_ref().unwrap_or(contract);
-            let abi = selected_native.and_then(BoundNativeCall::projected).map_or(
+            let abi = selected_native.and_then(BoundNativeCall::operation).map_or(
                 CallAbi::Source,
-                |operation| {
-                    CallAbi::Projected(
-                        specialization.map_or(operation.parameters.as_slice(), |s| {
-                            s.projected_parameters.as_slice()
-                        }),
-                    )
+                |operation| CallAbi::Native {
+                    parameters: &operation.parameters,
+                    specialized: specialization.map(|s| s.projected_parameters.as_slice()),
+                    slots: &mut slots,
                 },
             );
             validate_call_arguments(
@@ -844,21 +844,44 @@ fn validate_node_call_contracts<'a>(
                 receiver_call_borrow(package, unit, callee, contract),
             )?;
         }
-        if let Some(BoundNativeCall::Projected {
-            operation,
-            target_path,
-        }) = selected_native
-        {
+        if let Some(BoundNativeCall::Operation(operation)) = selected_native {
             checks.checked.insert(
                 (node.span.file, node.span.start, node.span.end),
-                CheckedNativeCall::Projected {
-                    operation: operation.clone(),
-                    target_path: target_path.clone(),
+                CheckedNativeCall::Invocation {
+                    operation: checked_invocation(unit, node, callee, operation)?,
+                    slots: slots.into_boxed_slice(),
                 },
             );
         }
     }
     Ok(CallTraversal::Ordinary)
+}
+
+fn checked_invocation(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    callee: &SyntaxNode,
+    operation: &NativeOperation,
+) -> Result<std::sync::Arc<crate::rust_interop::projection::NativeInvocation>, SemanticFailure> {
+    if operation.receiver.is_some()
+        && let Some(receiver) = callee
+            .type_designator_head()
+            .and_then(|head| head.children.first())
+        && let Some(ValueType::InvocationScopedNative { rust_type, .. }) =
+            infer_value_type(unit, receiver, &unit.typed_bindings)?
+    {
+        let arguments = unit
+            .projected_call_specializations
+            .get(&(node.span.file, node.span.start, node.span.end))
+            .into_iter()
+            .flat_map(|s| &s.substitutions)
+            .map(|(name, ty)| (name.clone(), ty.rust_type()))
+            .collect();
+        let operation = instantiate_receiver_lifetimes(operation, &rust_type, &arguments)
+            .map_err(|reason| failure(&unit.source, "T0119", reason, node.span))?;
+        return Ok(operation.invocation.clone());
+    }
+    Ok(operation.invocation.clone())
 }
 
 fn validate_macro_arguments<'a>(
@@ -945,287 +968,263 @@ fn validate_print_arguments<'a>(
     clippy::too_many_lines,
     reason = "projected source-generic and boxed-interface obligations share one argument pass"
 )]
-fn validate_projected_generic_arguments(
+fn validate_native_argument(
     package: &SemanticPackage,
     unit: &SemanticUnit,
-    node: &SyntaxNode,
+    value: &SyntaxNode,
     bindings: &[TypedBinding],
-    selected: Option<&ProjectedFunction>,
+    parameter: &ProjectedParameter,
+    native_parameter: &ProjectedParameter,
 ) -> Result<(), SemanticFailure> {
-    let [_, arguments] = node.children.as_slice() else {
-        return Ok(());
-    };
-    let Some(projected) = selected else {
-        return Ok(());
-    };
     // Specialization selects the native ABI, not a replacement source contract:
     // its closed parameters can erase generic bounds and interface obligations.
-    let specialized_parameters = unit
-        .projected_call_specializations
-        .get(&(node.span.file, node.span.start, node.span.end))
-        .map(|specialization| specialization.projected_parameters.as_slice());
-    for (index, (argument, parameter)) in arguments
-        .children
-        .iter()
-        .zip(&projected.parameters)
-        .enumerate()
+    let boxed_interface = matches!(
+        parameter.ty,
+        crate::rust_interop::projection::ProjectedType::OwnedInterface { .. }
+    );
+    let source_interface = parameter.generic_interface.is_some() || boxed_interface;
+    if parameter.generic_parameter.is_none()
+        && !source_interface
+        && !native_parameter.requires_mutable_reference()
     {
-        let native_parameter = specialized_parameters
-            .and_then(|parameters| parameters.get(index))
-            .unwrap_or(parameter);
-        let boxed_interface = matches!(
-            parameter.ty,
-            crate::rust_interop::projection::ProjectedType::OwnedInterface { .. }
-        );
-        let source_interface = parameter.generic_interface.is_some() || boxed_interface;
-        if parameter.generic_parameter.is_none()
-            && !source_interface
-            && !native_parameter.requires_mutable_reference()
-        {
-            continue;
-        }
-        let value = argument.children.last().unwrap_or(argument);
-        let Some(actual) = infer_value_type(unit, value, bindings)? else {
-            return Err(failure(
-                &unit.source,
-                "T0121",
-                "immediate projected generic bounds require a concrete native or source object argument",
-                value.span,
-            ));
-        };
-        if native_parameter.requires_mutable_reference()
-            && !super::reference_validation::mutable_reference_creation_is_valid(
-                package, unit, value,
-            )
-        {
-            return Err(failure(
-                &unit.source,
-                "T0148",
-                "native mutable-reference argument requires a mutable place or explicit mutable reference",
-                value.span,
-            ));
-        }
-        if !source_interface {
-            continue;
-        }
-        let identity = match &actual {
-            ValueType::Object(identity) => identity,
-            ValueType::Reference(inner)
-            | ValueType::MutableReference(inner)
-            | ValueType::SharedReference(inner) => {
-                let ValueType::Object(identity) = inner.value_type_ref() else {
-                    return Err(failure(
-                        &unit.source,
-                        "T0121",
-                        "immediate projected generic bounds require a concrete native or source object argument",
-                        value.span,
-                    ));
-                };
-                identity
-            }
-            _ => {
+        return Ok(());
+    }
+    let Some(actual) = infer_value_type(unit, value, bindings)? else {
+        return Err(failure(
+            &unit.source,
+            "T0121",
+            "immediate projected generic bounds require a concrete native or source object argument",
+            value.span,
+        ));
+    };
+    if native_parameter.requires_mutable_reference()
+        && !super::reference_validation::mutable_reference_creation_is_valid(package, unit, value)
+    {
+        return Err(failure(
+            &unit.source,
+            "T0148",
+            "native mutable-reference argument requires a mutable place or explicit mutable reference",
+            value.span,
+        ));
+    }
+    if !source_interface {
+        return Ok(());
+    }
+    let identity = match &actual {
+        ValueType::Object(identity) => identity,
+        ValueType::Reference(inner)
+        | ValueType::MutableReference(inner)
+        | ValueType::SharedReference(inner) => {
+            let ValueType::Object(identity) = inner.value_type_ref() else {
                 return Err(failure(
                     &unit.source,
                     "T0121",
                     "immediate projected generic bounds require a concrete native or source object argument",
                     value.span,
                 ));
-            }
-        };
-        if matches!(
-            parameter.ty,
-            crate::rust_interop::projection::ProjectedType::Generic(_)
-        ) && package
-            .projection
-            .item(&identity.namespace, &identity.name)
-            .is_some_and(|item| {
-                matches!(
-                    item.kind,
-                    crate::rust_interop::projection::ProjectedKind::ForeignType { .. }
-                        | crate::rust_interop::projection::ProjectedKind::Enum { .. }
-                )
-            })
-        {
-            // Native implementors are checked by the runtime-ABI bound proof;
-            // this pass validates source classes and their interface adapters.
-            continue;
+            };
+            identity
         }
-        let Some((_, implementor)) = package.units.iter().find_map(|owner| {
-            owner
-                .descriptors
-                .iter()
-                .find(|descriptor| &descriptor.identity == identity)
-                .map(|descriptor| (owner, descriptor))
-        }) else {
+        _ => {
             return Err(failure(
                 &unit.source,
                 "T0121",
-                "projected interface bounds require a source object argument",
+                "immediate projected generic bounds require a concrete native or source object argument",
                 value.span,
             ));
-        };
-        let expected_rust_path = match &parameter.ty {
-            crate::rust_interop::projection::ProjectedType::OwnedInterface {
-                trait_path, ..
-            } => trait_path.clone(),
-            crate::rust_interop::projection::ProjectedType::Generic(_) => parameter
-                .generic_interface
-                .clone()
-                .expect("selected interface bound"),
-            _ => parameter.ty.rust_type(),
-        };
-        let expected_base = expected_rust_path
-            .split_once('<')
-            .map_or(expected_rust_path.as_str(), |(base, _)| base);
-        let required_item = package
-            .projection
-            .dependencies
+        }
+    };
+    if matches!(
+        parameter.ty,
+        crate::rust_interop::projection::ProjectedType::Generic(_)
+    ) && package
+        .projection
+        .item(&identity.namespace, &identity.name)
+        .is_some_and(|item| {
+            matches!(
+                item.kind,
+                crate::rust_interop::projection::ProjectedKind::ForeignType { .. }
+                    | crate::rust_interop::projection::ProjectedKind::Enum { .. }
+            )
+        })
+    {
+        // Native implementors are checked by the runtime-ABI bound proof;
+        // this pass validates source classes and their interface adapters.
+        return Ok(());
+    }
+    let Some((_, implementor)) = package.units.iter().find_map(|owner| {
+        owner
+            .descriptors
             .iter()
-            .flat_map(|dependency| &dependency.items)
-            .find(|item| {
-                item.rust_path == expected_base
-                    && matches!(
-                        item.kind,
-                        crate::rust_interop::projection::ProjectedKind::Interface(_)
-                    )
+            .find(|descriptor| &descriptor.identity == identity)
+            .map(|descriptor| (owner, descriptor))
+    }) else {
+        return Err(failure(
+            &unit.source,
+            "T0121",
+            "projected interface bounds require a source object argument",
+            value.span,
+        ));
+    };
+    let expected_rust_path = match &parameter.ty {
+        crate::rust_interop::projection::ProjectedType::OwnedInterface { trait_path, .. } => {
+            trait_path.clone()
+        }
+        crate::rust_interop::projection::ProjectedType::Generic(_) => parameter
+            .generic_interface
+            .clone()
+            .expect("selected interface bound"),
+        _ => parameter.ty.rust_type(),
+    };
+    let expected_base = expected_rust_path
+        .split_once('<')
+        .map_or(expected_rust_path.as_str(), |(base, _)| base);
+    let required_item = package
+        .projection
+        .dependencies
+        .iter()
+        .flat_map(|dependency| &dependency.items)
+        .find(|item| {
+            item.rust_path == expected_base
+                && matches!(
+                    item.kind,
+                    crate::rust_interop::projection::ProjectedKind::Interface(_)
+                )
+        });
+    let required = required_item.map(|item| ObjectIdentity::new(&item.namespace, &item.name));
+    let interface_matches_required = required.as_ref().is_some_and(|required| {
+        boxed_interface
+            && implementor.kind == ObjectKind::Interface
+            && implementor.identity.base() == *required
+    });
+    let effective_interfaces = crate::semantics::effective_object_interfaces(package, implementor);
+    let implemented = required.as_ref().and_then(|required| {
+        effective_interfaces.iter().find(|implemented| {
+            implemented.namespace == required.namespace && implemented.name == required.name
+        })
+    });
+    let implements_required = implemented.is_some() || interface_matches_required;
+    if !implements_required {
+        return Err(failure(
+            &unit.source,
+            "T0121",
+            format!(
+                "object `{}` does not implement the projected bound `{expected_rust_path}`",
+                implementor.identity.name
+            ),
+            value.span,
+        ));
+    }
+    if let Some(crate::rust_interop::projection::ProjectedKind::Interface(interface)) =
+        required_item.map(|item| &item.kind)
+        && let Some(associated) = &interface.associated_type
+        && let Some(expected) = parameter.associated_type.as_ref()
+    {
+        let application = implemented
+            .and_then(|implemented| implemented.application.as_deref())
+            .or_else(|| {
+                interface_matches_required
+                    .then_some(implementor.identity.application.as_deref())
+                    .flatten()
             });
-        let required = required_item.map(|item| ObjectIdentity::new(&item.namespace, &item.name));
-        let interface_matches_required = required.as_ref().is_some_and(|required| {
-            boxed_interface
-                && implementor.kind == ObjectKind::Interface
-                && implementor.identity.base() == *required
-        });
-        let effective_interfaces =
-            crate::semantics::effective_object_interfaces(package, implementor);
-        let implemented = required.as_ref().and_then(|required| {
-            effective_interfaces.iter().find(|implemented| {
-                implemented.namespace == required.namespace && implemented.name == required.name
-            })
-        });
-        let implements_required = implemented.is_some() || interface_matches_required;
-        if !implements_required {
+        let actual = application
+            .map(|application| destination_projected_type(package, application))
+            .transpose()
+            .map_err(|_| {
+                failure(
+                    &unit.source,
+                    "T0121",
+                    "projected associated type is not representable at the generic call",
+                    value.span,
+                )
+            })?;
+        if actual.as_ref() != Some(expected.ty.as_ref()) {
             return Err(failure(
                 &unit.source,
                 "T0121",
                 format!(
-                    "object `{}` does not implement the projected bound `{expected_rust_path}`",
-                    implementor.identity.name
+                    "object `{}` binds projected associated type `{}` incompatibly with `{}`",
+                    implementor.identity.name,
+                    associated.name,
+                    expected.ty.rust_type()
                 ),
                 value.span,
             ));
         }
-        if let Some(crate::rust_interop::projection::ProjectedKind::Interface(interface)) =
-            required_item.map(|item| &item.kind)
-            && let Some(associated) = &interface.associated_type
-            && let Some(expected) = parameter.associated_type.as_ref()
-        {
-            let application = implemented
-                .and_then(|implemented| implemented.application.as_deref())
-                .or_else(|| {
-                    interface_matches_required
-                        .then_some(implementor.identity.application.as_deref())
-                        .flatten()
-                });
-            let actual = application
-                .map(|application| destination_projected_type(package, application))
-                .transpose()
-                .map_err(|_| {
-                    failure(
-                        &unit.source,
-                        "T0121",
-                        "projected associated type is not representable at the generic call",
-                        value.span,
-                    )
-                })?;
-            if actual.as_ref() != Some(expected.ty.as_ref()) {
+    }
+    if implementor.kind != ObjectKind::Class && !boxed_interface {
+        return Err(failure(
+            &unit.source,
+            "T0121",
+            "interface-typed values cannot select a projected source generic bound",
+            value.span,
+        ));
+    }
+    if implementor.kind == ObjectKind::Interface
+        && let crate::rust_interop::projection::ProjectedType::OwnedInterface {
+            auto_traits, ..
+        } = &parameter.ty
+        && let Some((send, sync)) = package
+            .projection
+            .foreign_auto_traits(&implementor.identity.namespace, &implementor.identity.name)
+        && let Some(requirement) = auto_traits.iter().find(|requirement| {
+            requirement.ends_with("::Send") && !send || requirement.ends_with("::Sync") && !sync
+        })
+    {
+        return Err(failure(
+            &unit.source,
+            "T0126",
+            format!(
+                "interface `{}` cannot cross the boxed projected boundary because its erased wrapper does not satisfy `{requirement}`",
+                implementor.identity.name
+            ),
+            value.span,
+        ));
+    }
+    let requires_static = parameter
+        .generic_bounds
+        .iter()
+        .any(|bound| matches!(bound.as_str(), "'static" | "static"));
+    let requires_send = parameter
+        .generic_bounds
+        .iter()
+        .any(|bound| bound.ends_with("::Send") || bound == "Send");
+    let requires_sync = parameter
+        .generic_bounds
+        .iter()
+        .any(|bound| bound.ends_with("::Sync") || bound == "Sync");
+    if implementor.kind == ObjectKind::Class {
+        for (required, requirement, obligation) in [
+            (requires_send, "`Send`", Some(AutoTraitObligation::Send)),
+            (requires_sync, "`Sync`", Some(AutoTraitObligation::Sync)),
+            (requires_static, "`'static`", None),
+        ] {
+            if required
+                && let Some(field) = effective_object_fields(package, implementor)
+                    .into_iter()
+                    .find(|field| {
+                        !field.is_static
+                            && obligation.map_or_else(
+                                || !value_type_is_owned_static(&field.value_type),
+                                |obligation| {
+                                    !value_type_satisfies_auto_trait(
+                                        package,
+                                        &field.value_type,
+                                        obligation,
+                                    )
+                                },
+                            )
+                    })
+            {
                 return Err(failure(
                     &unit.source,
-                    "T0121",
+                    "T0126",
                     format!(
-                        "object `{}` binds projected associated type `{}` incompatibly with `{}`",
-                        implementor.identity.name,
-                        associated.name,
-                        expected.ty.rust_type()
+                        "class `{}` cannot cross the retained projected boundary because field `{}` does not satisfy its {requirement} obligation",
+                        implementor.identity.name, field.name
                     ),
                     value.span,
                 ));
-            }
-        }
-        if implementor.kind != ObjectKind::Class && !boxed_interface {
-            return Err(failure(
-                &unit.source,
-                "T0121",
-                "interface-typed values cannot select a projected source generic bound",
-                value.span,
-            ));
-        }
-        if implementor.kind == ObjectKind::Interface
-            && let crate::rust_interop::projection::ProjectedType::OwnedInterface {
-                auto_traits,
-                ..
-            } = &parameter.ty
-            && let Some((send, sync)) = package
-                .projection
-                .foreign_auto_traits(&implementor.identity.namespace, &implementor.identity.name)
-            && let Some(requirement) = auto_traits.iter().find(|requirement| {
-                requirement.ends_with("::Send") && !send || requirement.ends_with("::Sync") && !sync
-            })
-        {
-            return Err(failure(
-                &unit.source,
-                "T0126",
-                format!(
-                    "interface `{}` cannot cross the boxed projected boundary because its erased wrapper does not satisfy `{requirement}`",
-                    implementor.identity.name
-                ),
-                value.span,
-            ));
-        }
-        let requires_static = parameter
-            .generic_bounds
-            .iter()
-            .any(|bound| matches!(bound.as_str(), "'static" | "static"));
-        let requires_send = parameter
-            .generic_bounds
-            .iter()
-            .any(|bound| bound.ends_with("::Send") || bound == "Send");
-        let requires_sync = parameter
-            .generic_bounds
-            .iter()
-            .any(|bound| bound.ends_with("::Sync") || bound == "Sync");
-        if implementor.kind == ObjectKind::Class {
-            for (required, requirement, obligation) in [
-                (requires_send, "`Send`", Some(AutoTraitObligation::Send)),
-                (requires_sync, "`Sync`", Some(AutoTraitObligation::Sync)),
-                (requires_static, "`'static`", None),
-            ] {
-                if required
-                    && let Some(field) = effective_object_fields(package, implementor)
-                        .into_iter()
-                        .find(|field| {
-                            !field.is_static
-                                && obligation.map_or_else(
-                                    || !value_type_is_owned_static(&field.value_type),
-                                    |obligation| {
-                                        !value_type_satisfies_auto_trait(
-                                            package,
-                                            &field.value_type,
-                                            obligation,
-                                        )
-                                    },
-                                )
-                        })
-                {
-                    return Err(failure(
-                        &unit.source,
-                        "T0126",
-                        format!(
-                            "class `{}` cannot cross the retained projected boundary because field `{}` does not satisfy its {requirement} obligation",
-                            implementor.identity.name, field.name
-                        ),
-                        value.span,
-                    ));
-                }
             }
         }
     }
@@ -1679,8 +1678,12 @@ pub(super) fn resolved_call_type(
         });
     }
     let mut generic_bindings = BTreeMap::new();
-    for (argument, parameter) in arguments.children.iter().zip(&contract.parameters) {
-        let value = argument.children.last().unwrap_or(argument);
+    for (index, parameter) in contract.parameters.iter().enumerate() {
+        let Some(value) =
+            super::ownership::argument_for_parameter(unit, arguments, contract, index)
+        else {
+            continue;
+        };
         let Some(expected) = parameter.element_value_type() else {
             continue;
         };
@@ -2235,7 +2238,11 @@ fn argument_conversion_failure(
 
 enum CallAbi<'a> {
     Source,
-    Projected(&'a [ProjectedParameter]),
+    Native {
+        parameters: &'a [ProjectedParameter],
+        specialized: Option<&'a [ProjectedParameter]>,
+        slots: &'a mut Vec<usize>,
+    },
     Scalar(&'a mut Vec<(usize, ScalarType)>),
 }
 
@@ -2260,7 +2267,7 @@ fn validate_call_arguments(
     let mut generic_bindings = BTreeMap::new();
     let mut positional = 0;
     let mut named_seen = false;
-    for argument in &arguments.children {
+    for (position, argument) in arguments.children.iter().enumerate() {
         let name = argument
             .children
             .first()
@@ -2282,29 +2289,34 @@ fn validate_call_arguments(
             ));
         }
         let value = argument.children.last().unwrap_or(argument);
-        if let Some(expected) = parameter.element_value_type()
-            && matches!(
-                expected,
-                ValueType::Reference(_) | ValueType::MutableReference(_)
-            )
-            && !matches!(
-                infer_value_type(unit, value, bindings)?,
-                Some(ValueType::SharedReference(_))
-            )
-            && let Some((owner, path)) = call_reference_origin(package, unit, value)
-        {
-            borrows.push((
-                owner,
-                path,
-                matches!(expected, ValueType::MutableReference(_)),
-                value.span,
-            ));
-        }
         if let Some(expected) = parameter.element_value_type() {
             let is_native = !matches!(abi, CallAbi::Source);
             let native_parameter = match &mut abi {
                 CallAbi::Source => None,
-                CallAbi::Projected(parameters) => parameters.get(parameter_index),
+                CallAbi::Native {
+                    parameters,
+                    specialized,
+                    slots,
+                } => {
+                    // Positional and already-ordered named operands need no map.
+                    if slots.is_empty() && parameter_index != position {
+                        slots.reserve_exact(arguments.children.len());
+                        slots.extend(0..position);
+                    }
+                    if parameter_index != position || !slots.is_empty() {
+                        slots.push(parameter_index);
+                    }
+                    let original = parameters.get(parameter_index);
+                    let selected = specialized
+                        .and_then(|parameters| parameters.get(parameter_index))
+                        .or(original);
+                    if let (Some(original), Some(selected)) = (original, selected) {
+                        validate_native_argument(
+                            package, unit, value, bindings, original, selected,
+                        )?;
+                    }
+                    selected
+                }
                 CallAbi::Scalar(operands) => {
                     let ValueType::Scalar(ty) = &expected else {
                         unreachable!("checked primitive declaration")
@@ -2313,6 +2325,23 @@ fn validate_call_arguments(
                     None
                 }
             };
+            if (matches!(
+                expected,
+                ValueType::Reference(_) | ValueType::MutableReference(_)
+            ) || native_parameter.is_some_and(ProjectedParameter::borrows_sequence))
+                && !matches!(
+                    infer_value_type(unit, value, bindings)?,
+                    Some(ValueType::SharedReference(_))
+                )
+                && let Some((owner, path)) = call_reference_origin(package, unit, value)
+            {
+                borrows.push((
+                    owner,
+                    path,
+                    matches!(expected, ValueType::MutableReference(_)),
+                    value.span,
+                ));
+            }
             reject_shared_weak_observer_argument(
                 package,
                 unit,
