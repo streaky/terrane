@@ -829,7 +829,7 @@ fn project_dyn_interface_in_context(
         &trait_path,
         future_proofs,
     )
-    .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
+    .map_err(|reason| format!("cannot project dynamic interface `{trait_path}`: {reason}"))?;
     if active.callback_input {
         super::callback_inputs::require_bridgeable_interface(
             &projected_interface,

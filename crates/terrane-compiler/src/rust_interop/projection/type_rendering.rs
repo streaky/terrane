@@ -65,8 +65,19 @@ fn render_generic_arguments(
     }
 }
 
+// Both Rustdoc inventory aliases and native proof expressions need the
+// public owner, including when a dependency re-exports the same type.
+pub(super) fn public_standard_owner(path: &str) -> Option<&'static str> {
+    match path {
+        "core::mem::maybe_uninit::MaybeUninit" | "core::mem::MaybeUninit" => {
+            Some("std::mem::MaybeUninit")
+        }
+        _ => terrane_ir_interop::standard::network_owner(path),
+    }
+}
+
 pub(super) fn canonicalize_rust_path(path: &str) -> String {
-    if let Some(owner) = terrane_ir_interop::standard::network_owner(path) {
+    if let Some(owner) = public_standard_owner(path) {
         return owner.to_owned();
     }
     let mut canonical = match path {

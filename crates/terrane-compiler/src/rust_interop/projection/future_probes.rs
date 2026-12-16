@@ -578,7 +578,7 @@ fn public_sysroot_type(path: &str) -> &str {
         "core::io::error::ErrorKind" | "std::io::error::ErrorKind" => "std::io::ErrorKind",
         "std::sync::poison::mutex::Mutex" => "std::sync::Mutex",
         "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock",
-        _ => terrane_ir_interop::standard::network_owner(path).unwrap_or(path),
+        _ => super::type_rendering::public_standard_owner(path).unwrap_or(path),
     }
 }
 

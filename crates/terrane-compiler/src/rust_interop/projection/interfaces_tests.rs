@@ -172,6 +172,94 @@ fn defining_document(traits: &[&str]) -> RustdocCrate {
     document(entries, paths)
 }
 
+#[test]
+fn recursive_dyn_results() {
+    use rustdoc_types::{DynTrait, GenericArg, GenericArgs, PolyTrait};
+
+    let mut doc = defining_document(&["Factory", "Product"]);
+    doc.paths.insert(
+        Id(30),
+        ItemSummary {
+            crate_id: 1,
+            path: ["alloc", "boxed", "Box"].map(str::to_owned).to_vec(),
+            kind: ItemKind::Struct,
+        },
+    );
+    let boxed = |id, name: &str| {
+        Type::ResolvedPath(Path {
+            path: "Box".into(),
+            id: Id(30),
+            args: Some(Box::new(GenericArgs::AngleBracketed {
+                args: vec![GenericArg::Type(Type::DynTrait(DynTrait {
+                    traits: vec![PolyTrait {
+                        trait_: Path {
+                            path: name.into(),
+                            id: Id(id),
+                            args: None,
+                        },
+                        generic_params: Vec::new(),
+                    }],
+                    lifetime: None,
+                }))],
+                constraints: Vec::new(),
+            })),
+        })
+    };
+    let project = |doc: &RustdocCrate| {
+        let ItemEnum::Trait(trait_) = &doc.index[&Id(20)].inner else {
+            unreachable!()
+        };
+        super::interfaces::project_interface_with_future_proofs(
+            trait_,
+            &doc.index,
+            &doc.paths,
+            "facade::Factory",
+            None,
+        )
+    };
+    for id in [Id(21), Id(23)] {
+        let ItemEnum::Function(method) = &mut doc.index.get_mut(&id).unwrap().inner else {
+            unreachable!()
+        };
+        method.has_body = false;
+        method.sig.inputs.push((
+            "self".into(),
+            Type::BorrowedRef {
+                lifetime: None,
+                is_mutable: false,
+                type_: Box::new(Type::Generic("Self".into())),
+            },
+        ));
+        method.sig.output = Some(boxed(20, "Factory"));
+    }
+    for target in [(20, "Factory"), (22, "Product")] {
+        let ItemEnum::Function(method) = &mut doc.index.get_mut(&Id(21)).unwrap().inner else {
+            unreachable!()
+        };
+        method.sig.output = Some(boxed(target.0, target.1));
+        let error = project(&doc).unwrap_err();
+        assert!(
+            error.contains("recursive interface `traits::Factory`"),
+            "{error}"
+        );
+    }
+    // Without a cycle, the ordinary owning-result restriction still applies.
+    let ItemEnum::Function(method) = &mut doc.index.get_mut(&Id(23)).unwrap().inner else {
+        unreachable!()
+    };
+    method.sig.output = Some(Type::Primitive("i64".into()));
+    let error = project(&doc).unwrap_err();
+    assert!(
+        error.contains("owning trait-object carrier results"),
+        "{error}"
+    );
+    let ItemEnum::Function(method) = &mut doc.index.get_mut(&Id(21)).unwrap().inner else {
+        unreachable!()
+    };
+    method.sig.output = Some(Type::Primitive("i64".into()));
+    assert_eq!(project(&doc).unwrap().methods.len(), 1);
+}
+
 fn recover(
     traits: &[&str],
     defining: &[(&str, &[&str])],

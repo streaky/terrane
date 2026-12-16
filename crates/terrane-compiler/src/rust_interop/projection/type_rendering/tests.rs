@@ -2,6 +2,40 @@ use super::super::{ProjectedType, foreign_aliases};
 use super::*;
 
 #[test]
+fn public_memory_owner() {
+    let path = RustdocPath {
+        path: "Buffer".into(),
+        id: Id(1),
+        args: Some(Box::new(GenericArgs::AngleBracketed {
+            args: vec![GenericArg::Type(Type::Primitive("u8".into()))],
+            constraints: Vec::new(),
+        })),
+    };
+    for (root, expected) in [
+        ("core", "std::mem::MaybeUninit<u8>"),
+        ("foreign", "foreign::mem::maybe_uninit::MaybeUninit<u8>"),
+    ] {
+        let owner = ItemSummary {
+            crate_id: 1,
+            path: [root, "mem", "maybe_uninit", "MaybeUninit"]
+                .map(str::to_owned)
+                .to_vec(),
+            kind: rustdoc_types::ItemKind::Union,
+        };
+        assert_eq!(
+            render_resolved_path(
+                &path,
+                &HashMap::new(),
+                &HashMap::from([(path.id, owner)]),
+                &BTreeMap::new()
+            )
+            .unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn never_type_compiles() {
     let error_type = render_rust_type(
         &Type::Primitive("never".to_owned()),
