@@ -41,7 +41,7 @@ pub(super) fn projectable_interface_bound<'a>(
     };
     let rust_path = canonicalize_rust_path(&resolved_path_name(trait_, paths));
     project_interface_with_future_proofs(declaration, index, paths, &rust_path, future_proofs)
-        .map_err(|_| "generic input bound is not a projectable interface".to_owned())?;
+        .map_err(|reason| format!("cannot project generic input bound `{rust_path}`: {reason}"))?;
 
     Ok(trait_)
 }

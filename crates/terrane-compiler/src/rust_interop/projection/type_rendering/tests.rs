@@ -36,7 +36,9 @@ fn public_memory_owner() {
 }
 
 #[test]
-fn never_type_compiles() {
+fn native_type_spellings_compile() {
+    use std::fmt::Write as _;
+
     let error_type = render_rust_type(
         &Type::Primitive("never".to_owned()),
         &HashMap::new(),
@@ -44,21 +46,65 @@ fn never_type_compiles() {
         &BTreeMap::new(),
     )
     .unwrap();
+    let mut program = format!(
+        "fn value() -> Result<u32, {error_type}> {{ Ok(42) }}\n\
+         fn main() {{ let Ok(value) = value(); println!(\"{{value}}\"); }}\n"
+    );
+    // Check accessibility and type identity, not just that the path parses.
+    for (index, (owner, public, args)) in [
+        (
+            "core::mem::maybe_uninit::MaybeUninit",
+            "std::mem::MaybeUninit",
+            "<u8>",
+        ),
+        (
+            "core::mem::manually_drop::ManuallyDrop",
+            "std::mem::ManuallyDrop",
+            "<u8>",
+        ),
+        ("core::cell::once::OnceCell", "std::cell::OnceCell", "<u8>"),
+        ("core::num::nonzero::NonZero", "std::num::NonZero", "<u8>"),
+        ("core::ops::range::Bound", "std::ops::Bound", "<u8>"),
+        ("core::ops::range::Range", "std::ops::Range", "<u8>"),
+        ("core::ops::range::RangeFrom", "std::ops::RangeFrom", "<u8>"),
+        ("core::ops::range::RangeFull", "std::ops::RangeFull", ""),
+        (
+            "core::ops::range::RangeInclusive",
+            "std::ops::RangeInclusive",
+            "<u8>",
+        ),
+        ("core::ops::range::RangeTo", "std::ops::RangeTo", "<u8>"),
+        (
+            "core::ops::range::RangeToInclusive",
+            "std::ops::RangeToInclusive",
+            "<u8>",
+        ),
+        ("core::range::Range", "std::range::Range", "<u8>"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rendered = canonicalize_rust_path(owner);
+        writeln!(
+            program,
+            "pub fn check_{index}(v: {rendered}{args}) -> {public}{args} {{ v }}"
+        )
+        .unwrap();
+    }
+    let range_bounds = canonicalize_rust_path("core::ops::range::RangeBounds");
+    writeln!(
+        program,
+        "pub fn bounds(v: impl {range_bounds}<u8>) -> impl std::ops::RangeBounds<u8> {{ v }}"
+    )
+    .unwrap();
     let directory =
-        std::env::temp_dir().join(format!("terrane-native-never-{}", std::process::id()));
+        std::env::temp_dir().join(format!("terrane-native-types-{}", std::process::id()));
     let cleanup = std::mem::DropGuard::new(directory, |directory| {
         let _ = std::fs::remove_dir_all(directory);
     });
     std::fs::create_dir_all(&*cleanup).unwrap();
     let source = cleanup.join("main.rs");
-    std::fs::write(
-        &source,
-        format!(
-            "fn value() -> Result<u32, {error_type}> {{ Ok(42) }}\n\
-             fn main() {{ let Ok(value) = value(); println!(\"{{value}}\"); }}\n"
-        ),
-    )
-    .unwrap();
+    std::fs::write(&source, program).unwrap();
     let executable = cleanup.join(format!("proof{}", std::env::consts::EXE_SUFFIX));
     let compiled = std::process::Command::new("rustc")
         .arg(format!("+{}", crate::BUILD_TOOLCHAIN))

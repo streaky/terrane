@@ -65,49 +65,71 @@ fn render_generic_arguments(
     }
 }
 
-// Both Rustdoc inventory aliases and native proof expressions need the
-// public owner, including when a dependency re-exports the same type.
-pub(super) fn public_standard_owner(path: &str) -> Option<&'static str> {
+// Rustdoc gives defining paths, sometimes through private modules. Inventory
+// and native proofs must agree on the public owner. Match full paths only:
+// e.g. core::range::Range and core::ops::range::Range are distinct types.
+pub(super) fn public_standard_owner(path: &str) -> &str {
     match path {
-        "core::mem::maybe_uninit::MaybeUninit" | "core::mem::MaybeUninit" => {
-            Some("std::mem::MaybeUninit")
+        "alloc::borrow::Cow" => "std::borrow::Cow",
+        "alloc::boxed::Box" => "std::boxed::Box",
+        "alloc::collections::binary_heap::BinaryHeap" => "std::collections::BinaryHeap",
+        "alloc::collections::btree::map::BTreeMap" => "std::collections::BTreeMap",
+        "alloc::collections::btree::set::BTreeSet" => "std::collections::BTreeSet",
+        "alloc::collections::linked_list::LinkedList" => "std::collections::LinkedList",
+        "alloc::collections::vec_deque::VecDeque" => "std::collections::VecDeque",
+        "alloc::rc::Rc" | "alloc::rcs::rc::Rc" => "std::rc::Rc",
+        "alloc::rc::Weak" | "alloc::rcs::rc::Weak" => "std::rc::Weak",
+        "alloc::string::String" => "std::string::String",
+        "alloc::sync::Arc" | "alloc::rcs::arc::Arc" => "std::sync::Arc",
+        "alloc::sync::Weak" | "alloc::rcs::arc::Weak" => "std::sync::Weak",
+        "alloc::vec::Vec" => "std::vec::Vec",
+        "core::cell::once::OnceCell" | "core::cell::OnceCell" => "std::cell::OnceCell",
+        "core::future::future::Future" => "core::future::Future",
+        "core::future::into_future::IntoFuture" => "core::future::IntoFuture",
+        "core::future::ready::Ready" => "core::future::Ready",
+        "core::io::error::Error" | "core::io::Error" | "std::io::error::Error" => "std::io::Error",
+        "core::io::error::ErrorKind" | "core::io::ErrorKind" | "std::io::error::ErrorKind" => {
+            "std::io::ErrorKind"
         }
-        _ => terrane_ir_interop::standard::network_owner(path),
+        "core::mem::manually_drop::ManuallyDrop" | "core::mem::ManuallyDrop" => {
+            "std::mem::ManuallyDrop"
+        }
+        "core::mem::maybe_uninit::MaybeUninit" | "core::mem::MaybeUninit" => {
+            "std::mem::MaybeUninit"
+        }
+        "core::num::nonzero::NonZero" | "core::num::NonZero" => "std::num::NonZero",
+        "core::ops::deref::Deref" | "core::ops::Deref" => "std::ops::Deref",
+        "core::ops::deref::DerefMut" | "core::ops::DerefMut" => "std::ops::DerefMut",
+        "core::ops::function::Fn" => "std::ops::Fn",
+        "core::ops::function::FnMut" => "std::ops::FnMut",
+        "core::ops::function::FnOnce" => "std::ops::FnOnce",
+        "core::ops::range::Bound" => "core::ops::Bound",
+        "core::ops::range::Range" => "core::ops::Range",
+        "core::ops::range::RangeBounds" => "core::ops::RangeBounds",
+        "core::ops::range::RangeFrom" => "core::ops::RangeFrom",
+        "core::ops::range::RangeFull" => "core::ops::RangeFull",
+        "core::ops::range::RangeInclusive" => "core::ops::RangeInclusive",
+        "core::ops::range::RangeTo" => "core::ops::RangeTo",
+        "core::ops::range::RangeToInclusive" => "core::ops::RangeToInclusive",
+        "core::str::traits::FromStr" | "std::str::traits::FromStr" => "std::str::FromStr",
+        "core::task::wake::Context" => "core::task::Context",
+        "std::collections::hash::map::HashMap" => "std::collections::HashMap",
+        "std::collections::hash::set::HashSet" => "std::collections::HashSet",
+        "std::sync::poison::mutex::Mutex" => "std::sync::Mutex",
+        "std::sync::poison::mutex::MutexGuard" => "std::sync::MutexGuard",
+        "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock",
+        "std::sync::poison::rwlock::RwLockReadGuard" => "std::sync::RwLockReadGuard",
+        "std::sync::poison::rwlock::RwLockWriteGuard" => "std::sync::RwLockWriteGuard",
+        "std::sync::poison::PoisonError" => "std::sync::PoisonError",
+        _ => terrane_ir_interop::standard::network_owner(path).unwrap_or(path),
     }
 }
 
 pub(super) fn canonicalize_rust_path(path: &str) -> String {
-    if let Some(owner) = public_standard_owner(path) {
-        return owner.to_owned();
-    }
-    let mut canonical = match path {
-        "core::io::error::Error" | "core::io::Error" | "std::io::error::Error" => {
-            "std::io::Error".to_owned()
-        }
-        "core::io::error::ErrorKind" | "core::io::ErrorKind" | "std::io::error::ErrorKind" => {
-            "std::io::ErrorKind".to_owned()
-        }
-        "alloc::collections::btree::map::BTreeMap" => "std::collections::BTreeMap".to_owned(),
-        "core::task::wake::Context" => "core::task::Context".to_owned(),
-        "alloc::collections::btree::set::BTreeSet" => "std::collections::BTreeSet".to_owned(),
-        "core::ops::function::Fn" => "std::ops::Fn".to_owned(),
-        "core::ops::function::FnMut" => "std::ops::FnMut".to_owned(),
-        "core::ops::function::FnOnce" => "std::ops::FnOnce".to_owned(),
-        "core::ops::deref::Deref" | "core::ops::Deref" => "std::ops::Deref".to_owned(),
-        "core::ops::deref::DerefMut" | "core::ops::DerefMut" => "std::ops::DerefMut".to_owned(),
-        "core::str::traits::FromStr" | "std::str::traits::FromStr" => {
-            "std::str::FromStr".to_owned()
-        }
-        "std::sync::poison::mutex::Mutex" => "std::sync::Mutex".to_owned(),
-        "std::sync::poison::mutex::MutexGuard" => "std::sync::MutexGuard".to_owned(),
-        "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock".to_owned(),
-        "std::sync::poison::rwlock::RwLockReadGuard" => "std::sync::RwLockReadGuard".to_owned(),
-        "std::sync::poison::rwlock::RwLockWriteGuard" => "std::sync::RwLockWriteGuard".to_owned(),
-        "std::sync::poison::PoisonError" => "std::sync::PoisonError".to_owned(),
-        path => path
-            .strip_prefix("alloc::")
-            .map_or_else(|| path.to_owned(), |path| format!("std::{path}")),
-    };
+    let path = public_standard_owner(path);
+    let mut canonical = path
+        .strip_prefix("alloc::")
+        .map_or_else(|| path.to_owned(), |path| format!("std::{path}"));
     normalize_shared_owner_path(&mut canonical);
     canonical
 }

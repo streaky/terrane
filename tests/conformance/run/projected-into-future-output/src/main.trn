@@ -6,6 +6,7 @@ from /deps/terrane-into-future-witness import scoped_value, sized_gate_byte, siz
 from /deps/terrane-into-future-witness import ReadyFlag, ReadyValue, ready_flag, take_flag_once, read_flag, take_value_once, read_ready_value
 from /deps/terrane-into-future-witness import array_gate, array_gate_three
 from /deps/terrane-into-future-witness import broken, broken_facade, broken_poll
+from /deps/terrane-into-future-witness import ready_slot, byte_slot, fill_slots
 from /core/errors import dependency-error, dependency-panic
 
 async function main;
@@ -67,3 +68,8 @@ async function main;
     _ uint32 = await broken_poll;
   catch dependency-panic as failure
     print; failure.message
+
+  # Preserve two distinct applications across native proofs, storage and input shims.
+  slot = await ready_slot;
+  other = byte_slot;
+  print; (fill_slots; slot, other, 42)

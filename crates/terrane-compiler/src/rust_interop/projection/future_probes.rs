@@ -10,6 +10,7 @@ use terrane_ir_interop::futures::{ConcreteFuture, NativeApplication};
 use super::namespace_overlays::NamespaceOverlay;
 use super::output_aliases::{visit_bounds, visit_generics, visit_type};
 use super::package_identities::Packages;
+use super::type_rendering::public_standard_owner;
 use super::{
     ProjectionError, RustDependency, RustdocCrate, dependency_namespace, extern_rust_path,
 };
@@ -534,7 +535,11 @@ impl DocumentProofs<'_> {
             return Some(name.clone());
         }
         if matches!(*package, "core" | "alloc" | "std") {
-            return Some(absolute_path(public_sysroot_type(&summary.path.join("::"))));
+            // Keep unknown paths exact: the native assertion checks nameability
+            // in the actual graph, not an inferred re-export.
+            return Some(absolute_path(public_standard_owner(
+                &summary.path.join("::"),
+            )));
         }
         if self.phase == Phase::Discover {
             self.missing_name.set(true);
@@ -546,39 +551,6 @@ impl DocumentProofs<'_> {
                 .insert(summary.path.clone());
         }
         None
-    }
-}
-
-// Correct known private defining paths. Otherwise preserve the exact Rustdoc
-// path: the assertion and its independent type check verify it in the actual
-// graph, without guessing a different owner or requiring an identity allowlist.
-fn public_sysroot_type(path: &str) -> &str {
-    match path {
-        "alloc::boxed::Box" => "std::boxed::Box",
-        "alloc::borrow::Cow" => "std::borrow::Cow",
-        "alloc::collections::binary_heap::BinaryHeap" => "std::collections::BinaryHeap",
-        "alloc::collections::btree::map::BTreeMap" => "std::collections::BTreeMap",
-        "alloc::collections::btree::set::BTreeSet" => "std::collections::BTreeSet",
-        "alloc::collections::linked_list::LinkedList" => "std::collections::LinkedList",
-        "alloc::collections::vec_deque::VecDeque" => "std::collections::VecDeque",
-        "alloc::rc::Rc" | "alloc::rcs::rc::Rc" => "std::rc::Rc",
-        "alloc::rc::Weak" | "alloc::rcs::rc::Weak" => "std::rc::Weak",
-        "alloc::string::String" => "std::string::String",
-        "alloc::sync::Arc" | "alloc::rcs::arc::Arc" => "std::sync::Arc",
-        "alloc::sync::Weak" | "alloc::rcs::arc::Weak" => "std::sync::Weak",
-        "alloc::vec::Vec" => "std::vec::Vec",
-        "core::future::future::Future" => "core::future::Future",
-        "core::future::into_future::IntoFuture" => "core::future::IntoFuture",
-        "core::future::ready::Ready" => "core::future::Ready",
-        "core::ops::deref::Deref" => "core::ops::Deref",
-        "core::ops::deref::DerefMut" => "core::ops::DerefMut",
-        "std::collections::hash::map::HashMap" => "std::collections::HashMap",
-        "std::collections::hash::set::HashSet" => "std::collections::HashSet",
-        "core::io::error::Error" | "std::io::error::Error" => "std::io::Error",
-        "core::io::error::ErrorKind" | "std::io::error::ErrorKind" => "std::io::ErrorKind",
-        "std::sync::poison::mutex::Mutex" => "std::sync::Mutex",
-        "std::sync::poison::rwlock::RwLock" => "std::sync::RwLock",
-        _ => super::type_rendering::public_standard_owner(path).unwrap_or(path),
     }
 }
 
