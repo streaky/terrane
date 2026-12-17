@@ -360,19 +360,8 @@ id,target,kind,name,active
 359,conformance cases [terrane_compiler],nested,reject/field-default-bool-mismatch,1
 360,conformance cases [terrane_compiler],nested,reject/field-default-generic-mismatch,1
 361,conformance cases [terrane_compiler],nested,reject/field-default-type-mismatch,1
-362,conformance cases [terrane_compiler],nested,reject/field-index-arithmetic,0
-363,conformance cases [terrane_compiler],nested,reject/field-index-comparison,0
-364,conformance cases [terrane_compiler],nested,reject/field-index-deep-read,0
-365,conformance cases [terrane_compiler],nested,reject/field-index-list-element,0
-366,conformance cases [terrane_compiler],nested,reject/field-index-return-arithmetic,0
-367,conformance cases [terrane_compiler],nested,reject/field-indexed-nonclone-print,0
 368,conformance cases [terrane_compiler],nested,reject/field-indexed-nonclone-snapshot,1
 369,conformance cases [terrane_compiler],nested,reject/field-method-collision,1
-370,conformance cases [terrane_compiler],nested,reject/field-snapshot-enum-payload,0
-371,conformance cases [terrane_compiler],nested,reject/field-snapshot-for-iterator,0
-372,conformance cases [terrane_compiler],nested,reject/field-snapshot-index-position,0
-373,conformance cases [terrane_compiler],nested,reject/field-snapshot-switch-selector,0
-374,conformance cases [terrane_compiler],nested,reject/field-snapshot-type-membership,0
 375,conformance cases [terrane_compiler],nested,reject/filesystem-capability-construction,1
 376,conformance cases [terrane_compiler],nested,reject/float-integer-operation-argument,1
 377,conformance cases [terrane_compiler],nested,reject/float-integer-written-coercion,1
@@ -719,12 +708,8 @@ id,target,kind,name,active
 718,conformance cases [terrane_compiler],nested,reject/native-try-catch-partial-rewrite,1
 719,conformance cases [terrane_compiler],nested,reject/native-try-catch-read-after-consume,1
 720,conformance cases [terrane_compiler],nested,reject/native-try-clone-view-finally,1
-721,conformance cases [terrane_compiler],nested,reject/native-try-conditional-rewrite,0
 722,conformance cases [terrane_compiler],nested,reject/native-try-finally-partial-rewrite,1
 723,conformance cases [terrane_compiler],nested,reject/native-try-finally-read-after-consume,1
-724,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-argument,0
-725,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-loop,0
-726,conformance cases [terrane_compiler],nested,reject/native-try-outer-holder-once,0
 727,conformance cases [terrane_compiler],nested,reject/native-try-outer-view-catch,1
 728,conformance cases [terrane_compiler],nested,reject/native-unnameable-sum-selector,1
 729,conformance cases [terrane_compiler],nested,reject/native-unordered-map-entry-lender-write-after-loop,1
@@ -3110,8 +3095,6 @@ id,target,kind,name,active
 3109,unittests src/lib.rs [terrane_collection_support],libtest,tests::map_removal_preserves_order_and_avoids_separating_misses,1
 3110,unittests src/lib.rs [terrane_collection_support],libtest,tests::owning_collection_iterators_preserve_order_and_shared_storage,1
 3111,unittests src/lib.rs [terrane_collection_support],libtest,tests::removal_clone_performance_witness,1
-3112,unittests src/lib.rs [terrane_collection_support],libtest,tests::scoped_list_append_rejects_shared_storage - should panic,0
-3113,unittests src/lib.rs [terrane_collection_support],libtest,tests::scoped_list_consumption_rejects_shared_storage - should panic,0
 3114,unittests src/lib.rs [terrane_collection_support],libtest,tests::stable_hasher_owns_its_algorithm,1
 3115,unittests src/lib.rs [terrane_collection_support],libtest,tests::stable_sort_performance_witness,1
 3116,unittests src/lib.rs [terrane_collection_support],libtest,tests::stable_sort_separates_shared_storage_once_and_retains_equal_order,1
@@ -3367,7 +3350,7 @@ id,target,kind,name,active
 3366,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::tests::wider_primitives_project_without_narrowing,1
 3367,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::names_describe_arguments,1
 3368,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::names_disambiguate_collisions,1
-3369,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::never_type_compiles,1
+3369,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::never_type_compiles,0
 3370,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::types::tests::result_error_prefers_rustdoc_identity,1
 3371,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::work::resolved_build_is_not_interface_demand,1
 3372,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::work::reuse_graph,1
@@ -3608,9 +3591,6 @@ id,target,kind,name,active
 3607,unittests src/lib.rs [terrane_language_server],libtest,tests::package_inputs_keep_encoded_alias_overlays,1
 3608,unittests src/lib.rs [terrane_language_server],libtest,tests::package_snapshots_include_and_analyze_terrane_library_sources,1
 3609,unittests src/lib.rs [terrane_language_server],libtest,tests::package_snapshots_resolve_definitions_across_source_units,1
-3610,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_async_completion_describes_execution_requirements,0
-3611,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_chain_completion_exposes_non_escaping_constraint,0
-3612,unittests src/lib.rs [terrane_language_server],libtest,tests::projected_unsafe_completion_exposes_call_contract,0
 3613,unittests src/lib.rs [terrane_language_server],libtest,tests::trusted_package_navigates_unopened_policy_helper,1
 3614,unittests src/lib.rs [terrane_lexer],libtest,tests::body_scan_distinguishes_payload_and_local_comment_openers,1
 3615,unittests src/lib.rs [terrane_lexer],libtest,tests::hex_byte_escapes_decode_or_report_their_range,1
@@ -4152,3 +4132,8 @@ id,target,kind,name,active
 4151,unittests src/lib.rs [terrane_compiler],libtest,semantics::ownership::evaluation_tests::nested_writes_respect_call_loans,1
 4152,tests/semantics.rs [semantics],libtest,shadowed_helper_results_retain_only_the_selected_lender,1
 4153,tests/semantics.rs [semantics],libtest,temporary_reads_follow_the_selected_shadowed_helper,1
+4154,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::interfaces_tests::recursive_dyn_inputs,1
+4155,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::interfaces_tests::recursive_dyn_results,1
+4156,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::interfaces_tests::recursive_generic_bound,1
+4157,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::native_type_spellings_compile,1
+4158,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::public_memory_owner,1

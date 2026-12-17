@@ -18,19 +18,19 @@ use super::types::project_type_template;
 
 use super::{
     ChainRole, DeclinedItem, PartialProjectionRecord, ProjectedAssociatedImplementation,
-    ProjectedDependency, ProjectedEnumOperation, ProjectedEnumPayloadConversion,
-    ProjectedEnumPayloadStyle, ProjectedFunction, ProjectedGenericParameter, ProjectedItem,
-    ProjectedKind, ProjectedParameter, ProjectedTraitOperation, ProjectedType, Receiver,
-    RustDependency, RustdocPath, SourceConstantCache, borrowed_graph, callable,
-    canonicalize_rust_path, data, dependency_namespace, enum_payload, extern_rust_path,
-    implements_trait, macros, merge_projected_trait_operations, normalize_projected_items,
-    owner_trait_namespace, partial_projection, partial_projection_references,
-    project_boundary_capabilities, project_chain_owner, project_enum_payload, project_methods,
-    project_multi_enum_payload, project_struct_fields, project_type,
-    promote_async_endpoint_methods, render_generic_bound, render_rust_type, resolved_nominal_id,
-    resolved_path_name, resolved_path_type_arguments, rewrite_projected_function_root,
-    rewrite_projected_rust_root, rewrite_rust_bound_root, rust_lifetimes, trait_fallback_namespace,
-    trait_operation_docs,
+    ProjectedBoundaryCapabilities, ProjectedDependency, ProjectedEnumOperation,
+    ProjectedEnumPayloadConversion, ProjectedEnumPayloadStyle, ProjectedFunction,
+    ProjectedGenericParameter, ProjectedItem, ProjectedKind, ProjectedParameter,
+    ProjectedTraitOperation, ProjectedType, Receiver, RustDependency, RustdocPath,
+    SourceConstantCache, borrowed_graph, callable, canonicalize_rust_path, data,
+    dependency_namespace, enum_payload, extern_rust_path, implements_trait, macros,
+    merge_projected_trait_operations, normalize_projected_items, owner_trait_namespace,
+    partial_projection, partial_projection_references, project_boundary_capabilities,
+    project_chain_owner, project_enum_payload, project_methods, project_multi_enum_payload,
+    project_struct_fields, project_type, promote_async_endpoint_methods, render_generic_bound,
+    render_rust_type, resolved_nominal_id, resolved_path_name, resolved_path_type_arguments,
+    rewrite_projected_function_root, rewrite_projected_rust_root, rewrite_rust_bound_root,
+    rust_lifetimes, trait_fallback_namespace, trait_operation_docs,
 };
 
 pub(super) fn projected_nominal_generic_parameters(
@@ -61,6 +61,48 @@ pub(super) fn projected_nominal_generic_parameters(
         })
         .collect()
 }
+
+fn project_opaque_nominal(
+    generics: &Generics,
+    boundary: ProjectedBoundaryCapabilities,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+) -> Result<ProjectedKind, String> {
+    if let Some(lifetime) = generics
+        .params
+        .iter()
+        .find(|parameter| matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }))
+    {
+        return Err(format!(
+            "lifetime parameter `{}` requires non-escaping chain projection",
+            lifetime.name
+        ));
+    }
+    let substitutions = nominal_generic_instantiation(generics, index, paths)?;
+    Ok(ProjectedKind::ForeignType {
+        constructor: None,
+        methods: Vec::new(),
+        static_methods: Vec::new(),
+        constants: Vec::new(),
+        boundary,
+        fields: Vec::new(),
+        borrowed_view: false,
+        native_view_type: None,
+        enum_payload: None,
+        generic_parameters: projected_nominal_generic_parameters(
+            generics,
+            &substitutions,
+            index,
+            paths,
+        )?,
+        displayable: false,
+        cloneable: false,
+        copyable: false,
+        send: false,
+        sync: false,
+    })
+}
+
 fn nominal_generic_instantiation(
     generics: &Generics,
     _index: &HashMap<Id, Item>,
@@ -643,51 +685,20 @@ pub(super) fn project_rustdoc(
                 }
                 Ok(ProjectedKind::Function(projected_function))
             }),
-            ItemEnum::TypeAlias(alias) => (|| {
-                let mut alias_generics = BTreeMap::new();
-                for parameter in &alias.generics.params {
-                    let projected = match &parameter.kind {
-                        GenericParamDefKind::Type { .. } => {
-                            ProjectedType::Generic(parameter.name.clone())
-                        }
-                        GenericParamDefKind::Lifetime { .. } => {
-                            return Err(format!(
-                                "lifetime parameter `{}` requires non-escaping chain projection",
-                                parameter.name
-                            ));
-                        }
-                        GenericParamDefKind::Const { .. } => {
-                            return Err(format!(
-                                "const parameter `{}` has no projected value identity",
-                                parameter.name
-                            ));
-                        }
-                    };
-                    alias_generics.insert(parameter.name.clone(), projected);
-                }
-                Ok(ProjectedKind::ForeignType {
-                    constructor: None,
-                    methods: Vec::new(),
-                    static_methods: Vec::new(),
-                    constants: Vec::new(),
-                    boundary: project_boundary_capabilities(&alias.type_, index, paths),
-                    fields: Vec::new(),
-                    borrowed_view: false,
-                    native_view_type: None,
-                    enum_payload: None,
-                    generic_parameters: projected_nominal_generic_parameters(
-                        &alias.generics,
-                        &alias_generics,
-                        index,
-                        paths,
-                    )?,
-                    displayable: false,
-                    cloneable: false,
-                    copyable: false,
-                    send: false,
-                    sync: false,
-                })
-            })(),
+            ItemEnum::TypeAlias(alias) => project_opaque_nominal(
+                &alias.generics,
+                project_boundary_capabilities(&alias.type_, index, paths),
+                index,
+                paths,
+            ),
+            // Retain the owner and its argument slots for native storage and
+            // calls. A union's active field cannot be inferred from its type.
+            ItemEnum::Union(union) => project_opaque_nominal(
+                &union.generics,
+                ProjectedBoundaryCapabilities::default(),
+                index,
+                paths,
+            ),
             ItemEnum::Struct(structure) => {
                 let mut owner_generics =
                     match nominal_generic_instantiation(&structure.generics, index, paths) {

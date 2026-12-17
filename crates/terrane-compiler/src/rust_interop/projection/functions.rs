@@ -134,6 +134,26 @@ pub(super) fn project_function(
     )
 }
 
+fn require_mutable_interface(
+    function: &Function,
+    ty: &Type,
+    index: &HashMap<Id, Item>,
+    paths: &HashMap<Id, ItemSummary>,
+    future_proofs: Option<&DocumentProofs<'_>>,
+) -> Result<(), String> {
+    let mut decline = None;
+    for parameter in &function.generics.params {
+        if type_mentions_generic(ty, &parameter.name) {
+            let bounds = generic_bounds(parameter, function);
+            match projectable_interface_bound(&bounds, index, paths, future_proofs) {
+                Ok(_) => return Ok(()),
+                Err(reason) => decline = Some(reason),
+            }
+        }
+    }
+    Err(decline.unwrap_or_else(|| "mutable generic input requires an interface bound".to_owned()))
+}
+
 fn open_chain_generics(
     function: &Function,
     index: &HashMap<Id, Item>,
@@ -613,24 +633,21 @@ fn project_signature<'a>(
             )
             && (projected_type.compatible_vector_item().is_none()
                 || projected_type.contains_open_generic())
-            && !(matches!(projected_type, ProjectedType::Generic(_))
-                && function.generics.params.iter().any(|parameter| {
-                    type_mentions_generic(ty, &parameter.name)
-                        && projectable_interface_bound(
-                            &generic_bounds(parameter, function),
-                            index,
-                            paths,
-                            future_proofs,
-                        )
-                        .is_ok()
-                }))
         {
             if matches!(projected_type, ProjectedType::Sequence { .. }) {
                 return Err(format!(
                     "parameter `{name}`: mutable native sequences require the same element storage as a Terrane list"
                 ));
             }
-            return Err("mutable borrowed primitive parameters are not representable".to_owned());
+            if !matches!(projected_type, ProjectedType::Generic(_)) {
+                return Err(
+                    "mutable borrowed primitive parameters are not representable".to_owned(),
+                );
+            }
+            // Unlike the optional adapter for an owned native input, this
+            // crossing requires an interface. Report why it was declined.
+            require_mutable_interface(function, ty, index, paths, future_proofs)
+                .map_err(|reason| format!("parameter `{name}`: {reason}"))?;
         }
         let boxed_adapter = match &projected_type {
             ProjectedType::OwnedInterface {

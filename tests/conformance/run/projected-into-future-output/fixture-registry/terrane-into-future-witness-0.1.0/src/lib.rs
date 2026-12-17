@@ -2,6 +2,7 @@ use std::fmt::{Debug, Display};
 use std::future::{ready, IntoFuture, Ready};
 use std::io;
 use std::marker::PhantomData;
+use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static CONSTRUCTIONS: AtomicU32 = AtomicU32::new(0);
@@ -266,4 +267,16 @@ pub async fn take_value_once() -> ReadyValue<u32> {
 
 pub fn read_ready_value(value: ReadyValue<u32>) -> u32 {
     value.0
+}
+
+pub fn ready_slot() -> ReadyValue<MaybeUninit<u32>> {
+    ReadyValue(MaybeUninit::uninit())
+}
+
+pub fn byte_slot() -> MaybeUninit<u8> {
+    MaybeUninit::uninit()
+}
+
+pub fn fill_slots(mut slot: MaybeUninit<u32>, mut byte: MaybeUninit<u8>, value: u32) -> u32 {
+    *slot.write(value) + u32::from(*byte.write(5))
 }

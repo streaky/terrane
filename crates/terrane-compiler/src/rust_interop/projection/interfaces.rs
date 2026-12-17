@@ -1,6 +1,7 @@
 //! Rustdoc interface projection decisions.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
@@ -29,6 +30,13 @@ use external_default::{
     DefaultMethodRebase, ReferenceProvenance, reference_provenance, trait_type_arguments,
 };
 
+// Signature projection can re-enter through a boxed dyn result, a generic
+// bound or a supertrait. Track the actual borrowed declarations, not their
+// public aliases or document-local IDs. Never dereference these identities.
+thread_local! {
+    static ACTIVE_INTERFACES: RefCell<Vec<*const rustdoc_types::Trait>> = const { RefCell::new(Vec::new()) };
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "interface admission keeps inherited and member-level evidence together"
@@ -46,6 +54,19 @@ pub(super) fn project_interface_with_future_proofs(
     if !declaration.generics.where_predicates.is_empty() {
         return Err("trait has unsupported where predicates".to_owned());
     }
+    let key = std::ptr::from_ref(declaration);
+    ACTIVE_INTERFACES.with_borrow_mut(|stack| {
+        if stack.contains(&key) {
+            return Err(format!("recursive interface `{rust_path}`"));
+        }
+        stack.push(key);
+        Ok(())
+    })?;
+    let _active = std::mem::DropGuard::new((), |()| {
+        ACTIVE_INTERFACES.with_borrow_mut(|stack| {
+            stack.pop();
+        });
+    });
     let mut send = false;
     let mut sync = false;
     let mut requires_drop = false;

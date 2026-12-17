@@ -22,3 +22,4 @@ Rust dependency `terrane-into-future-witness` member `terrane_into_future_witnes
 Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken` panicked: conversion failed
 Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken_facade` panicked: conversion failed
 Rust dependency `terrane-into-future-witness` member `terrane_into_future_witness::broken_poll` panicked: second poll failed
+47

@@ -1123,8 +1123,13 @@ owned asynchronous sinks with accepted/close outcomes. Callback metadata maps `F
 `Send`/`Sync` independently. Generated shims cover free-function and projected-method arguments.
 Mutable callback state is repeatable and independently copied at value separation; consuming
 callbacks transfer once.
+Public Rust unions such as `MaybeUninit<T>` cross as opaque values with their exact native
+type arguments. Rust code handles initialization and access; Terrane exposes no union
+constructor or fields.
 Projected interfaces preserve shared, mutable, and consuming receivers plus required/provided
-membership. Local classes adopt them with ordinary `implements`; generated Rust impls delegate
+membership. A recursive interface signature declines the whole interface for a required
+member or just the affected provided method when another receiver method remains.
+Local classes adopt projected interfaces with ordinary `implements`; generated Rust impls delegate
 required methods to Terrane bodies. Rust defaults remain callable; Terrane overrides are currently
 limited to owned, non-`Result` signatures. Owned concrete generic and `impl Trait` inputs retain
 their lifetime, `Send`, and `Sync` bounds and specialize from the written class argument. Owning

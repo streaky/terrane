@@ -775,6 +775,10 @@ fn is_std_io_error_path(path: &str) -> bool {
     matches!(path, "std::io::Error" | "std::io::ErrorKind")
 }
 
+fn is_value_nominal(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union)
+}
+
 fn signature_foreign_aliases(
     dependency: &RustDependency,
     items: &[ProjectedItem],
@@ -921,9 +925,7 @@ pub(super) fn external_reexport_rustdocs(
             if !demanded {
                 continue;
             }
-            if owner_crate_name == "core"
-                && !matches!(summary.kind, ItemKind::Struct | ItemKind::Enum)
-            {
+            if owner_crate_name == "core" && !is_value_nominal(summary.kind) {
                 declines[dependency_index].push(DeclinedItem {
                     rust_path: public_path.clone(),
                     reason: format!(
@@ -1042,9 +1044,7 @@ pub(super) fn external_reexport_rustdocs(
         let summaries = document
             .paths
             .values()
-            .filter(|summary| {
-                summary.crate_id != 0 && matches!(summary.kind, ItemKind::Struct | ItemKind::Enum)
-            })
+            .filter(|summary| summary.crate_id != 0 && is_value_nominal(summary.kind))
             .map(|summary| (canonicalize_rust_path(&summary.path.join("::")), summary))
             .collect::<BTreeMap<_, _>>();
         for (rust_path, public_path) in signature_foreign_aliases(dependency, &projection.items) {
