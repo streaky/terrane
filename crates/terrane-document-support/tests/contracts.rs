@@ -261,6 +261,91 @@ fn mapping_accepts_optional_fields_applies_defaults_and_rejects_unknown_fields()
 }
 
 #[test]
+fn yaml_event_spans_preserve_properties_quotes_and_block_boundaries() {
+    let source = concat!(
+        "%YAML 1.2\r\n---\r\n",
+        "a: !<tag:example.org,2026:id> &first 'it''s'\r\n",
+        "b: [*first, \"a\\\"b\", {empty: , next: 1e3}]\r\n",
+        "c: >- # folded\r\n  café\r\n  noir\r\n",
+        "d: |+\r\n  # not a comment\r\n\r\n",
+        "e: a multiline\r\n  plain scalar  # comment\r\n",
+        "...\r\n",
+    );
+    let chars: Vec<_> = source.chars().collect();
+    let mut tokens = Vec::new();
+    let mut first = 0;
+    terrane_document_support::yaml_events::scan(source.as_bytes(), 3, 1024, 64, 32, |event| {
+        let raw: String = chars[event.start..event.end].iter().collect();
+        if !event.tag.is_empty() {
+            assert_eq!(event.tag, "!<tag:example.org,2026:id>");
+            assert_eq!(event.text, "it's");
+            first = event.anchor;
+        }
+        if event.kind == "alias" {
+            assert_ne!(first, 0);
+            assert_eq!(event.anchor, first);
+        }
+        if !raw.is_empty() || event.kind == "scalar" {
+            tokens.push(raw);
+        }
+    })
+    .unwrap();
+    assert_eq!(
+        tokens,
+        [
+            "---",
+            "a",
+            "!<tag:example.org,2026:id> &first 'it''s'",
+            "b",
+            "[",
+            "*first",
+            "\"a\\\"b\"",
+            "{",
+            "empty",
+            "",
+            "next",
+            "1e3",
+            "}",
+            "]",
+            "c",
+            ">- # folded\r\n  café\r\n  noir\r\n",
+            "d",
+            "|+\r\n  # not a comment\r\n\r\n",
+            "e",
+            "a multiline\r\n  plain scalar",
+            "...",
+        ]
+    );
+}
+
+#[test]
+fn yaml_events_report_the_flow_nesting_ceiling_as_a_limit() {
+    let mut nested = [b'['; 512];
+    nested[256..].fill(b']');
+    let scan = |input: &[u8]| {
+        terrane_document_support::yaml_events::scan(input, 255, 512, 1024, 1, |_| {}).map(|_| ())
+    };
+    scan(&nested[1..511]).unwrap();
+    assert_eq!(scan(&nested).unwrap_err().problem, "limit");
+}
+
+#[test]
+fn yaml_events_locate_invalid_utf8_after_checking_the_valid_prefix() {
+    for (input, expected) in [
+        (&b"\xef\xbb\xbf\xff"[..], ("encoding", 1, 1)),
+        (b"a\r\n\xc3\xa9\xe2\x82", ("encoding", 2, 2)),
+        (b"a\0\xff", ("syntax", 1, 2)),
+        (b"a\rb\n\xff", ("limit", 3, 1)),
+    ] {
+        let error = terrane_document_support::yaml_events::scan(input, 1, 32, 8, 2, |_| {
+            panic!("invalid source must fail before emitting events")
+        })
+        .unwrap_err();
+        assert_eq!((error.problem, error.line, error.column), expected);
+    }
+}
+
+#[test]
 fn yaml_integer_text_changes_notation_without_rounding() {
     for (input, canonical) in [
         ("999999999999999999999", "999999999999999999999"),

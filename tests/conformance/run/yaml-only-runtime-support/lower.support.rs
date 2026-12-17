@@ -677,6 +677,60 @@ pub fn default_yaml_options() -> YamlOptions {
         terrane_int_support::Int::from(65536_i128),
     );
 }
+#[derive(Clone)]
+pub struct YamlEvent {
+    pub kind: String,
+    pub style: String,
+    pub text: String,
+    pub tag: String,
+    pub anchor: terrane_int_support::Int,
+    pub start: terrane_int_support::Int,
+    pub end: terrane_int_support::Int,
+    pub line: terrane_int_support::Int,
+    pub column: terrane_int_support::Int,
+}
+impl YamlEvent {
+    pub fn terrane_construct() -> Self {
+        Self {
+            kind: String::from(""),
+            style: String::from(""),
+            text: String::from(""),
+            tag: String::from(""),
+            anchor: terrane_int_support::Int::from(0_i128),
+            start: terrane_int_support::Int::from(0_i128),
+            end: terrane_int_support::Int::from(0_i128),
+            line: terrane_int_support::Int::from(0_i128),
+            column: terrane_int_support::Int::from(0_i128),
+        }
+    }
+}
+#[derive(Clone)]
+pub struct YamlEventStream {
+    pub source: String,
+    pub lines: terrane_collection_support::List<terrane_int_support::Int>,
+    pub events: terrane_collection_support::List<YamlEvent>,
+    pub failed: bool,
+    pub problem: String,
+    pub message: String,
+    pub line: terrane_int_support::Int,
+    pub column: terrane_int_support::Int,
+}
+impl YamlEventStream {
+    pub fn terrane_construct() -> Self {
+        Self {
+            source: String::from(""),
+            lines: terrane_collection_support::List::<
+                terrane_int_support::Int,
+            >::new(vec![]),
+            events: terrane_collection_support::List::<YamlEvent>::new(vec![]),
+            failed: false,
+            problem: String::from(""),
+            message: String::from(""),
+            line: terrane_int_support::Int::from(0_i128),
+            column: terrane_int_support::Int::from(0_i128),
+        }
+    }
+}
 pub fn parse_yaml(input: String, options: YamlOptions) -> DocumentResult {
     let raw: terrane_document_support::DataResult;
     raw = terrane_yaml_parse(

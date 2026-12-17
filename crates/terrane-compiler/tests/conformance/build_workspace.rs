@@ -330,6 +330,10 @@ fn write_support_crates(directory: &Path) -> io::Result<()> {
             include_bytes!("../../../terrane-document-support/src/lib.rs").as_slice(),
         ),
         (
+            document.join("src/yaml_events.rs"),
+            include_bytes!("../../../terrane-document-support/src/yaml_events.rs").as_slice(),
+        ),
+        (
             document.join("src/native.rs"),
             include_bytes!("../../../terrane-document-support/src/native.rs").as_slice(),
         ),

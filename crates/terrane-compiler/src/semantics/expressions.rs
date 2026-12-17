@@ -1495,6 +1495,10 @@ fn infer_nonbinary_value_type(
                     | "intrinsic:logging::log-install-dependency-bridge"
                     | "intrinsic:testing::test-spawn"
                     | "intrinsic:time::time-wall" => Some(ValueType::PlatformResult),
+                    "intrinsic:data::yaml-scan" => Some(ValueType::Object(ObjectIdentity::new(
+                        "/core/documents/yaml",
+                        "yaml-event-stream",
+                    ))),
                     "intrinsic:data::empty-document"
                     | "intrinsic:data::make-document-none"
                     | "intrinsic:data::make-document-bool"

@@ -1,0 +1,58 @@
+namespace positioned-yaml-events
+
+from /core/documents/yaml import scan-yaml, yaml-event, yaml-event-stream, parse-yaml, default-yaml-options
+from /core/testing import assert, assert-equal-string
+
+private function failure; stream ref yaml-event-stream, problem string
+    assert; stream.failed and stream.message != ''
+    assert-equal-string; stream.problem, problem
+    assert; stream.line >= 1 and stream.column >= 1
+
+function test-scenario;
+    # Repeated decoded keys are still separate tokens. No schema has run yet.
+    source = b'\xef\xbb\xbf\xc3\xa9: 1e3\r\n"\\u00e9": "1000"'
+    stream = scan-yaml; source
+    assert; not stream.failed and stream.lines[1] == 8
+    assert-equal-string; stream.source, "é: 1e3\r\n\"\\u00e9\": \"1000\""
+    events = ref stream.events
+    assert; events[0].kind == 'stream' and events[1].kind == 'document' and events[2].kind == 'map'
+    assert; events[3].text == 'é' and events[3].style == 'plain' and events[3].start == 0 and events[3].end == 1
+    value yaml-event = events[4]
+    assert; value.kind == 'scalar' and value.text == '1e3' and value.start == 3 and value.end == 6
+    assert; events[5].text == 'é' and events[5].line == 2 and events[5].column == 1 and events[5].end == 16
+    assert; events[6].text == '1000' and events[6].style == 'double' and events[6].column == 11
+    assert; events[7].kind == 'end-map' and events[8].kind == 'end-document' and events[9].kind == 'end-stream'
+    assert; (parse-yaml; stream.source, (default-yaml-options;)).failed
+
+    # Node properties are visible and aliases point at a definition, not a copy.
+    aliases = scan-yaml; b'--- &a !group [*a, !!str 01]\n...\n--- x'
+    assert; not aliases.failed
+    nodes = ref aliases.events
+    assert; nodes[2].kind == 'list' and nodes[2].tag == '!group' and nodes[2].anchor > 0
+    assert; nodes[2].start == 4 and nodes[2].end == 15
+    assert; nodes[3].kind == 'alias' and nodes[3].anchor == nodes[2].anchor and nodes[3].start == 15
+    assert; nodes[4].tag == '!!str' and nodes[4].text == '01' and nodes[4].anchor == 0
+    assert; nodes[5].kind == 'end-list' and nodes[6].kind == 'end-document' and nodes[7].kind == 'document'
+    assert; nodes[7].line == 3 and nodes[8].text == 'x'
+    failure; (scan-yaml; b'--- &a first\n--- *a'), 'unknown-alias'
+    failure; (scan-yaml; b'*absent'), 'unknown-alias'
+    failure; (scan-yaml; b'a: [x'), 'syntax'
+    failure; (scan-yaml; b'x\0ignored'), 'syntax'
+    invalid = scan-yaml; b'k:\r\n  \xc3\xa9\xff'
+    failure; invalid, 'encoding'
+    assert; invalid.line == 2 and invalid.column == 4
+
+    # Each bound is inclusive, including stream and document delimiters.
+    data = b'[x]\n'
+    exact = scan-yaml; data, 1, 4, 7, 2
+    assert; not exact.failed and exact.events[6].kind == 'end-stream'
+    failure; (scan-yaml; data, 0, 4, 7, 2), 'limit'
+    failure; (scan-yaml; data, 1, 3, 7, 2), 'limit'
+    short = scan-yaml; data, 1, 4, 6, 2
+    failure; short, 'limit'
+    assert; short.events.length == 6 and short.events[5].kind == 'end-document'
+    failure; (scan-yaml; data, 1, 4, 7, 1), 'limit'
+    failure; (scan-yaml; data, -1), 'limit'
+    failure; (scan-yaml; data, 256), 'limit'
+    scalar = scan-yaml; b'1000', 0
+    assert; not scalar.failed and scalar.events[2].text == '1000'

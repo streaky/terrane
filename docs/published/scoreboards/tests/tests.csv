@@ -4137,3 +4137,7 @@ id,target,kind,name,active
 4156,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::interfaces_tests::recursive_generic_bound,1
 4157,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::native_type_spellings_compile,1
 4158,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::public_memory_owner,1
+4159,conformance cases [terrane_compiler],nested,run/positioned-yaml-events,1
+4160,tests/contracts.rs [contracts],libtest,yaml_event_spans_preserve_properties_quotes_and_block_boundaries,1
+4161,tests/contracts.rs [contracts],libtest,yaml_events_locate_invalid_utf8_after_checking_the_valid_prefix,1
+4162,tests/contracts.rs [contracts],libtest,yaml_events_report_the_flow_nesting_ceiling_as_a_limit,1

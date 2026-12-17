@@ -250,3 +250,15 @@ The language server keeps the signature label but omits the parameter list when 
 **Check sibling handlers that use the same value.** If two mutually exclusive `catch` handlers both pass a logger by value, `S9003` may report Rust `E0382` even without a source `move`. This is a compiler limitation. If only the message differs, set `diagnostic string|none = none` before `try`, assign the appropriate message in each handler, then log once when `diagnostic != none`. Preserve the order relative to cleanup and check that success and cancellation don't log a spurious failure.
 
 **Verify** [successful replacement and catch recovery](../tests/fixtures/conformance-suites/control-flow/tests/integration/async-finalizer-ownership-routes/case.trn). A read after an [interrupted replacement](../tests/conformance/reject/completion-cancelled-replacement/case.trn) or a [losing operand's transfer](../tests/conformance/reject/completion-select-loser-move/case.trn) reports `T0058`.
+
+### 2026-12-17 — Read positioned YAML without a parser bridge
+
+**ID:** `scan-yaml-events` · **optional cleanup** · [Conformance](../tests/fixtures/conformance-suites/value-protocols/tests/integration/positioned-yaml-events/case.trn)
+
+**Find:** Readers that use a second YAML parser or embedded Rust to retain key locations, quoted strings or number spellings. Existing `parse-yaml` calls still compile and retain their value semantics.
+
+**Change:** Instead of calling a private event adapter, import `scan-yaml` from `/core/documents/yaml` and call `stream = scan-yaml; input` on the original bytes. Check `stream.failed` before accepting the stream. Remove parser dependencies and `build` permissions only if otherwise unused.
+
+**Keep:** Use the document API for resolved values. A syntax reader still owns its document count, key policy, scalar schema and treatment of tags and aliases. Offsets count Unicode scalar values, not bytes.
+
+**Verify:** Check [the event contract](../manual/reference/records/standard-library/documents.yaml) against the reader's fixtures. A plain `1e3` retains its spelling, a quoted `"1000"` retains its style, and two keys that decode to the same string retain distinct locations. A failed scan must not publish a partial document.
