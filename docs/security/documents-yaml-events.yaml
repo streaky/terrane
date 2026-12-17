@@ -1,0 +1,52 @@
+format: 1
+id: documents.yaml-events
+kind: security-contract
+surface: null
+lifecycle:
+  status: current
+  stability: experimental
+  since: "0.1"
+  deprecated-since: null
+  removed-in: null
+  replacement: null
+documentation:
+  status: complete
+  title: YAML events bound retained syntax without expanding aliases
+  title-style: text
+  summary: The scanner limits input bytes, physical line starts, collection nesting and emitted events before exposing a successful stream.
+  tags: [security, documents, yaml]
+  sections: []
+  see-also: []
+security:
+  audiences: [core, application]
+  invariant: |-
+    The scanner checks the byte budget before decoding, limits retained line starts and emitted events, and rejects collection nesting beyond the selected depth. Aliases are references, never expanded nodes. A failed scan cannot deliver a complete event stream.
+  threats:
+    - Small recursive or repeated alias references must not multiply the data retained by the scanner.
+    - Oversized, deeply nested or event-dense input must not silently produce a successful partial result. A raw NUL must not hide trailing input.
+  assumptions:
+    - The caller sets limits appropriate for its memory budget. The pinned YAML parser supplies non-expanding events and consistent collection boundaries.
+  limitations:
+    - Limits do not measure total heap usage or CPU time. Parser lookahead, decoded strings, the caller's input and any subsequent alias expansion or tree building are separate costs.
+  guidance: |-
+    Check `failed` before treating events as a document. A prefix can help locate a diagnostic but is not a successful parse. Apply a separate policy to aliases, tags, document count and repeated keys.
+  review:
+    considerations:
+      - Preserve byte checks before decoding and event checks before emission. Run positioned-yaml-events for inclusive bounds, a recursive alias, document isolation and invalid input.
+  files:
+    - path: crates/terrane-document-support/src/yaml_events.rs
+      role: enforcement
+      detail: Bounds the source and event stream and never follows alias references.
+    - path: crates/terrane-compiler/src/core/yaml.trn
+      role: dependency
+      detail: Supplies the defaults and rejects negative budgets before host conversion.
+    - path: crates/terrane-compiler/src/lowering/emitter/calls.rs
+      role: dependency
+      detail: Transfers the selected limits, emitted events and failure state to the public result.
+    - path: tests/fixtures/conformance-suites/value-protocols/tests/integration/positioned-yaml-events/case.trn
+      role: evidence
+      detail: Exercises all four bounds, non-expansion, invalid encoding, raw NUL and diagnostic prefixes.
+provenance:
+  specification: []
+  conformance: []
+  compiler: null

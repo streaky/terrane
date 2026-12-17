@@ -533,7 +533,12 @@ pub(super) fn bootstrap_namespaces() -> BTreeMap<String, Namespace> {
         &mut namespaces,
         "/core/documents/yaml",
         "data",
-        ["yaml-parse", "json-canonical", "json-stringify"],
+        [
+            "yaml-parse",
+            "yaml-scan",
+            "json-canonical",
+            "json-stringify",
+        ],
     );
     if let Some(yaml) = namespaces.get_mut("/core/documents/yaml") {
         yaml.symbols.insert(

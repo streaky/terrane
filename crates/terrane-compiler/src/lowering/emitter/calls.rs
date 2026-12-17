@@ -58,6 +58,65 @@ fn intrinsic_arguments<'a>(
 }
 
 impl Emitter<'_> {
+    fn yaml_scan_call(&mut self, arguments: &SyntaxNode) -> String {
+        let mut values = intrinsic_arguments(
+            &self.unit.source,
+            arguments,
+            &["input", "max-depth", "max-bytes", "max-events", "max-lines"],
+        )
+        .into_iter()
+        .map(|value| value.expect("core supplies all YAML scan arguments"));
+        let (setup, input) = self.operand_reference_parts(values.next().unwrap(), false);
+        let limits = values
+            .map(|value| {
+                let number = self.expression_as(value, ValueType::Scalar(ScalarType::Int));
+                format!("({number}).as_usize().unwrap_or(usize::MAX)")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let class = |name| {
+            rust_value_type(
+                self.package,
+                ValueType::Object(ObjectIdentity::new("/core/documents/yaml", name)),
+            )
+        };
+        let stream = class("yaml-event-stream");
+        let event = class("yaml-event");
+        format!(
+            "{{
+                {setup}
+                let mut result = {stream}::terrane_construct();
+                let mut events = Vec::new();
+                let integer = |n: usize| terrane_int_support::Int::from(n as i128);
+                let scanned = terrane_document_support::yaml_events::scan(
+                    {input}, {limits}, |e| events.push({event} {{
+                        kind: e.kind.to_owned(), style: e.style.to_owned(), text: e.text,
+                        tag: e.tag.to_owned(), anchor: integer(e.anchor),
+                        start: integer(e.start), end: integer(e.end),
+                        line: integer(e.line), column: integer(e.column),
+                    }}),
+                );
+                result.events = terrane_collection_support::List::new(events);
+                match scanned {{
+                    Ok(source) => {{
+                        result.source = source.source.to_owned();
+                        result.lines = terrane_collection_support::List::new(
+                            source.lines.into_iter().map(integer).collect(),
+                        );
+                    }}
+                    Err(error) => {{
+                        result.failed = true;
+                        result.problem = error.problem.to_owned();
+                        result.message = error.message;
+                        result.line = integer(error.line);
+                        result.column = integer(error.column);
+                    }}
+                }}
+                result
+            }}"
+        )
+    }
+
     fn typed_document_decode_call(
         &mut self,
         node: &SyntaxNode,
@@ -890,6 +949,9 @@ impl Emitter<'_> {
                     );
                 }
             }
+        }
+        if self.is_builtin(callee, "intrinsic:data::yaml-scan") {
+            return self.yaml_scan_call(arguments);
         }
         let argument_values = arguments
             .children

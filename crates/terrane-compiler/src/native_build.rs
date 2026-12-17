@@ -409,6 +409,10 @@ fn write_generated_support(
         include_bytes!("../../terrane-document-support/src/lib.rs"),
     )?;
     write_if_changed(
+        &document.join("src/yaml_events.rs"),
+        include_bytes!("../../terrane-document-support/src/yaml_events.rs"),
+    )?;
+    write_if_changed(
         &document.join("src/native.rs"),
         include_bytes!("../../terrane-document-support/src/native.rs"),
     )?;

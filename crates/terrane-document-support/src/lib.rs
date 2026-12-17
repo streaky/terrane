@@ -15,6 +15,7 @@ const MAXIMUM_JSON_DEPTH: usize = 512;
 const MAXIMUM_YAML_DEPTH: usize = 255;
 
 mod native;
+pub mod yaml_events;
 pub use native::{
     JsonDocument, NativeJsonError, document_to_json_value, from_document, json_value_to_document,
     serialize_document, serialize_json_value, to_document,

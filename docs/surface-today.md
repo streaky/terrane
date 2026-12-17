@@ -208,6 +208,8 @@ Terrane package
     ├── /core/documents/yaml                   YAML policy and document integration
     │   ├── yaml-options / default-yaml-options / make-yaml-options
     │   │                                       depth (capped at 255), byte, and alias-expanded-node limits
+    │   ├── scan-yaml / yaml-event-stream / yaml-event
+    │   │                                       bounded source spans, scalar styles and unexpanded aliases
     │   ├── parse-yaml                         JSON-shaped safe scalars; tags and duplicate keys rejected
     │   ├── stringify-yaml                     emits canonical JSON, a valid YAML 1.2 document
     │   ├── decode-yaml / encode-yaml

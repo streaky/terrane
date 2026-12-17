@@ -1,5 +1,6 @@
 namespace core/documents/yaml
 
+from /core/collections import list
 from /core/documents import document-value, document-result, make-document-result
 from /core/documents import document-mapping, decode-document
 from /core/documents import serializable, deserializable, serialize-document, deserialize-document
@@ -19,6 +20,39 @@ function default-yaml-options yaml-options;
 
 function make-yaml-options yaml-options; max-depth int, max-bytes int, max-alias-nodes int
     return instance yaml-options; max-depth, max-bytes, max-alias-nodes
+
+# Syntax events retain scalar spelling and node properties before document policy.
+class yaml-event
+    kind string = ''
+    style string = ''
+    text string = ''
+    tag string = ''
+    anchor int = 0
+    start int = 0
+    end int = 0
+    line int = 0
+    column int = 0
+
+class yaml-event-stream
+    source string = ''
+    lines list of int = list;
+    events list of yaml-event = list;
+    failed bool = false
+    problem string = ''
+    message string = ''
+    line int = 0
+    column int = 0
+
+function scan-yaml yaml-event-stream; input ref bytes, max-depth int = 128, max-bytes int = 16777216, max-events int = 131072, max-lines int = 262144
+    if max-depth < 0 or max-bytes < 0 or max-events < 0 or max-lines < 0
+        error = instance yaml-event-stream;
+        error.failed = true
+        error.problem = 'limit'
+        error.message = 'YAML limits must be non-negative'
+        error.line = 1
+        error.column = 1
+        return move error
+    return host-yaml-scan; input, max-depth, max-bytes, max-events, max-lines
 
 function parse-yaml document-result; input string, options yaml-options
     raw = host-yaml-parse; input, options.max-depth, options.max-bytes, options.max-alias-nodes
