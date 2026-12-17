@@ -319,6 +319,33 @@ fn yaml_event_spans_preserve_properties_quotes_and_block_boundaries() {
 }
 
 #[test]
+fn yaml_events_report_the_flow_nesting_ceiling_as_a_limit() {
+    let mut nested = [b'['; 512];
+    nested[256..].fill(b']');
+    let scan = |input: &[u8]| {
+        terrane_document_support::yaml_events::scan(input, 255, 512, 1024, 1, |_| {}).map(|_| ())
+    };
+    scan(&nested[1..511]).unwrap();
+    assert_eq!(scan(&nested).unwrap_err().problem, "limit");
+}
+
+#[test]
+fn yaml_events_locate_invalid_utf8_after_checking_the_valid_prefix() {
+    for (input, expected) in [
+        (&b"\xef\xbb\xbf\xff"[..], ("encoding", 1, 1)),
+        (b"a\r\n\xc3\xa9\xe2\x82", ("encoding", 2, 2)),
+        (b"a\0\xff", ("syntax", 1, 2)),
+        (b"a\rb\n\xff", ("limit", 3, 1)),
+    ] {
+        let error = terrane_document_support::yaml_events::scan(input, 1, 32, 8, 2, |_| {
+            panic!("invalid source must fail before emitting events")
+        })
+        .unwrap_err();
+        assert_eq!((error.problem, error.line, error.column), expected);
+    }
+}
+
+#[test]
 fn yaml_integer_text_changes_notation_without_rounding() {
     for (input, canonical) in [
         ("999999999999999999999", "999999999999999999999"),

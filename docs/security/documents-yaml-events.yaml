@@ -43,6 +43,9 @@ security:
     - path: crates/terrane-compiler/src/lowering/emitter/calls.rs
       role: dependency
       detail: Transfers the selected limits, emitted events and failure state to the public result.
+    - path: crates/terrane-document-support/tests/contracts.rs
+      role: evidence
+      detail: Checks the flow nesting ceiling and rejects invalid UTF-8, raw NUL and excess lines before any event is emitted.
     - path: tests/fixtures/conformance-suites/value-protocols/tests/integration/positioned-yaml-events/case.trn
       role: evidence
       detail: Exercises all four bounds, non-expansion, invalid encoding, raw NUL and diagnostic prefixes.

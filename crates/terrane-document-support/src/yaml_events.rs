@@ -82,43 +82,9 @@ pub fn scan<'a>(
         ));
     }
     let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
-    let (source, invalid) = match std::str::from_utf8(input) {
-        Ok(source) => (source, false),
-        Err(error) => (
-            std::str::from_utf8(&input[..error.valid_up_to()]).unwrap(),
-            true,
-        ),
-    };
-    let mut lines = vec![0];
-    let mut chars = source.chars().peekable();
-    let mut length = 0;
-    while let Some(ch) = chars.next() {
-        length += 1;
-        if ch == '\r' || ch == '\n' {
-            if ch == '\r' && chars.next_if_eq(&'\n').is_some() {
-                length += 1;
-            }
-            if lines.len() == max_lines {
-                return Err(Failure::at(
-                    "limit",
-                    "YAML line limit exceeded",
-                    lines.len() + 1,
-                    1,
-                ));
-            }
-            lines.push(length);
-        } else if matches!(ch, '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{84}' | '\u{86}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}')
-        {
-            // In particular a raw NUL must not silently terminate the parser.
-            return Err(Failure::at(
-                "syntax",
-                "invalid YAML character",
-                lines.len(),
-                length - lines[lines.len() - 1],
-            ));
-        }
-    }
-    if invalid {
+    let source = input.utf8_chunks().next().map_or("", |chunk| chunk.valid());
+    let (lines, length) = index_lines(source, max_lines)?;
+    if source.len() != input.len() {
         let (line, column) = location(&lines, length);
         return Err(Failure::at("encoding", "expected UTF-8", line, column));
     }
@@ -135,6 +101,7 @@ pub fn scan<'a>(
     loop {
         let (event, mark) = parser.next_token().map_err(|error| {
             let (line, column) = location(&lines, offset(&lines, length, *error.marker()));
+            // yaml-rust2 0.10.4 exposes no error kinds. Recheck both messages on upgrades.
             let problem = match error.info() {
                 "recursion limit exceeded" => "limit",
                 "while parsing node, found unknown anchor" => "unknown-alias",
@@ -182,6 +149,39 @@ pub fn scan<'a>(
             return Ok(Source { source, lines });
         }
     }
+}
+
+fn index_lines(source: &str, max_lines: usize) -> Result<(Vec<usize>, usize), Failure> {
+    let mut lines = vec![0];
+    let mut chars = source.chars().peekable();
+    let mut length = 0;
+    while let Some(ch) = chars.next() {
+        length += 1;
+        if ch == '\r' || ch == '\n' {
+            if ch == '\r' && chars.next_if_eq(&'\n').is_some() {
+                length += 1;
+            }
+            if lines.len() == max_lines {
+                return Err(Failure::at(
+                    "limit",
+                    "YAML line limit exceeded",
+                    lines.len() + 1,
+                    1,
+                ));
+            }
+            lines.push(length);
+        } else if matches!(ch, '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{84}' | '\u{86}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}')
+        {
+            // In particular a raw NUL must not silently terminate the parser.
+            return Err(Failure::at(
+                "syntax",
+                "invalid YAML character",
+                lines.len(),
+                length - lines[lines.len() - 1],
+            ));
+        }
+    }
+    Ok((lines, length))
 }
 //# SECURITY-END [documents.yaml-events]
 
