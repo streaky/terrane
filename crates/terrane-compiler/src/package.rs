@@ -463,6 +463,7 @@ impl Package {
         manifest_path: &Path,
         manifest_text: &str,
         units: Vec<SourceUnit>,
+        testing: bool,
     ) -> Result<Self, Vec<PackageLoadError>> {
         let manifest = parse_manifest(manifest_path, manifest_text)?;
         let root = manifest_path
@@ -543,6 +544,29 @@ impl Package {
             library_source_ids: BTreeSet::new(),
         };
         compose_package_dependencies(manifest_path, &mut package)?;
+        if testing {
+            // Select the same isolated tier as `terrane test`, then apply editor
+            // overlays to its sources and the composed dependencies together.
+            let paths: BTreeSet<_> = external_units
+                .iter()
+                .map(|unit| unit.source.path())
+                .collect();
+            let tests = crate::testing::TestPackage::from_package(package)?;
+            package = tests
+                .tier_packages
+                .into_values()
+                .find(|tier| {
+                    tier.units.iter().any(|unit| {
+                        unit.role != SourceRole::Production && paths.contains(unit.source.path())
+                    })
+                })
+                .ok_or_else(|| {
+                    vec![PackageLoadError::unreadable(
+                        manifest_path.to_path_buf(),
+                        "testing snapshot requires a source in a configured test tier",
+                    )]
+                })?;
+        }
         overlay_tooling_sources(&mut package, external_units)?;
         Ok(package)
     }

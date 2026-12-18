@@ -1961,16 +1961,17 @@ fn snapshot_package(
                 unit
             })
             .collect();
-        return Package::from_tooling_sources(&path, &manifest.text, units).map_err(|errors| {
-            ProtocolError::new(
-                "invalid-manifest",
-                errors
-                    .into_iter()
-                    .map(|error| error.diagnostic.message)
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            )
-        });
+        return Package::from_tooling_sources(&path, &manifest.text, units, options.testing)
+            .map_err(|errors| {
+                ProtocolError::new(
+                    "invalid-manifest",
+                    errors
+                        .into_iter()
+                        .map(|error| error.diagnostic.message)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                )
+            });
     }
     let capabilities =
         (!options.capabilities.is_empty()).then(|| options.capabilities.iter().cloned().collect());

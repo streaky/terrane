@@ -58,6 +58,7 @@ than guessed. Compiler spans are zero-based, half-open UTF-8 byte ranges:
     "semantic": false,
     "generated": false,
     "allow_consumer_execution": false,
+    "testing": false,
     "target": "host",
     "profile": "development",
     "capabilities": [],
@@ -82,6 +83,11 @@ result contains:
 
 Snapshots are immutable. The service retains at most 32 snapshots and 64 MiB of source text by
 default, evicting oldest snapshots first. Reopening identical inputs and options reuses the same ID.
+
+With a manifest, `testing: true` selects the configured test tier containing the supplied test source.
+Include the package's production sources and overlays for just that tier. The snapshot uses the test
+profile, the tier's source roles, and the package's dependency and consumer configuration. An input
+outside the composed graph, including an overlay from another tier, is rejected.
 
 Consumer execution is disabled by default. A semantic snapshot for a package with configured
 consumers reports `S2060` without permission and retains syntax tooling, but semantic facts are

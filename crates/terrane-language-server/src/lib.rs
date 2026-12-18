@@ -9,32 +9,34 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use terrane_compiler::highlight::{Highlight, HighlightKind, highlight};
 use terrane_compiler::rust_interop::projection::NativeInterfaceItem;
-use terrane_compiler::tooling::{DiagnosticProjection, ProjectedSymbol};
+use terrane_compiler::tooling::{
+    Availability, DiagnosticProjection, ProjectedSymbol, ProtocolError,
+};
 #[cfg(test)]
 use terrane_compiler::{Diagnostic as TerraneDiagnostic, Severity};
 use terrane_compiler::{SourceFile, Span};
 use tokio::sync::{OwnedMutexGuard, RwLock};
-use tower_lsp_server::jsonrpc::{Error as JsonRpcError, Result};
+use tower_lsp_server::jsonrpc::{Error as JsonRpcError, ErrorCode, Result};
 use tower_lsp_server::ls_types::request::{GotoImplementationParams, GotoImplementationResponse};
 use tower_lsp_server::ls_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, CodeActionResponse, CompletionItem, CompletionItemKind,
     CompletionOptions, CompletionParams, CompletionResponse, Diagnostic, DiagnosticSeverity,
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentChanges, DocumentFormattingParams, DocumentSymbol, DocumentSymbolParams,
-    DocumentSymbolResponse, Documentation, GotoDefinitionParams, GotoDefinitionResponse, Hover,
-    HoverContents, HoverParams, HoverProviderCapability, ImplementationProviderCapability,
-    InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintKind,
-    InlayHintOptions, InlayHintParams, InlayHintServerCapabilities, Location as LspLocation,
-    MarkedString, MarkupContent, MarkupKind, MessageType, NumberOrString, OneOf,
-    OptionalVersionedTextDocumentIdentifier, ParameterInformation, ParameterLabel, Position,
+    DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, DocumentChanges, DocumentFormattingParams, DocumentSymbol,
+    DocumentSymbolParams, DocumentSymbolResponse, Documentation, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverContents, HoverParams, HoverProviderCapability,
+    ImplementationProviderCapability, InitializeParams, InitializeResult, InitializedParams,
+    InlayHint, InlayHintKind, InlayHintOptions, InlayHintParams, InlayHintServerCapabilities,
+    Location as LspLocation, MarkedString, MarkupContent, MarkupKind, MessageType, NumberOrString,
+    OneOf, OptionalVersionedTextDocumentIdentifier, ParameterInformation, ParameterLabel, Position,
     PositionEncodingKind, Range, ReferenceParams, RenameParams, SemanticToken,
     SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensFullOptions,
     SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
     SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
     SignatureHelpOptions, SignatureHelpParams, SignatureInformation, SymbolKind, TextDocumentEdit,
     TextDocumentIdentifier, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Uri,
-    WorkspaceEdit,
+    WorkspaceEdit, WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
 };
 use tower_lsp_server::{Client, LanguageServer};
 
@@ -62,10 +64,43 @@ struct Document {
     published_diagnostics: Option<Arc<[DiagnosticProjection]>>,
 }
 
+impl Document {
+    // An unavailable package graph is not evidence that a symbol has no uses.
+    fn navigation<T>(
+        &self,
+        fact: std::result::Result<Availability<T>, ProtocolError>,
+    ) -> Result<Option<T>> {
+        match fact {
+            Ok(Availability::Known(value)) => Ok(Some(value)),
+            Ok(Availability::Invalid) | Err(_) => {
+                let Some(blocker) = self
+                    .published_diagnostics
+                    .as_deref()
+                    .and_then(|diagnostics| {
+                        diagnostics.iter().find(|item| item.severity == "error")
+                    })
+                else {
+                    return Err(JsonRpcError::content_modified());
+                };
+                Err(JsonRpcError {
+                    code: ErrorCode::ServerError(-32803), // LSP RequestFailed
+                    message: format!(
+                        "Navigation unavailable ({}): {}",
+                        blocker.code, blocker.message
+                    )
+                    .into(),
+                    data: None,
+                })
+            }
+            Ok(_) => Ok(None),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Analysis {
     snapshot_id: String,
-    source_texts: HashMap<String, String>,
+    source_texts: HashMap<Uri, Arc<str>>,
     diagnostics: Vec<DiagnosticProjection>,
 }
 
@@ -88,7 +123,7 @@ pub struct Backend {
     documents: Arc<RwLock<HashMap<Uri, Document>>>,
     tooling: Arc<Mutex<terrane_compiler::tooling::ToolingEngine>>,
     position_encoding: Arc<Mutex<PositionEncodingKind>>,
-    allow_consumer_execution: AtomicBool,
+    consumer_execution: OnceLock<analysis::ConsumerExecution>,
     hover_markup: OnceLock<MarkupKind>,
     completion_markdown: AtomicBool,
     preparation: Arc<tokio::sync::Mutex<()>>,
@@ -107,7 +142,7 @@ impl Backend {
                 usize::MAX,
             ))),
             position_encoding: Arc::new(Mutex::new(PositionEncodingKind::UTF16)),
-            allow_consumer_execution: AtomicBool::new(false),
+            consumer_execution: OnceLock::new(),
             hover_markup: OnceLock::new(),
             completion_markdown: AtomicBool::new(false),
             preparation: Arc::new(tokio::sync::Mutex::new(())),
@@ -116,20 +151,19 @@ impl Backend {
     }
 
     async fn analyze(&self, uri: &Uri, text: &Arc<str>) -> Analysis {
-        let mut overlays = self
+        let overlays = self
             .documents
             .read()
             .await
             .iter()
-            .map(|(uri, document)| (uri.to_string(), document.text.to_string()))
+            .map(|(uri, document)| (uri.clone(), Arc::clone(&document.text)))
             .collect::<HashMap<_, _>>();
-        overlays.insert(uri.to_string(), text.to_string());
         let uri = uri.clone();
         let text = Arc::clone(text);
         let tooling = Arc::clone(&self.tooling);
-        let trusted = self.allow_consumer_execution.load(Ordering::Relaxed);
+        let execution = self.consumer_execution.get().cloned().unwrap_or_default();
         tokio::task::spawn_blocking(move || {
-            analysis::snapshot(&uri, &text, &overlays, &tooling, trusted)
+            analysis::snapshot(&uri, &text, &overlays, &tooling, &execution)
         })
         .await
         .expect("editor analysis worker")
@@ -212,8 +246,10 @@ impl Backend {
                     *peer != uri
                         && (document.snapshot_id != analysis.snapshot_id
                             || document.prepared_at.is_none())
-                        && analysis.source_texts.get(peer.as_str()).map(String::as_str)
-                            == Some(&*document.text)
+                        && analysis
+                            .source_texts
+                            .get(*peer)
+                            .is_some_and(|text| Arc::ptr_eq(text, &document.text))
                 })
                 .map(|(peer, _)| peer.to_string())
                 .collect::<Vec<_>>()
@@ -272,7 +308,10 @@ impl Backend {
         for (open_uri, document) in &mut *documents {
             let key = open_uri.as_str();
             if open_uri != uri
-                && analysis.source_texts.get(key).map(String::as_str) != Some(&*document.text)
+                && !analysis
+                    .source_texts
+                    .get(open_uri)
+                    .is_some_and(|text| Arc::ptr_eq(text, &document.text))
             {
                 continue;
             }
@@ -385,7 +424,7 @@ impl Backend {
             };
             let overlays = documents
                 .iter()
-                .map(|(uri, document)| (uri.to_string(), document.text.to_string()))
+                .map(|(uri, document)| (uri.clone(), Arc::clone(&document.text)))
                 .collect::<HashMap<_, _>>();
             (document, overlays)
         };
@@ -398,9 +437,16 @@ impl Backend {
             return Ok(None);
         };
         let tooling = Arc::clone(&self.tooling);
-        let trusted = self.allow_consumer_execution.load(Ordering::Relaxed);
+        let execution = self.consumer_execution.get().cloned().unwrap_or_default();
         tokio::task::spawn_blocking(move || {
-            analysis::generated_rust(&uri, &document.text, &overlays, &tooling, trusted, offset)
+            analysis::generated_rust(
+                &uri,
+                &document.text,
+                &overlays,
+                &tooling,
+                &execution,
+                offset,
+            )
         })
         .await
         .map_err(|_| JsonRpcError::internal_error())
@@ -413,14 +459,9 @@ impl LanguageServer for Backend {
         reason = "the language-server trait declares lifecycle handlers as async"
     )]
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
-        self.allow_consumer_execution.store(
-            params
-                .initialization_options
-                .as_ref()
-                .and_then(|options| options.get("allowConsumerExecution"))
-                .is_some_and(|value| value.as_bool() == Some(true)),
-            Ordering::Relaxed,
-        );
+        let _ = self
+            .consumer_execution
+            .set(analysis::ConsumerExecution::from_client(&params));
         if let Some(capabilities) = &params.capabilities.text_document {
             if let Some(kind) = capabilities
                 .hover
@@ -464,6 +505,13 @@ impl LanguageServer for Backend {
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
                 position_encoding: Some(encoding),
+                workspace: Some(WorkspaceServerCapabilities {
+                    workspace_folders: Some(WorkspaceFoldersServerCapabilities {
+                        supported: Some(true),
+                        change_notifications: Some(OneOf::Left(true)),
+                    }),
+                    ..Default::default()
+                }),
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
                 )),
@@ -520,6 +568,27 @@ impl LanguageServer for Backend {
     )]
     async fn shutdown(&self) -> Result<()> {
         Ok(())
+    }
+
+    async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
+        // Packages are discovered from document URIs, not an index rooted at
+        // the first folder. Recheck affected open files on their next query;
+        // removing a folder is not a didClose and must not discard overlays.
+        let _preparation = self.preparation.lock().await;
+        let mut documents = self.documents.write().await;
+        for folder in params.event.added.into_iter().chain(params.event.removed) {
+            let Some(root) = folder.uri.to_file_path() else {
+                continue;
+            };
+            for (uri, document) in &mut *documents {
+                if uri
+                    .to_file_path()
+                    .is_some_and(|path| path.starts_with(&root))
+                {
+                    document.prepared_at = None;
+                }
+            }
+        }
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
@@ -790,9 +859,8 @@ impl LanguageServer for Backend {
             .tooling
             .lock()
             .expect("tooling engine lock")
-            .definition(&document.snapshot_id, &uri.to_string(), offset)
-            .ok();
-        let Some(terrane_compiler::tooling::Availability::Known(location)) = definition else {
+            .definition(&document.snapshot_id, uri.as_str(), offset);
+        let Some(location) = document.navigation(definition)? else {
             return Ok(None);
         };
         Ok(lsp_location(&location, &self.documents, &encoding)
@@ -824,10 +892,8 @@ impl LanguageServer for Backend {
             .tooling
             .lock()
             .expect("tooling engine lock")
-            .implementations(&document.snapshot_id, &uri.to_string(), offset)
-            .ok();
-        let Some(terrane_compiler::tooling::Availability::Known(implementations)) = implementations
-        else {
+            .implementations(&document.snapshot_id, uri.as_str(), offset);
+        let Some(implementations) = document.navigation(implementations)? else {
             return Ok(None);
         };
         let mut locations = Vec::new();
@@ -859,28 +925,30 @@ impl LanguageServer for Backend {
         };
         let (references, definition) = {
             let tooling = self.tooling.lock().expect("tooling engine lock");
-            (
-                tooling
-                    .references(&document.snapshot_id, &uri.to_string(), offset)
-                    .ok(),
-                tooling
-                    .definition(&document.snapshot_id, &uri.to_string(), offset)
-                    .ok(),
-            )
-        };
-        let Some(terrane_compiler::tooling::Availability::Known(references)) = references else {
-            return Ok(None);
-        };
-        let definition = match definition {
-            Some(terrane_compiler::tooling::Availability::Known(location)) => Some(location),
-            _ => None,
+            let Some(references) = document.navigation(tooling.references(
+                &document.snapshot_id,
+                uri.as_str(),
+                offset,
+            ))?
+            else {
+                return Ok(None);
+            };
+            let definition = if params.context.include_declaration {
+                None
+            } else {
+                document.navigation(tooling.definition(
+                    &document.snapshot_id,
+                    uri.as_str(),
+                    offset,
+                ))?
+            };
+            (references, definition)
         };
         let mut locations = Vec::new();
         for location in references {
-            if !params.context.include_declaration
-                && definition
-                    .as_ref()
-                    .is_some_and(|definition| *definition == location)
+            if definition
+                .as_ref()
+                .is_some_and(|definition| *definition == location)
             {
                 continue;
             }
@@ -1202,33 +1270,34 @@ fn semantic_hover(
         range: Some(range_for_public_span(text, &object.span, encoding)),
     })
 }
-type SnapshotInputs = (
-    Vec<terrane_compiler::tooling::SourceInput>,
-    Option<terrane_compiler::tooling::SourceInput>,
-    bool,
-);
+
+struct SnapshotInputs {
+    sources: Vec<terrane_compiler::tooling::SourceInput>,
+    manifest: Option<terrane_compiler::tooling::SourceInput>,
+    testing: bool,
+    source_texts: HashMap<Uri, Arc<str>>,
+}
 
 fn snapshot_inputs(
     current_uri: &Uri,
     current_text: &str,
-    overlays: &HashMap<String, String>,
+    overlays: &HashMap<Uri, Arc<str>>,
 ) -> SnapshotInputs {
-    package_snapshot_inputs(current_uri, current_text, overlays).unwrap_or_else(|| {
-        (
-            vec![terrane_compiler::tooling::SourceInput {
-                uri: current_uri.to_string(),
-                text: current_text.to_owned(),
-            }],
-            None,
-            false,
-        )
+    package_snapshot_inputs(current_uri, current_text, overlays).unwrap_or_else(|| SnapshotInputs {
+        sources: vec![terrane_compiler::tooling::SourceInput {
+            uri: current_uri.to_string(),
+            text: current_text.to_owned(),
+        }],
+        manifest: None,
+        testing: false,
+        source_texts: HashMap::new(),
     })
 }
 
 fn package_snapshot_inputs(
     current_uri: &Uri,
     current_text: &str,
-    overlays: &HashMap<String, String>,
+    overlays: &HashMap<Uri, Arc<str>>,
 ) -> Option<SnapshotInputs> {
     let current_path = std::fs::canonicalize(current_uri.to_file_path()?).ok()?;
     let manifest_path = current_path
@@ -1237,20 +1306,42 @@ fn package_snapshot_inputs(
         .map(|directory| directory.join(terrane_compiler::package::MANIFEST_FILE_NAME))
         .find(|candidate| candidate.is_file())?;
     let package = terrane_compiler::Package::load(&manifest_path).ok()?;
+    let contains_current = |package: &terrane_compiler::Package| {
+        package.units.iter().any(|unit| {
+            unit.source.path() == current_path
+                || std::fs::canonicalize(unit.source.path()).is_ok_and(|path| path == current_path)
+        })
+    };
+    let (package, testing) = if contains_current(&package) {
+        (package, false)
+    } else {
+        let tests = terrane_compiler::testing::TestPackage::load(&manifest_path).ok()?;
+        (
+            tests.tier_packages.into_values().find(contains_current)?,
+            true,
+        )
+    };
     let overlays_by_path = overlays
         .iter()
         .filter_map(|(uri, text)| {
-            let parsed = uri.parse::<Uri>().ok()?;
-            let path = std::fs::canonicalize(parsed.to_file_path()?).ok()?;
+            let path = std::fs::canonicalize(uri.to_file_path()?).ok()?;
             Some((path, (uri, text)))
         })
         .collect::<HashMap<_, _>>();
+    let mut source_texts = HashMap::new();
     let source_input = |unit: &terrane_compiler::SourceUnit| {
         let path = std::fs::canonicalize(unit.source.path()).ok()?;
         let (uri, text) = if path == current_path {
             (current_uri.to_string(), current_text.to_owned())
         } else if let Some((uri, text)) = overlays_by_path.get(&path) {
-            ((*uri).clone(), (*text).clone())
+            // Use every overlay for resolution, but never replace a dependency's
+            // own snapshot or install a test tier over a production document.
+            if !package.library_source_ids.contains(&unit.source.id())
+                && testing == (unit.role != terrane_compiler::SourceRole::Production)
+            {
+                source_texts.insert((*uri).clone(), Arc::clone(text));
+            }
+            (uri.to_string(), text.to_string())
         } else {
             (
                 Uri::from_file_path(path)?.to_string(),
@@ -1262,31 +1353,24 @@ fn package_snapshot_inputs(
     let sources = package
         .units
         .iter()
-        .map(&source_input)
-        .collect::<Option<Vec<_>>>()?;
-    if sources
-        .iter()
-        .any(|source| source.uri == current_uri.to_string())
-    {
-        let manifest_path = std::fs::canonicalize(manifest_path).ok()?;
-        let manifest = terrane_compiler::tooling::SourceInput {
-            uri: Uri::from_file_path(&manifest_path)?.to_string(),
-            text: std::fs::read_to_string(manifest_path).ok()?,
-        };
-        return Some((sources, Some(manifest), false));
-    }
-    let test_package = terrane_compiler::testing::TestPackage::load(&manifest_path).ok()?;
-    let package = test_package.tier_packages.into_values().find(|package| {
-        package.units.iter().any(|unit| {
-            std::fs::canonicalize(unit.source.path()).is_ok_and(|path| path == current_path)
-        })
-    })?;
-    let sources = package
-        .units
-        .iter()
         .map(source_input)
         .collect::<Option<Vec<_>>>()?;
-    Some((sources, None, true))
+    let manifest_path = std::fs::canonicalize(
+        package
+            .root
+            .join(terrane_compiler::package::MANIFEST_FILE_NAME),
+    )
+    .ok()?;
+    let manifest = terrane_compiler::tooling::SourceInput {
+        uri: Uri::from_file_path(&manifest_path)?.to_string(),
+        text: std::fs::read_to_string(manifest_path).ok()?,
+    };
+    Some(SnapshotInputs {
+        sources,
+        manifest: Some(manifest),
+        testing,
+        source_texts,
+    })
 }
 
 fn byte_offset(text: &str, position: Position, encoding: &PositionEncodingKind) -> Option<usize> {
@@ -1652,7 +1736,9 @@ mod tests {
         let child_text = format!("{disk_child}\n# unsaved editor overlay\n");
         let child_uri = format!("file://{}", child_path.display());
         let uri = child_uri.parse::<Uri>().expect("file URI");
-        let (sources, manifest, _) = package_snapshot_inputs(&uri, &child_text, &HashMap::new())
+        let SnapshotInputs {
+            sources, manifest, ..
+        } = package_snapshot_inputs(&uri, &child_text, &HashMap::new())
             .expect("package snapshot inputs");
         assert_eq!(sources.len(), 2);
         assert_eq!(
@@ -1708,8 +1794,9 @@ mod tests {
         let app_text = std::fs::read_to_string(&app_path).expect("application source");
         let app_uri = format!("file://{}", app_path.display());
         let uri = app_uri.parse::<Uri>().expect("file URI");
-        let (sources, manifest, _) =
-            package_snapshot_inputs(&uri, &app_text, &HashMap::new()).expect("package inputs");
+        let SnapshotInputs {
+            sources, manifest, ..
+        } = package_snapshot_inputs(&uri, &app_text, &HashMap::new()).expect("package inputs");
         assert!(
             sources
                 .iter()
@@ -1749,9 +1836,10 @@ mod tests {
         std::os::unix::fs::symlink(root.join("real"), root.join("alias space #")).unwrap();
         let main_uri = Uri::from_file_path(root.join("alias space #/src/main.trn")).unwrap();
         let value_uri = Uri::from_file_path(root.join("alias space #/src/value.trn")).unwrap();
-        let overlays = HashMap::from([(value_uri.to_string(), overlay_value.to_owned())]);
-        let (sources, manifest, _) =
-            package_snapshot_inputs(&main_uri, main_text, &overlays).unwrap();
+        let overlays = HashMap::from([(value_uri.clone(), Arc::from(overlay_value))]);
+        let SnapshotInputs {
+            sources, manifest, ..
+        } = package_snapshot_inputs(&main_uri, main_text, &overlays).unwrap();
         let mut engine = terrane_compiler::tooling::ToolingEngine::default();
         let snapshot = engine
             .open_snapshot(
@@ -1817,7 +1905,8 @@ mod tests {
         let main_uri = Uri::from_file_path(&main_path).unwrap();
         let policy_uri = Uri::from_file_path(&policy_path).unwrap();
         let tooling = Mutex::new(terrane_compiler::tooling::ToolingEngine::default());
-        let prepared = analysis::snapshot(&main_uri, main, &HashMap::new(), &tooling, true);
+        let execution = analysis::ConsumerExecution::Enabled;
+        let prepared = analysis::snapshot(&main_uri, main, &HashMap::new(), &tooling, &execution);
         assert!(
             prepared.diagnostics.is_empty(),
             "{:?}",
@@ -1856,8 +1945,8 @@ mod tests {
         }
 
         let broken = policy.replace("return name", "return missing-name");
-        let overlays = HashMap::from([(policy_uri.to_string(), broken)]);
-        let blocked = analysis::snapshot(&main_uri, main, &overlays, &tooling, true);
+        let overlays = HashMap::from([(policy_uri, Arc::from(broken))]);
+        let blocked = analysis::snapshot(&main_uri, main, &overlays, &tooling, &execution);
         assert!(
             blocked.diagnostics.iter().any(|diagnostic| {
                 diagnostic.span.is_none()

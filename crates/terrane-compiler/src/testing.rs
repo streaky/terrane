@@ -126,7 +126,10 @@ impl TestPackage {
     ///
     /// Returns package, manifest, containment, or source-read diagnostics.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, Vec<PackageLoadError>> {
-        let package = Package::load_for_testing(path.as_ref())?;
+        Self::from_package(Package::load_for_testing(path.as_ref())?)
+    }
+
+    pub(crate) fn from_package(package: Package) -> Result<Self, Vec<PackageLoadError>> {
         let root = package.root.clone();
         let configuration = package.testing.clone();
 
