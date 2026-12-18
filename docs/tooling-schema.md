@@ -84,10 +84,11 @@ result contains:
 Snapshots are immutable. The service retains at most 32 snapshots and 64 MiB of source text by
 default, evicting oldest snapshots first. Reopening identical inputs and options reuses the same ID.
 
-With a manifest, `testing: true` selects the configured test tier containing the supplied test source.
-Include the package's production sources and overlays for just that tier. The snapshot uses the test
-profile, the tier's source roles, and the package's dependency and consumer configuration. An input
-outside the composed graph, including an overlay from another tier, is rejected.
+With a manifest, `testing: true` requires a test source from exactly one configured tier.
+Include the package's production sources and any overlays for that tier. The compiler loads
+unopened tests in the selected tier and uses the test profile, source roles, dependencies and
+consumers. Production-only input and overlays outside the composed graph, including a second
+test tier, are rejected with `invalid-manifest`.
 
 Consumer execution is disabled by default. A semantic snapshot for a package with configured
 consumers reports `S2060` without permission and retains syntax tooling, but semantic facts are
@@ -187,11 +188,14 @@ Successful consumer preparation reconciles the persisted generated `.trn` files 
 
 Consumer input, stdout and stderr, and imported declaration-interface files are capped at 16 MiB. Generated sources are added after declaration preparation and before ordinary whole-package checking, including test discovery, then parsed and checked with authored source through the normal pipeline. Consumer execution itself is synchronous, with no wall-clock timeout in the current contract.
 
-Editor and language-server snapshots do not execute trusted consumer programs by default. The
-tooling option `allow_consumer_execution` (the LSP initialization option
-`allowConsumerExecution`) opts in explicitly; it is false when omitted. When enabled, editor
-preparation analyzes declarations first, executes configured consumers, and includes their generated
-Terrane sources in the ordinary snapshot semantic analysis. Consumer execution failures and
+The query option `allow_consumer_execution` is a boolean and defaults to `false`. The LSP
+initialization option `allowConsumerExecution` defaults to `false` too. `true` grants permission
+for the session; `"workspace"` grants it only to packages whose resolved manifest is under
+an initial local workspace folder (or `rootUri` if no folder list was supplied). Later folder
+changes do not alter this grant. Opening only `pkg/src` excludes `pkg/package.toml`.
+
+When enabled, editor preparation analyzes declarations first, executes configured consumers,
+and includes their generated Terrane sources in ordinary snapshot analysis. Consumer failures and
 untrusted-consumer configurations are reported as diagnostics. Editor-generated sources are stored
 under content-addressed `.trn/editor-generated/<session>/<source-hash>/` paths, separate from the build
 inventory under `.trn/generated`; this makes generated declarations navigable as ordinary files

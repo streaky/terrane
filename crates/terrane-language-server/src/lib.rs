@@ -69,31 +69,36 @@ impl Document {
     fn navigation<T>(
         &self,
         fact: std::result::Result<Availability<T>, ProtocolError>,
+        report_blockers: bool,
     ) -> Result<Option<T>> {
-        match fact {
-            Ok(Availability::Known(value)) => Ok(Some(value)),
-            Ok(Availability::Invalid) | Err(_) => {
-                let Some(blocker) = self
-                    .published_diagnostics
-                    .as_deref()
-                    .and_then(|diagnostics| {
-                        diagnostics.iter().find(|item| item.severity == "error")
-                    })
-                else {
-                    return Err(JsonRpcError::content_modified());
-                };
-                Err(JsonRpcError {
-                    code: ErrorCode::ServerError(-32803), // LSP RequestFailed
-                    message: format!(
-                        "Navigation unavailable ({}): {}",
-                        blocker.code, blocker.message
-                    )
-                    .into(),
-                    data: None,
-                })
-            }
-            Ok(_) => Ok(None),
+        let failure = match fact {
+            Ok(Availability::Known(value)) => return Ok(Some(value)),
+            Ok(Availability::Invalid) => None,
+            Err(error) => Some(error),
+            Ok(_) => return Ok(None),
+        };
+        let blocker = self
+            .published_diagnostics
+            .as_deref()
+            .and_then(|diagnostics| diagnostics.iter().find(|item| item.severity == "error"));
+        // Editors may request definitions implicitly while the user types.
+        // Published diagnostics already explain invalid code; don't turn it
+        // into an error notification on every hover.
+        if !report_blockers && (blocker.is_some() || failure.is_none()) {
+            return Ok(None);
         }
+        let (code, message) = if let Some(blocker) = blocker {
+            (blocker.code.as_str(), blocker.message.as_str())
+        } else if let Some(error) = &failure {
+            (error.code.as_str(), error.message.as_str())
+        } else {
+            ("invalid-analysis", "package analysis is invalid")
+        };
+        Err(JsonRpcError {
+            code: ErrorCode::ServerError(-32803), // LSP RequestFailed
+            message: format!("Navigation unavailable ({code}): {message}").into(),
+            data: None,
+        })
     }
 }
 
@@ -126,6 +131,7 @@ pub struct Backend {
     consumer_execution: OnceLock<analysis::ConsumerExecution>,
     hover_markup: OnceLock<MarkupKind>,
     completion_markdown: AtomicBool,
+    report_navigation_errors: AtomicBool,
     preparation: Arc<tokio::sync::Mutex<()>>,
     // Order diagnostic notifications (including the close clear) with document edits.
     publication: tokio::sync::Mutex<()>,
@@ -145,6 +151,7 @@ impl Backend {
             consumer_execution: OnceLock::new(),
             hover_markup: OnceLock::new(),
             completion_markdown: AtomicBool::new(false),
+            report_navigation_errors: AtomicBool::new(false),
             preparation: Arc::new(tokio::sync::Mutex::new(())),
             publication: tokio::sync::Mutex::new(()),
         }
@@ -402,6 +409,41 @@ impl Backend {
             }
         })
     }
+
+    fn configure_client(&self, params: &InitializeParams) {
+        let _ = self
+            .consumer_execution
+            .set(analysis::ConsumerExecution::from_client(params));
+        self.report_navigation_errors.store(
+            params
+                .initialization_options
+                .as_ref()
+                .and_then(|options| options.get("reportNavigationErrors"))
+                .is_some_and(|value| value.as_bool() == Some(true)),
+            Ordering::Relaxed,
+        );
+        if let Some(capabilities) = &params.capabilities.text_document {
+            if let Some(kind) = capabilities
+                .hover
+                .as_ref()
+                .and_then(|hover| hover.content_format.as_ref())
+                .and_then(|formats| formats.first())
+            {
+                let _ = self.hover_markup.set(kind.clone());
+            }
+            self.completion_markdown.store(
+                capabilities
+                    .completion
+                    .as_ref()
+                    .and_then(|completion| completion.completion_item.as_ref())
+                    .and_then(|item| item.documentation_format.as_ref())
+                    .and_then(|formats| formats.first())
+                    == Some(&MarkupKind::Markdown),
+                Ordering::Relaxed,
+            );
+        }
+    }
+
     /// Finds generated Rust associated with the Terrane syntax at a document position.
     ///
     /// # Errors
@@ -459,29 +501,7 @@ impl LanguageServer for Backend {
         reason = "the language-server trait declares lifecycle handlers as async"
     )]
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
-        let _ = self
-            .consumer_execution
-            .set(analysis::ConsumerExecution::from_client(&params));
-        if let Some(capabilities) = &params.capabilities.text_document {
-            if let Some(kind) = capabilities
-                .hover
-                .as_ref()
-                .and_then(|hover| hover.content_format.as_ref())
-                .and_then(|formats| formats.first())
-            {
-                let _ = self.hover_markup.set(kind.clone());
-            }
-            self.completion_markdown.store(
-                capabilities
-                    .completion
-                    .as_ref()
-                    .and_then(|completion| completion.completion_item.as_ref())
-                    .and_then(|item| item.documentation_format.as_ref())
-                    .and_then(|formats| formats.first())
-                    == Some(&MarkupKind::Markdown),
-                Ordering::Relaxed,
-            );
-        }
+        self.configure_client(&params);
         let encoding = params
             .capabilities
             .general
@@ -570,25 +590,9 @@ impl LanguageServer for Backend {
         Ok(())
     }
 
-    async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
-        // Packages are discovered from document URIs, not an index rooted at
-        // the first folder. Recheck affected open files on their next query;
-        // removing a folder is not a didClose and must not discard overlays.
-        let _preparation = self.preparation.lock().await;
-        let mut documents = self.documents.write().await;
-        for folder in params.event.added.into_iter().chain(params.event.removed) {
-            let Some(root) = folder.uri.to_file_path() else {
-                continue;
-            };
-            for (uri, document) in &mut *documents {
-                if uri
-                    .to_file_path()
-                    .is_some_and(|path| path.starts_with(&root))
-                {
-                    document.prepared_at = None;
-                }
-            }
-        }
+    async fn did_change_workspace_folders(&self, _: DidChangeWorkspaceFoldersParams) {
+        // No index to update: the document URI selects the package and the
+        // initial roots alone grant execution. Neither input changed.
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
@@ -860,7 +864,11 @@ impl LanguageServer for Backend {
             .lock()
             .expect("tooling engine lock")
             .definition(&document.snapshot_id, uri.as_str(), offset);
-        let Some(location) = document.navigation(definition)? else {
+        let Some(location) = document.navigation(
+            definition,
+            self.report_navigation_errors.load(Ordering::Relaxed),
+        )?
+        else {
             return Ok(None);
         };
         Ok(lsp_location(&location, &self.documents, &encoding)
@@ -893,7 +901,11 @@ impl LanguageServer for Backend {
             .lock()
             .expect("tooling engine lock")
             .implementations(&document.snapshot_id, uri.as_str(), offset);
-        let Some(implementations) = document.navigation(implementations)? else {
+        let Some(implementations) = document.navigation(
+            implementations,
+            self.report_navigation_errors.load(Ordering::Relaxed),
+        )?
+        else {
             return Ok(None);
         };
         let mut locations = Vec::new();
@@ -925,22 +937,21 @@ impl LanguageServer for Backend {
         };
         let (references, definition) = {
             let tooling = self.tooling.lock().expect("tooling engine lock");
-            let Some(references) = document.navigation(tooling.references(
-                &document.snapshot_id,
-                uri.as_str(),
-                offset,
-            ))?
+            let report_blockers = self.report_navigation_errors.load(Ordering::Relaxed);
+            let Some(references) = document.navigation(
+                tooling.references(&document.snapshot_id, uri.as_str(), offset),
+                report_blockers,
+            )?
             else {
                 return Ok(None);
             };
             let definition = if params.context.include_declaration {
                 None
             } else {
-                document.navigation(tooling.definition(
-                    &document.snapshot_id,
-                    uri.as_str(),
-                    offset,
-                ))?
+                document.navigation(
+                    tooling.definition(&document.snapshot_id, uri.as_str(), offset),
+                    report_blockers,
+                )?
             };
             (references, definition)
         };
@@ -1306,20 +1317,18 @@ fn package_snapshot_inputs(
         .map(|directory| directory.join(terrane_compiler::package::MANIFEST_FILE_NAME))
         .find(|candidate| candidate.is_file())?;
     let package = terrane_compiler::Package::load(&manifest_path).ok()?;
-    let contains_current = |package: &terrane_compiler::Package| {
-        package.units.iter().any(|unit| {
-            unit.source.path() == current_path
-                || std::fs::canonicalize(unit.source.path()).is_ok_and(|path| path == current_path)
-        })
+    let source_tier = |path: &std::path::Path| {
+        package
+            .testing
+            .tier_for_source(path.strip_prefix(&package.root).ok()?)
     };
-    let (package, testing) = if contains_current(&package) {
-        (package, false)
+    let test_tier = if package.units.iter().any(|unit| {
+        unit.source.path() == current_path
+            || std::fs::canonicalize(unit.source.path()).is_ok_and(|path| path == current_path)
+    }) {
+        None
     } else {
-        let tests = terrane_compiler::testing::TestPackage::load(&manifest_path).ok()?;
-        (
-            tests.tier_packages.into_values().find(contains_current)?,
-            true,
-        )
+        Some(source_tier(&current_path)?)
     };
     let overlays_by_path = overlays
         .iter()
@@ -1334,11 +1343,9 @@ fn package_snapshot_inputs(
         let (uri, text) = if path == current_path {
             (current_uri.to_string(), current_text.to_owned())
         } else if let Some((uri, text)) = overlays_by_path.get(&path) {
-            // Use every overlay for resolution, but never replace a dependency's
-            // own snapshot or install a test tier over a production document.
-            if !package.library_source_ids.contains(&unit.source.id())
-                && testing == (unit.role != terrane_compiler::SourceRole::Production)
-            {
+            // A caller sees its dependencies' unsaved text, but cannot replace
+            // their snapshots. A test likewise cannot replace production.
+            if test_tier.is_none() && !package.library_source_ids.contains(&unit.source.id()) {
                 source_texts.insert((*uri).clone(), Arc::clone(text));
             }
             (uri.to_string(), text.to_string())
@@ -1350,11 +1357,28 @@ fn package_snapshot_inputs(
         };
         Some(terrane_compiler::tooling::SourceInput { uri, text })
     };
-    let sources = package
+    let mut sources = package
         .units
         .iter()
         .map(source_input)
         .collect::<Option<Vec<_>>>()?;
+    if let Some(tier) = test_tier {
+        // The compiler discovers the tier once and supplies unopened files.
+        // Only the active buffer and open peers override its disk inputs.
+        sources.push(terrane_compiler::tooling::SourceInput {
+            uri: current_uri.to_string(),
+            text: current_text.to_owned(),
+        });
+        for (path, (uri, text)) in overlays_by_path {
+            if path != current_path && source_tier(&path) == Some(tier) {
+                sources.push(terrane_compiler::tooling::SourceInput {
+                    uri: uri.to_string(),
+                    text: text.to_string(),
+                });
+                source_texts.insert(uri.clone(), Arc::clone(text));
+            }
+        }
+    }
     let manifest_path = std::fs::canonicalize(
         package
             .root
@@ -1368,7 +1392,7 @@ fn package_snapshot_inputs(
     Some(SnapshotInputs {
         sources,
         manifest: Some(manifest),
-        testing,
+        testing: test_tier.is_some(),
         source_texts,
     })
 }
@@ -1636,6 +1660,43 @@ const fn token_type(kind: HighlightKind) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigation_without_a_diagnostic_does_not_claim_an_edit() {
+        let document = Document {
+            text: Arc::from("function main;\n"),
+            version: 1,
+            snapshot_id: String::new(),
+            prepared_at: None,
+            published_diagnostics: None,
+        };
+        let invalid = document
+            .navigation::<()>(Ok(Availability::Invalid), true)
+            .unwrap_err();
+        assert_eq!(invalid.code, ErrorCode::ServerError(-32803));
+        assert!(invalid.message.contains("invalid-analysis"));
+        let mut tooling = terrane_compiler::tooling::ToolingEngine::default();
+        let expired = tooling.references("expired", "file:///main.trn", 0);
+        let error = document.navigation(expired, false).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ServerError(-32803));
+        assert!(error.message.contains("expired-snapshot"));
+        let snapshot = tooling
+            .open_snapshot(
+                vec![terrane_compiler::tooling::SourceInput {
+                    uri: "file:///main.trn".to_owned(),
+                    text: document.text.to_string(),
+                }],
+                None,
+                None,
+                terrane_compiler::tooling::SnapshotOptions::default(),
+            )
+            .unwrap();
+        let unknown = tooling.references(&snapshot.snapshot_id, "file:///other.trn", 0);
+        let error = document.navigation(unknown, true).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ServerError(-32803));
+        assert!(error.message.contains("unknown-source"), "{error}");
+    }
+
     #[test]
     fn negotiated_position_encodings_round_trip_unicode_offsets() {
         let text = "a🙂é\nnext";

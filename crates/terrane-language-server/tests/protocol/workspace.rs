@@ -1,4 +1,4 @@
-use super::{fresh_fixture, receive_notification, receive_response, send};
+use super::{fresh_fixture, receive, receive_notification, send};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::BufReader;
@@ -68,24 +68,33 @@ impl Session {
             child,
         };
         params["capabilities"] = json!({"workspace":{"workspaceFolders":true}});
-        let response = session.request("initialize", params);
+        let response = session.request("initialize", &params);
         assert_eq!(
             response["result"]["capabilities"]["workspace"]["workspaceFolders"],
             json!({"supported":true,"changeNotifications":true})
         );
-        session.notify("initialized", json!({}));
+        session.notify("initialized", &json!({}));
         session
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Value {
+    fn request(&mut self, method: &str, params: &Value) -> Value {
         send(
             &mut self.stdin,
             &json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
         );
-        receive_response(&mut self.stdout, 1)
+        loop {
+            let message = receive(&mut self.stdout);
+            assert_ne!(
+                message["method"], "textDocument/publishDiagnostics",
+                "unexpected diagnostics while requesting {method}: {message}"
+            );
+            if message["id"] == 1 {
+                return message;
+            }
+        }
     }
 
-    fn notify(&mut self, method: &str, params: Value) {
+    fn notify(&mut self, method: &str, params: &Value) {
         send(
             &mut self.stdin,
             &json!({"jsonrpc":"2.0","method":method,"params":params}),
@@ -95,7 +104,7 @@ impl Session {
     fn open(&mut self, uri: &str, text: &str) -> Value {
         self.notify(
             "textDocument/didOpen",
-            json!({"textDocument":{
+            &json!({"textDocument":{
                 "uri":uri, "languageId":"terrane", "version":1, "text":text
             }}),
         );
@@ -107,7 +116,7 @@ impl Session {
     fn references(&mut self, uri: &str, line: u32) -> Value {
         self.request(
             "textDocument/references",
-            json!({
+            &json!({
                 "textDocument":{"uri":uri}, "position":{"line":line,"character":8},
                 "context":{"includeDeclaration":true}
             }),
@@ -115,8 +124,8 @@ impl Session {
     }
 
     fn shutdown(mut self) {
-        let _ = self.request("shutdown", json!({}));
-        self.notify("exit", json!({}));
+        let _ = self.request("shutdown", &json!({}));
+        self.notify("exit", &json!({}));
         drop(self.stdin);
         assert!(self.child.wait().unwrap().success());
     }
@@ -128,6 +137,8 @@ fn nested_folders_resolve_generated_sources_and_isolate_test_overlays() {
     let root = fixture.0.join("workspace");
     let nested = root.join("projects/example");
     package(&nested);
+    // Opening an end-to-end test must not decode the unrelated unit tier.
+    fs::write(nested.join("tests/unit/other.trn"), [0xff]).unwrap();
     let alias = fixture.0.join("workspace alias #");
     symlink(&root, &alias).unwrap();
     let mut session = Session::start(json!({
@@ -137,7 +148,7 @@ fn nested_folders_resolve_generated_sources_and_isolate_test_overlays() {
     let folder = json!({"name":"nested","uri":uri(&nested)});
     session.notify(
         "workspace/didChangeWorkspaceFolders",
-        json!({"event":{"added":[folder],"removed":[]}}),
+        &json!({"event":{"added":[folder],"removed":[]}}),
     );
     let main = uri(&nested.join("src/main.trn"));
     let test = uri(&nested.join("checks/command.trn"));
@@ -164,9 +175,23 @@ fn nested_folders_resolve_generated_sources_and_isolate_test_overlays() {
     assert!(sites.iter().all(|site| site["uri"] == main));
     session.notify(
         "workspace/didChangeWorkspaceFolders",
-        json!({"event":{"added":[],"removed":[folder]}}),
+        &json!({"event":{"added":[],"removed":[folder]}}),
     );
     assert_eq!(session.references(&test, 4)["result"], refs["result"]);
+    // An open peer must see TEST, not the broken disk version of command.trn.
+    let peer = nested.join("checks/peer.trn");
+    let peer_text = "namespace nested\nfunction test-peer;\n    _ = run;\n";
+    fs::write(&peer, peer_text).unwrap();
+    assert_eq!(session.open(&uri(&peer), peer_text), json!([]));
+    let updated = session.references(&test, 4);
+    assert!(
+        updated["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|site| site["uri"] == uri(&peer)),
+        "{updated}"
+    );
     session.shutdown();
 }
 
@@ -180,14 +205,16 @@ fn adding_an_external_folder_does_not_authorize_its_consumers() {
     let link = root.join("linked");
     symlink(&external, &link).unwrap();
     let mut session = Session::start(json!({
-        "rootUri":uri(&root), "initializationOptions":{"allowConsumerExecution":"workspace"}
+        "rootUri":uri(&root), "initializationOptions":{
+            "allowConsumerExecution":"workspace", "reportNavigationErrors":true
+        }
     }));
     let local = uri(&root.join("src/main.trn"));
     assert_eq!(session.open(&local, MAIN), json!([]));
     assert!(root.join("request.json").is_file());
     session.notify(
         "workspace/didChangeWorkspaceFolders",
-        json!({"event":{
+        &json!({"event":{
             "added":[{"name":"neighbor","uri":uri(&external)}],"removed":[]
         }}),
     );
@@ -199,7 +226,7 @@ fn adding_an_external_folder_does_not_authorize_its_consumers() {
     assert!(refs["error"]["message"].as_str().unwrap().contains("S2060"));
     let symbols = session.request(
         "textDocument/documentSymbol",
-        json!({"textDocument":{"uri":main}}),
+        &json!({"textDocument":{"uri":main}}),
     );
     assert!(
         symbols["result"]
@@ -210,7 +237,7 @@ fn adding_an_external_folder_does_not_authorize_its_consumers() {
     );
     let generated = session.request(
         "terrane/generatedRust",
-        json!({
+        &json!({
             "textDocument":{"uri":main},"position":{"line":5,"character":8}
         }),
     );
@@ -234,4 +261,138 @@ fn initial_folder_alone_does_not_grant_execution() {
     assert_eq!(diagnostics[0]["code"], "S2060", "{diagnostics}");
     session.shutdown();
     assert!(!fixture.0.join("request.json").exists());
+}
+
+#[test]
+fn opening_only_the_source_directory_does_not_authorize_its_parent() {
+    let fixture = fresh_fixture();
+    package(&fixture.0);
+    let src = fixture.0.join("src");
+    let mut session = Session::start(json!({
+        "rootUri":uri(&src), "initializationOptions":{"allowConsumerExecution":"workspace"}
+    }));
+    let diagnostics = session.open(&uri(&src.join("main.trn")), MAIN);
+    assert_eq!(diagnostics[0]["code"], "S2060", "{diagnostics}");
+    session.shutdown();
+    assert!(!fixture.0.join("request.json").exists());
+}
+
+#[test]
+fn navigation_blockers_are_diagnostics_unless_the_client_requests_errors() {
+    let fixture = fresh_fixture();
+    let src = fixture.0.join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(
+        fixture.0.join("package.toml"),
+        "package = 'app'\n[namespaces]\napp = 'src'\n",
+    )
+    .unwrap();
+    let text = "namespace app\nfunction main;\n    _ = run;\n";
+    fs::write(src.join("main.trn"), text).unwrap();
+    let main = uri(&src.join("main.trn"));
+    let position = json!({"textDocument":{"uri":main},"position":{"line":2,"character":8}});
+    for broken in ["return missing-name", "return 'unfinished"] {
+        fs::write(
+            src.join("helper.trn"),
+            format!("namespace app\nfunction run int;\n    {broken}\n"),
+        )
+        .unwrap();
+        for report in [false, true] {
+            let mut options = json!({"allowConsumerExecution":true});
+            if report {
+                options["reportNavigationErrors"] = json!(true);
+            }
+            let mut session = Session::start(json!({"initializationOptions":options}));
+            let diagnostics = session.open(&main, text);
+            let blocker = diagnostics[0]["message"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap();
+            assert!(blocker.contains("helper.trn"), "{diagnostics}");
+            for response in [
+                session.request("textDocument/definition", &position),
+                session.request("textDocument/implementation", &position),
+                session.references(&main, 2),
+            ] {
+                if report {
+                    assert_eq!(response["error"]["code"], -32803, "{response}");
+                    assert!(
+                        response["error"]["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains(blocker),
+                        "{response}"
+                    );
+                } else {
+                    assert_eq!(response.get("result"), Some(&Value::Null), "{response}");
+                }
+            }
+            session.shutdown();
+        }
+    }
+}
+
+#[test]
+fn dependency_overlay_keeps_its_own_navigation_and_diagnostics() {
+    let fixture = fresh_fixture();
+    let app = fixture.0.join("app");
+    let library = fixture.0.join("library");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::create_dir_all(app.join("tests/unit")).unwrap();
+    fs::create_dir_all(library.join("src")).unwrap();
+    fs::write(
+        app.join("package.toml"),
+        concat!(
+            "package = 'app'\n[namespaces]\napp = 'src'\n",
+            "[terrane-dependencies.example.library]\npath = '../library'\n",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        library.join("package.toml"),
+        concat!(
+            "package = 'example/library'\nartifact = 'library'\n",
+            "[namespaces]\n'example/library' = 'src'\n",
+        ),
+    )
+    .unwrap();
+    let library_path = library.join("src/library.trn");
+    let overlay = "namespace example/library\npublic function answer int;\n    return 42\nfunction local;\n    _ = answer;\n";
+    fs::write(&library_path, overlay.replace("answer", "disk-answer")).unwrap();
+    let text =
+        "namespace app\nfrom /example/library import answer\nfunction main;\n    _ = answer;\n";
+    let main_path = app.join("src/main.trn");
+    fs::write(&main_path, text).unwrap();
+    let broken = "namespace app\nfunction test-broken;\n    _ = missing-name;\n";
+    let test_path = app.join("tests/unit/case.trn");
+    fs::write(&test_path, broken).unwrap();
+    let lib = uri(&library_path);
+    let main = uri(&main_path);
+    let mut session = Session::start(json!({}));
+    assert_eq!(session.open(&lib, overlay), json!([]));
+    let original = session.references(&lib, 4);
+    let sites = original["result"].as_array().unwrap();
+    assert_eq!(sites.len(), 2, "{original}");
+    assert!(sites.iter().all(|site| site["uri"] == lib));
+    assert_eq!(session.open(&main, text), json!([]));
+    let definition = session.request(
+        "textDocument/definition",
+        &json!({
+            "textDocument":{"uri":main},"position":{"line":3,"character":8}
+        }),
+    );
+    assert_eq!(definition["result"]["uri"], lib, "{definition}");
+    assert_eq!(session.references(&lib, 4)["result"], original["result"]);
+    let diagnostics = session.open(&uri(&test_path), broken);
+    assert!(
+        diagnostics[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("missing-name"),
+        "{diagnostics}"
+    );
+    assert_eq!(session.references(&lib, 4)["result"], original["result"]);
+    session.shutdown();
 }

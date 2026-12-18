@@ -30,8 +30,11 @@ security:
   limitations:
     - This checks the package requesting execution, not the executable or its effects. Consumers are not sandboxed. This is not protection against concurrent path replacement.
     - Boolean true explicitly grants session-wide permission. Workspace mode retains its initial grant until the server exits, even when a folder is removed.
+    - Opening only pkg/src does not authorize consumers declared in pkg/package.toml. The manifest is above the initial root, even though the open source file is inside it.
   guidance: |-
     Leave consumer execution off when opening untrusted projects. Select workspace mode only for trusted initial roots and restart the server to change that grant.
+
+    This repository's OMP configuration deliberately opts into workspace mode so navigation can resolve generated declarations in nested projects. Starting it at the repository root trusts ignored checkouts under projects/ and packages/ too. Use a narrower trusted root or disable consumer execution if you do not trust all of those packages. The server uses the initial folders sent by the client, not the location of a root marker.
   review:
     considerations:
       - Preserve canonical manifest identity across overlays, testing tiers and symlinks. Exercise nested and unrelated folders, including generated Rust requests, without running an external checkout's consumer.
@@ -39,6 +42,9 @@ security:
     - path: crates/terrane-language-server/src/analysis.rs
       role: enforcement
       detail: Resolves the initial grant and tests the selected package manifest before preparing snapshots.
+    - path: .omp/lsp.json
+      role: dependency
+      detail: Opts this development checkout into workspace-scoped consumer execution.
     - path: crates/terrane-language-server/src/lib.rs
       role: dependency
       detail: Resolves canonical manifests, receives folder changes and shares snapshots between matching open documents.

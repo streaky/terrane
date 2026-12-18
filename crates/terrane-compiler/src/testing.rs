@@ -73,6 +73,19 @@ impl TestConfiguration {
             profile,
         }
     }
+
+    /// Identify candidate overlays for a test document without loading its siblings.
+    /// The selected tier's file discovery still validates membership and containment.
+    #[must_use]
+    pub fn tier_for_source(&self, relative_path: &Path) -> Option<TestTier> {
+        if self.suite.is_some() || relative_path.extension()? != "trn" {
+            return None;
+        }
+        self.roots.iter().find_map(|(&tier, root)| {
+            let suffix = relative_path.strip_prefix(root).ok()?;
+            (!suffix.components().any(|part| part.as_os_str() == ".trn")).then_some(tier)
+        })
+    }
 }
 
 /// A production package plus independently compiled test-tier packages.
@@ -126,85 +139,133 @@ impl TestPackage {
     ///
     /// Returns package, manifest, containment, or source-read diagnostics.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, Vec<PackageLoadError>> {
-        Self::from_package(Package::load_for_testing(path.as_ref())?)
-    }
-
-    pub(crate) fn from_package(package: Package) -> Result<Self, Vec<PackageLoadError>> {
-        let root = package.root.clone();
-        let configuration = package.testing.clone();
-
-        let mut paths = BTreeMap::<PathBuf, TestTier>::new();
-        let mut errors = Vec::new();
-        for (tier, relative_root) in &configuration.roots {
-            let absolute_root = root.join(relative_root);
-            if absolute_root.exists() {
-                discover_test_files(&absolute_root, &root, *tier, &mut paths, &mut errors);
-            }
-        }
-        for unit in &package.units {
-            if let Some((_, tier)) = paths.get_key_value(&unit.relative_path) {
-                errors.push(test_load_error(
-                    unit.source.path().to_path_buf(),
-                    format!(
-                        "{} test source is also included in the production namespace roots",
-                        tier.name()
-                    ),
-                ));
-            }
-        }
-        let first_test_id = package.next_source_id();
-        let mut tier_units = BTreeMap::<TestTier, Vec<SourceUnit>>::new();
-        for (offset, (relative_path, tier)) in paths.into_iter().enumerate() {
-            let source_path = root.join(&relative_path);
-            let Some(source_id) = u32::try_from(offset)
-                .ok()
-                .and_then(|offset| first_test_id.checked_add(offset))
-            else {
-                errors.push(test_load_error(
-                    source_path,
-                    "package has too many test sources".to_owned(),
-                ));
-                continue;
-            };
-            match fs::read_to_string(&source_path) {
-                Ok(source) => {
-                    tier_units.entry(tier).or_default().push(SourceUnit {
-                        relative_path,
-                        source: SourceFile::new(source_id, source_path, source),
-                        expected_namespace: None,
-                        prelude: package.prelude,
-                        role: match tier {
-                            TestTier::Unit => crate::SourceRole::UnitTest,
-                            TestTier::Integration => crate::SourceRole::IntegrationTest,
-                            TestTier::EndToEnd => crate::SourceRole::EndToEndTest,
-                        },
-                    });
-                }
-                Err(error) => errors.push(test_load_error(
-                    source_path,
-                    format!("cannot read test source: {error}"),
-                )),
-            }
-        }
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-        let tier_packages = tier_units
+        let package = Package::load_for_testing(path.as_ref())?;
+        let tier_packages = test_units(&package, None, &mut BTreeMap::new())?
             .into_iter()
             .map(|(tier, units)| {
                 let mut tier_package = package.clone();
-                tier_package.profile = configuration.profile.clone();
-                tier_package.purpose = crate::PackagePurpose::Testing;
-                tier_package.units.extend(units);
+                attach_tests(&mut tier_package, units);
                 (tier, tier_package)
             })
             .collect();
         Ok(Self {
+            configuration: package.testing.clone(),
             package,
-            configuration,
             tier_packages,
         })
     }
+}
+
+pub(crate) fn attach_tooling_tier(
+    package: &mut Package,
+    overlays: &mut BTreeMap<PathBuf, SourceFile>,
+) -> Result<(), Vec<PackageLoadError>> {
+    let missing_tier = || {
+        vec![test_load_error(
+            package.root.join(crate::MANIFEST_FILE_NAME),
+            "testing snapshot requires a source in a configured test tier".to_owned(),
+        )]
+    };
+    let tier = overlays
+        .keys()
+        .find_map(|path| {
+            package
+                .testing
+                .tier_for_source(path.strip_prefix(&package.root).ok()?)
+        })
+        .ok_or_else(missing_tier)?;
+    let units = test_units(package, Some(tier), overlays)?
+        .remove(&tier)
+        .ok_or_else(missing_tier)?;
+    attach_tests(package, units);
+    Ok(())
+}
+
+fn attach_tests(package: &mut Package, units: Vec<SourceUnit>) {
+    package.profile = package.testing.profile.clone();
+    package.purpose = crate::PackagePurpose::Testing;
+    package.units.extend(units);
+}
+
+fn test_units(
+    package: &Package,
+    selected: Option<TestTier>,
+    overlays: &mut BTreeMap<PathBuf, SourceFile>,
+) -> Result<BTreeMap<TestTier, Vec<SourceUnit>>, Vec<PackageLoadError>> {
+    let root = &package.root;
+    let mut paths = BTreeMap::<PathBuf, TestTier>::new();
+    let mut errors = Vec::new();
+    for (tier, relative_root) in &package.testing.roots {
+        // Overlapping roots must still diagnose a file assigned to two tiers.
+        if let Some(selected) = selected {
+            let target = &package.testing.roots[&selected];
+            if !target.starts_with(relative_root) && !relative_root.starts_with(target) {
+                continue;
+            }
+        }
+        let absolute_root = root.join(relative_root);
+        if absolute_root.exists() {
+            discover_test_files(&absolute_root, root, *tier, &mut paths, &mut errors);
+        }
+    }
+    for unit in &package.units {
+        if let Some((_, tier)) = paths.get_key_value(&unit.relative_path) {
+            errors.push(test_load_error(
+                unit.source.path().to_path_buf(),
+                format!(
+                    "{} test source is also included in the production namespace roots",
+                    tier.name()
+                ),
+            ));
+        }
+    }
+    let first_test_id = package.next_source_id();
+    let mut tier_units = BTreeMap::<TestTier, Vec<SourceUnit>>::new();
+    for (offset, (relative_path, tier)) in paths.into_iter().enumerate() {
+        if selected.is_some_and(|selected| selected != tier) {
+            continue;
+        }
+        let source_path = root.join(&relative_path);
+        let Some(source_id) = u32::try_from(offset)
+            .ok()
+            .and_then(|offset| first_test_id.checked_add(offset))
+        else {
+            errors.push(test_load_error(
+                source_path,
+                "package has too many test sources".to_owned(),
+            ));
+            continue;
+        };
+        let source = if let Some(overlay) = overlays.remove(&source_path) {
+            overlay.with_id(source_id)
+        } else {
+            match fs::read_to_string(&source_path) {
+                Ok(text) => SourceFile::new(source_id, source_path, text),
+                Err(error) => {
+                    errors.push(test_load_error(
+                        source_path,
+                        format!("cannot read test source: {error}"),
+                    ));
+                    continue;
+                }
+            }
+        };
+        tier_units.entry(tier).or_default().push(SourceUnit {
+            relative_path,
+            source,
+            expected_namespace: None,
+            prelude: package.prelude,
+            role: match tier {
+                TestTier::Unit => crate::SourceRole::UnitTest,
+                TestTier::Integration => crate::SourceRole::IntegrationTest,
+                TestTier::EndToEnd => crate::SourceRole::EndToEndTest,
+            },
+        });
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok(tier_units)
 }
 
 #[expect(

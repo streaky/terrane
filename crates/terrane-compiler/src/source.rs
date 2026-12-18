@@ -41,6 +41,11 @@ impl SourceFile {
     pub const fn id(&self) -> u32 {
         self.id
     }
+    pub(crate) fn with_id(mut self, id: u32) -> Self {
+        self.id = id;
+        self
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path

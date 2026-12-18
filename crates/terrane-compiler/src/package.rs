@@ -544,69 +544,47 @@ impl Package {
             library_source_ids: BTreeSet::new(),
         };
         compose_package_dependencies(manifest_path, &mut package)?;
+        let mut overlays = external_units
+            .into_iter()
+            .map(|unit| (unit.source.path().to_path_buf(), unit.source))
+            .collect();
         if testing {
-            // Select the same isolated tier as `terrane test`, then apply editor
-            // overlays to its sources and the composed dependencies together.
-            let paths: BTreeSet<_> = external_units
-                .iter()
-                .map(|unit| unit.source.path())
-                .collect();
-            let tests = crate::testing::TestPackage::from_package(package)?;
-            package = tests
-                .tier_packages
-                .into_values()
-                .find(|tier| {
-                    tier.units.iter().any(|unit| {
-                        unit.role != SourceRole::Production && paths.contains(unit.source.path())
-                    })
-                })
-                .ok_or_else(|| {
-                    vec![PackageLoadError::unreadable(
-                        manifest_path.to_path_buf(),
-                        "testing snapshot requires a source in a configured test tier",
-                    )]
-                })?;
+            crate::testing::attach_tooling_tier(&mut package, &mut overlays)?;
         }
-        overlay_tooling_sources(&mut package, external_units)?;
+        overlay_tooling_sources(&mut package, overlays)?;
         Ok(package)
     }
 }
 
 fn overlay_tooling_sources(
     package: &mut Package,
-    overlays: Vec<SourceUnit>,
+    mut overlays: BTreeMap<PathBuf, SourceFile>,
 ) -> Result<(), Vec<PackageLoadError>> {
-    let mut errors = Vec::new();
-    for overlay in overlays {
-        let overlay_path = overlay
-            .source
-            .path()
-            .canonicalize()
-            .unwrap_or_else(|_| overlay.source.path().to_path_buf());
-        let Some(unit) = package.units.iter_mut().find(|unit| {
-            unit.source
-                .path()
-                .canonicalize()
-                .unwrap_or_else(|_| unit.source.path().to_path_buf())
-                == overlay_path
-        }) else {
-            errors.push(PackageLoadError::unreadable(
-                overlay.source.path().to_path_buf(),
+    for unit in &mut package.units {
+        if overlays.is_empty() {
+            return Ok(());
+        }
+        let path = unit.source.path();
+        let overlay = overlays.remove(path).or_else(|| {
+            let canonical = path.canonicalize().ok()?;
+            overlays.remove(&canonical)
+        });
+        if let Some(overlay) = overlay {
+            unit.source = overlay.with_id(unit.source.id());
+        }
+    }
+    if overlays.is_empty() {
+        return Ok(());
+    }
+    Err(overlays
+        .into_keys()
+        .map(|path| {
+            PackageLoadError::unreadable(
+                path,
                 "snapshot source is outside the composed package graph",
-            ));
-            continue;
-        };
-        unit.source = SourceFile::new(
-            unit.source.id(),
-            unit.source.path().to_path_buf(),
-            overlay.source.text().to_owned(),
-        );
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
+            )
+        })
+        .collect())
 }
 
 fn package_manifest_path(path: &Path) -> PathBuf {

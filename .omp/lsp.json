@@ -5,7 +5,10 @@
       "args": [],
       "fileTypes": [".trn"],
       "languageId": "terrane",
-      "initOptions": { "allowConsumerExecution": "workspace" },
+      "initOptions": {
+        "allowConsumerExecution": "workspace",
+        "reportNavigationErrors": true
+      },
       "rootMarkers": ["Cargo.toml"]
     }
   }
