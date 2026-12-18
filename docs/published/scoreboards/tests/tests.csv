@@ -21,9 +21,6 @@ id,target,kind,name,active
 20,conformance cases [terrane_compiler],nested,check/global-write-string,1
 21,conformance cases [terrane_compiler],nested,check/global-write-typed-mismatch,1
 22,conformance cases [terrane_compiler],nested,check/global-write-variable,1
-23,conformance cases [terrane_compiler],nested,check/implicit-ref-binary-rejected,0
-24,conformance cases [terrane_compiler],nested,check/implicit-ref-call-result-rejected,0
-25,conformance cases [terrane_compiler],nested,check/implicit-ref-literal-rejected,0
 26,conformance cases [terrane_compiler],nested,check/inexact-floating-constant,1
 27,conformance cases [terrane_compiler],nested,check/inferred-public-effects,1
 28,conformance cases [terrane_compiler],nested,check/invalid-float-math-receiver,1
@@ -1039,7 +1036,6 @@ id,target,kind,name,active
 1053,conformance cases [terrane_compiler],nested,reject/reserved-this-inferred,1
 1054,conformance cases [terrane_compiler],nested,reject/resource-owning-append-unknown-name,1
 1055,conformance cases [terrane_compiler],nested,reject/resource-owning-borrowed-map-removal,1
-1056,conformance cases [terrane_compiler],nested,reject/resource-owning-by-value-iteration,0
 1057,conformance cases [terrane_compiler],nested,reject/resource-owning-call-transfer-use-after,1
 1058,conformance cases [terrane_compiler],nested,reject/resource-owning-class-transfer-use-after,1
 1059,conformance cases [terrane_compiler],nested,reject/resource-owning-constructor-transfer,1
@@ -4141,3 +4137,11 @@ id,target,kind,name,active
 4160,tests/contracts.rs [contracts],libtest,yaml_event_spans_preserve_properties_quotes_and_block_boundaries,1
 4161,tests/contracts.rs [contracts],libtest,yaml_events_locate_invalid_utf8_after_checking_the_valid_prefix,1
 4162,tests/contracts.rs [contracts],libtest,yaml_events_report_the_flow_nesting_ceiling_as_a_limit,1
+4163,tests/protocol.rs [protocol],libtest,workspace::adding_an_external_folder_does_not_authorize_its_consumers,1
+4164,tests/protocol.rs [protocol],libtest,workspace::dependency_overlay_keeps_its_own_navigation_and_diagnostics,1
+4165,tests/protocol.rs [protocol],libtest,workspace::initial_folder_alone_does_not_grant_execution,1
+4166,tests/protocol.rs [protocol],libtest,workspace::navigation_blockers_are_diagnostics_unless_the_client_requests_errors,1
+4167,tests/protocol.rs [protocol],libtest,workspace::nested_folders_resolve_generated_sources_and_isolate_test_overlays,1
+4168,tests/protocol.rs [protocol],libtest,workspace::opening_only_the_source_directory_does_not_authorize_its_parent,1
+4169,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::testing_snapshot_requires_exactly_one_manifest_tier,1
+4170,unittests src/lib.rs [terrane_language_server],libtest,tests::navigation_without_a_diagnostic_does_not_claim_an_edit,1
