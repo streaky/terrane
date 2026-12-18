@@ -3,6 +3,10 @@ use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+#[path = "protocol/workspace.rs"]
+mod workspace;
+
 fn send(stdin: &mut ChildStdin, message: &Value) {
     let body = message.to_string();
     write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
@@ -607,12 +611,12 @@ impl Drop for NativeFixture {
     }
 }
 
-fn stage_native_fixture(source: &str, files: &[&str]) -> NativeFixture {
+fn fresh_fixture() -> NativeFixture {
     use std::{fs, path::Path};
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
     fs::create_dir_all(root).unwrap();
     let pid = std::process::id();
-    let fixture = (0..)
+    (0..)
         .find_map(|attempt| {
             let path = root.join(format!("terrane-lsp-native-{pid}-{attempt}"));
             match fs::create_dir(&path) {
@@ -621,7 +625,12 @@ fn stage_native_fixture(source: &str, files: &[&str]) -> NativeFixture {
                 Err(error) => panic!("cannot stage native fixture at {}: {error}", path.display()),
             }
         })
-        .unwrap();
+        .unwrap()
+}
+
+fn stage_native_fixture(source: &str, files: &[&str]) -> NativeFixture {
+    use std::{fs, path::Path};
+    let fixture = fresh_fixture();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/conformance")
         .join(source);

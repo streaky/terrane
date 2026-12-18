@@ -463,6 +463,7 @@ impl Package {
         manifest_path: &Path,
         manifest_text: &str,
         units: Vec<SourceUnit>,
+        testing: bool,
     ) -> Result<Self, Vec<PackageLoadError>> {
         let manifest = parse_manifest(manifest_path, manifest_text)?;
         let root = manifest_path
@@ -543,46 +544,47 @@ impl Package {
             library_source_ids: BTreeSet::new(),
         };
         compose_package_dependencies(manifest_path, &mut package)?;
-        overlay_tooling_sources(&mut package, external_units)?;
+        let mut overlays = external_units
+            .into_iter()
+            .map(|unit| (unit.source.path().to_path_buf(), unit.source))
+            .collect();
+        if testing {
+            crate::testing::attach_tooling_tier(&mut package, &mut overlays)?;
+        }
+        overlay_tooling_sources(&mut package, overlays)?;
         Ok(package)
     }
 }
 
 fn overlay_tooling_sources(
     package: &mut Package,
-    overlays: Vec<SourceUnit>,
+    mut overlays: BTreeMap<PathBuf, SourceFile>,
 ) -> Result<(), Vec<PackageLoadError>> {
-    let mut errors = Vec::new();
-    for overlay in overlays {
-        let overlay_path = overlay
-            .source
-            .path()
-            .canonicalize()
-            .unwrap_or_else(|_| overlay.source.path().to_path_buf());
-        let Some(unit) = package.units.iter_mut().find(|unit| {
-            unit.source
-                .path()
-                .canonicalize()
-                .unwrap_or_else(|_| unit.source.path().to_path_buf())
-                == overlay_path
-        }) else {
-            errors.push(PackageLoadError::unreadable(
-                overlay.source.path().to_path_buf(),
+    for unit in &mut package.units {
+        if overlays.is_empty() {
+            return Ok(());
+        }
+        let path = unit.source.path();
+        let overlay = overlays.remove(path).or_else(|| {
+            let canonical = path.canonicalize().ok()?;
+            overlays.remove(&canonical)
+        });
+        if let Some(overlay) = overlay {
+            unit.source = overlay.with_id(unit.source.id());
+        }
+    }
+    if overlays.is_empty() {
+        return Ok(());
+    }
+    Err(overlays
+        .into_keys()
+        .map(|path| {
+            PackageLoadError::unreadable(
+                path,
                 "snapshot source is outside the composed package graph",
-            ));
-            continue;
-        };
-        unit.source = SourceFile::new(
-            unit.source.id(),
-            unit.source.path().to_path_buf(),
-            overlay.source.text().to_owned(),
-        );
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
+            )
+        })
+        .collect())
 }
 
 fn package_manifest_path(path: &Path) -> PathBuf {

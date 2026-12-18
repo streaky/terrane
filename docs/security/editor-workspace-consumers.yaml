@@ -1,0 +1,63 @@
+format: 1
+id: editor.workspace-consumers
+kind: security-contract
+surface: null
+lifecycle:
+  status: current
+  stability: experimental
+  since: "0.1"
+  deprecated-since: null
+  removed-in: null
+  replacement: null
+documentation:
+  status: complete
+  title: Workspace-scoped editor consumer execution
+  title-style: text
+  summary: Opening files and adding workspace folders do not extend the initial grant to run package consumers.
+  tags: [security, tooling, editor]
+  sections: []
+  see-also: []
+security:
+  audiences: [core, application]
+  invariant: |-
+    The language server denies consumer execution by default. In workspace mode, it grants execution only for a canonical package manifest under a resolved local directory from initialization. Later folder changes cannot enlarge that set. Ordinary analysis and generated Rust navigation make the same decision; edit previews inherit the snapshot's permission.
+  threats:
+    - A client can add an unrelated checkout to navigate a document. Its package must not gain permission to run a command merely from that notification.
+    - A symlink inside the initial workspace or a shared directory-name prefix must not authorize an external manifest.
+  assumptions:
+    - The client and its initialization settings are trusted. The user trusts the complete contents of the initial roots, including nested checkouts, and all tools, dependencies and inputs selected by those packages.
+    - The filesystem remains stable during discovery, preparation and execution.
+  limitations:
+    - This checks the package requesting execution, not the executable or its effects. Consumers are not sandboxed. This is not protection against concurrent path replacement.
+    - Boolean true explicitly grants session-wide permission. Workspace mode retains its initial grant until the server exits, even when a folder is removed.
+    - Opening only pkg/src does not authorize consumers declared in pkg/package.toml. The manifest is above the initial root, even though the open source file is inside it.
+  guidance: |-
+    Leave consumer execution off when opening untrusted projects. Select workspace mode only for trusted initial roots and restart the server to change that grant.
+
+    This repository's OMP configuration deliberately opts into workspace mode so navigation can resolve generated declarations in nested projects. Starting it at the repository root trusts ignored checkouts under projects/ and packages/ too. Use a narrower trusted root or disable consumer execution if you do not trust all of those packages. The server uses the initial folders sent by the client, not the location of a root marker.
+  review:
+    considerations:
+      - Preserve canonical manifest identity across overlays, testing tiers and symlinks. Exercise nested and unrelated folders, including generated Rust requests, without running an external checkout's consumer.
+  files:
+    - path: crates/terrane-language-server/src/analysis.rs
+      role: enforcement
+      detail: Resolves the initial grant and tests the selected package manifest before preparing snapshots.
+    - path: .omp/lsp.json
+      role: dependency
+      detail: Opts this development checkout into workspace-scoped consumer execution.
+    - path: crates/terrane-language-server/src/lib.rs
+      role: dependency
+      detail: Resolves canonical manifests, receives folder changes and shares snapshots between matching open documents.
+    - path: crates/terrane-compiler/src/tooling.rs
+      role: dependency
+      detail: Carries the permission into snapshot preparation and edit previews.
+    - path: crates/terrane-compiler/src/compiler.rs
+      role: dependency
+      detail: Rejects configured consumers before execution when permission is absent.
+    - path: crates/terrane-language-server/tests/protocol/workspace.rs
+      role: evidence
+      detail: Exercises real command consumers, test overlays, nested folders and a symlink into an added external checkout over stdio.
+provenance:
+  specification: []
+  conformance: []
+  compiler: null

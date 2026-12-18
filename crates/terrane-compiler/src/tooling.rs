@@ -1961,16 +1961,17 @@ fn snapshot_package(
                 unit
             })
             .collect();
-        return Package::from_tooling_sources(&path, &manifest.text, units).map_err(|errors| {
-            ProtocolError::new(
-                "invalid-manifest",
-                errors
-                    .into_iter()
-                    .map(|error| error.diagnostic.message)
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            )
-        });
+        return Package::from_tooling_sources(&path, &manifest.text, units, options.testing)
+            .map_err(|errors| {
+                ProtocolError::new(
+                    "invalid-manifest",
+                    errors
+                        .into_iter()
+                        .map(|error| error.diagnostic.message)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                )
+            });
     }
     let capabilities =
         (!options.capabilities.is_empty()).then(|| options.capabilities.iter().cloned().collect());
@@ -5677,6 +5678,85 @@ mod tests {
                 ),
         ] {
             assert!(query(&source).is_null(), "{source}");
+        }
+    }
+
+    #[test]
+    fn testing_snapshot_requires_exactly_one_manifest_tier() {
+        let directory = TemporaryDirectory::new("tooling-test-tier");
+        let root = directory.path();
+        for path in ["src", "checks", "tests/integration"] {
+            fs::create_dir_all(root.join(path)).unwrap();
+        }
+        let input = |path: &str, text: &str| SourceInput {
+            uri: path_uri(&root.join(path)),
+            text: text.to_owned(),
+        };
+        let manifest = input(
+            "package.toml",
+            concat!(
+                "package = 'example'\n[namespaces]\napp = 'src'\n",
+                "[testing]\nunit = 'checks'\n[testing.profile]\nname = 'unit-profile'\n",
+            ),
+        );
+        let production = input("src/main.trn", "namespace app\nfunction main;\n");
+        let test = input(
+            "checks/case.trn",
+            "namespace app\nfunction test-overlay;\n    _ = answer;\n",
+        );
+        let other = input(
+            "tests/integration/case.trn",
+            "namespace other\nfunction test-other;\n",
+        );
+        // Neither a supplied overlay nor an unrelated tier may require readable disk text.
+        fs::write(root.join("checks/case.trn"), [0xff]).unwrap();
+        fs::write(root.join("tests/integration/case.trn"), [0xff]).unwrap();
+        fs::write(
+            root.join("checks/helper.trn"),
+            "namespace app\nfunction answer int;\n    return 42\n",
+        )
+        .unwrap();
+        let mut engine = ToolingEngine::default();
+        let options = SnapshotOptions {
+            semantic: true,
+            testing: true,
+            ..SnapshotOptions::default()
+        };
+        let snapshot = engine
+            .open_snapshot(
+                vec![production.clone(), test.clone()],
+                Some(manifest.clone()),
+                None,
+                options.clone(),
+            )
+            .unwrap();
+        assert_eq!(snapshot.profile, "unit-profile");
+        let Availability::Known(definition) = engine
+            .definition(
+                &snapshot.snapshot_id,
+                &test.uri,
+                test.text.find("answer").unwrap(),
+            )
+            .unwrap()
+        else {
+            panic!("test overlay must see the unopened helper in its own tier");
+        };
+        assert_eq!(definition.uri, path_uri(&root.join("checks/helper.trn")));
+        for (sources, message) in [
+            (
+                vec![production.clone(), test, other],
+                "outside the composed package graph",
+            ),
+            (
+                vec![production],
+                "requires a source in a configured test tier",
+            ),
+        ] {
+            let error = engine
+                .open_snapshot(sources, Some(manifest.clone()), None, options.clone())
+                .unwrap_err();
+            assert_eq!(error.code, "invalid-manifest");
+            assert!(error.message.contains(message), "{error:?}");
         }
     }
 
