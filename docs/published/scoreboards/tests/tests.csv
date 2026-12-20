@@ -4145,3 +4145,20 @@ id,target,kind,name,active
 4168,tests/protocol.rs [protocol],libtest,workspace::opening_only_the_source_directory_does_not_authorize_its_parent,1
 4169,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::testing_snapshot_requires_exactly_one_manifest_tier,1
 4170,unittests src/lib.rs [terrane_language_server],libtest,tests::navigation_without_a_diagnostic_does_not_claim_an_edit,1
+4171,tests/compilation_cache.rs [compilation_cache],libtest,alternating_package_aliases_reuse_only_their_own_diagnostics,1
+4172,tests/consumer_tools.rs [consumer_tools],libtest,editor_and_build_reuse_nested_tools_across_environments,1
+4173,tests/consumer_tools.rs [consumer_tools],libtest,git_consumer_and_nested_tools_rebuild_offline_without_changing_sources,1
+4174,tests/consumer_tools.rs [consumer_tools],libtest,shared_host_tool_runs_concurrently_with_provider_cargo_config,1
+4175,tests/shared_cache.rs [shared_cache],libtest,applications_with_equal_role_names_cannot_swap_binaries,1
+4176,tests/shared_cache.rs [shared_cache],libtest,competing_compilers_wait_then_reuse_one_result,1
+4177,tests/shared_cache.rs [shared_cache],libtest,configured_location_overrides_and_safe_collection,1
+4178,tests/shared_cache.rs [shared_cache],libtest,due_collection_finishes_after_a_short_lived_invocation,1
+4179,tests/shared_cache.rs [shared_cache],libtest,native_builds_bypass_a_busy_directory_then_reuse_it,1
+4180,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::resolution::tests::shared_replay_across_processes,1
+4181,unittests src/lib.rs [terrane_compiler],libtest,semantics::analysis::check_batch_tests::disk_parse_across_roots_and_overlays,1
+4182,unittests src/lib.rs [terrane_compiler],libtest,semantics::parallel::tests::errors_stop_claims_and_keep_source_order,1
+4183,unittests src/lib.rs [terrane_compiler],libtest,syntax::snapshot::malformed_call_is_reparsed_and_replaced,1
+4184,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::editor_outputs_never_persist_even_when_reopened,1
+4185,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::snapshot_reuse_respects_disk_and_overlay_origins,1
+4186,unittests src/lib.rs [terrane_language_server],libtest,tests::nested_overlays_keep_their_consumer_owner,1
+4187,tests/compilation_cache.rs [compilation_cache],libtest,shared_preparation_rechecks_each_case,1
