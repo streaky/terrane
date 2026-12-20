@@ -19,7 +19,19 @@ impl Package {
             "package = 'cache-test'\nprelude = false\n[namespaces]\napp = 'src'\n",
         )
         .unwrap();
-        Self(root)
+        Self(root.canonicalize().unwrap())
+    }
+    fn native_fixture(case: &str) -> Self {
+        // Run and inspect the same spelling: `../..` and symlink aliases
+        // deliberately have their own snapshots. Rustdoc masks host /tmp.
+        let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = workspace.join("target").join(format!(
+            "native-compilation-cache-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        copy_fixture(&workspace.join("tests/conformance/run").join(case), &root);
+        Self(root.canonicalize().unwrap())
     }
     fn build(&self) -> Output {
         Command::new(env!("CARGO_BIN_EXE_terrane"))
@@ -49,15 +61,7 @@ impl Package {
     }
     fn snapshots(&self) -> PathBuf {
         use terrane_compiler::shared_cache::{Kind, directory};
-        directory(
-            Kind::Phase,
-            self.0
-                .canonicalize()
-                .unwrap()
-                .as_os_str()
-                .as_encoded_bytes(),
-        )
-        .unwrap()
+        directory(Kind::Phase, self.0.as_os_str().as_encoded_bytes()).unwrap()
     }
     fn cache_stamp(&self, name: &str) -> std::time::SystemTime {
         fs::metadata(self.snapshots().join(format!("{name}.json")))
@@ -277,16 +281,7 @@ fn copy_fixture(source: &std::path::Path, destination: &std::path::Path) {
 
 #[test]
 fn native_generic_contracts_survive_projection_cache_reloads() {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let package = Package(workspace.join("target").join(format!(
-        "native-generic-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
-    copy_fixture(
-        &workspace.join("tests/conformance/run/native-generic-executor"),
-        &package.0,
-    );
+    let package = Package::native_fixture("native-generic-executor");
     let accepted = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
     let expected_output = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     let implicit_reference = r"namespace app
@@ -367,15 +362,7 @@ function main;
 #[test]
 fn native_receiver_predicates_survive_projection_cache_reloads() {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let package = Package(workspace.join("target").join(format!(
-        "native-receiver-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
-    copy_fixture(
-        &workspace.join("tests/conformance/run/projected-concrete-trait-operations"),
-        &package.0,
-    );
+    let package = Package::native_fixture("projected-concrete-trait-operations");
     let accepted = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
     let expected_output = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     let rejected =
@@ -416,16 +403,7 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
 
 #[test]
 fn native_borrowed_literals_survive_projection_cache_reloads() {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let package = Package(workspace.join("target").join(format!(
-        "native-literal-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
-    copy_fixture(
-        &workspace.join("tests/conformance/run/native-borrowed-future"),
-        &package.0,
-    );
+    let package = Package::native_fixture("native-borrowed-future");
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     for _ in 0..2 {
         let snapshots = package.snapshots();
@@ -437,19 +415,7 @@ fn native_borrowed_literals_survive_projection_cache_reloads() {
 }
 
 fn native_alias_package() -> Package {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Rustdoc sandbox fixtures must live below the workspace bind, not its private /tmp.
-    let root = workspace.join("target").join(format!(
-        "native-compilation-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let package = Package(root);
-    copy_fixture(
-        &workspace.join("tests/conformance/run/projected-native-alias-identity"),
-        &package.0,
-    );
-    package
+    Package::native_fixture("projected-native-alias-identity")
 }
 
 fn native_alias_owner(package: &Package) -> PathBuf {
