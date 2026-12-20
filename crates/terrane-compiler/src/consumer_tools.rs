@@ -67,6 +67,8 @@ pub(crate) struct Executable {
     pub(crate) path: PathBuf,
     pub(crate) identity: String,
     _snapshot: Option<fs::File>,
+    // Native dependencies can embed paths into the staged provider tree.
+    _workspace: Option<workspace::Workspace>,
 }
 
 fn executable_identity(path: &Path) -> std::io::Result<String> {
@@ -80,7 +82,7 @@ fn binary_identity(mut binary: &fs::File) -> std::io::Result<String> {
 }
 
 impl Executable {
-    fn snapshot(built: &Path) -> Result<Self, String> {
+    fn snapshot(built: &Path, workspace: Option<workspace::Workspace>) -> Result<Self, String> {
         use std::os::fd::AsRawFd as _;
 
         let identity = executable_identity(built).map_err(|error| error.to_string())?;
@@ -113,12 +115,13 @@ impl Executable {
             file
         };
         // Linux resolves the descriptor at exec, before closing it on exec.
-        // Pin exactly the verified inode without holding any cache lock in use.
+        // Pin exactly the verified inode without retaining a binary cache lock.
         let path = PathBuf::from(format!("/proc/self/fd/{}", snapshot.as_raw_fd()));
         Ok(Self {
             path,
             identity,
             _snapshot: Some(snapshot),
+            _workspace: workspace,
         })
     }
 }
@@ -152,6 +155,7 @@ impl ResolvedTool<'_> {
                     path,
                     identity,
                     _snapshot: None,
+                    _workspace: None,
                 })
             }
             Self::Buildable {
@@ -162,7 +166,7 @@ impl ResolvedTool<'_> {
             } => {
                 let mut package = load_buildable_package(owner, dependency, tool, manifest)?;
                 let _guard = BuildActionGuard::enter(manifest, owner)?;
-                let _workspace = workspace::prepare(&mut package).map_err(|error| {
+                let workspace = workspace::prepare(&mut package).map_err(|error| {
                     failure(owner, format!("cannot stage consumer tool: {error}"))
                 })?;
                 // Only the separately loaded, disk-backed tool may populate these caches.
@@ -173,6 +177,7 @@ impl ResolvedTool<'_> {
                         manifest
                             .parent()
                             .expect("canonical tool manifest has a parent"),
+                        workspace,
                     )
                 })
             }
@@ -406,6 +411,7 @@ fn build_host_executable(
     owner: &Package,
     package: &Package,
     source_root: &Path,
+    workspace: Option<workspace::Workspace>,
 ) -> Result<Executable, CompilationFailure> {
     let pinned = package.build_toolchain == crate::BuildToolchain::Pinned;
     let mut rustc = if pinned {
@@ -445,7 +451,7 @@ fn build_host_executable(
         .find_map(|line| line.strip_prefix("host: "))
         .ok_or_else(|| failure(owner, "rustc did not report its host target".to_owned()))?;
     terrane_rust_analysis::with_cargo_target(host, || {
-        build_host_executable_for_target(owner, package, source_root, host)
+        build_host_executable_for_target(owner, package, source_root, workspace, host)
     })
 }
 
@@ -453,6 +459,7 @@ fn build_host_executable_for_target(
     diagnostic_owner: &Package,
     package: &Package,
     source_root: &Path,
+    workspace: Option<workspace::Workspace>,
     host: &str,
 ) -> Result<Executable, CompilationFailure> {
     use crate::native_build::prepare_tool_cargo_command;
@@ -539,7 +546,7 @@ fn build_host_executable_for_target(
             ),
         ));
     }
-    Executable::snapshot(&executable).map_err(|error| {
+    Executable::snapshot(&executable, workspace).map_err(|error| {
         failure(
             diagnostic_owner,
             format!("cannot snapshot built consumer tool: {error}"),

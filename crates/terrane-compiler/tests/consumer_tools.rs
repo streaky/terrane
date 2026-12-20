@@ -60,7 +60,7 @@ fn response(identity: &str, source: &str) -> String {
     .to_string()
 }
 
-fn leaf_source(result_type: &str, value: &str) -> String {
+fn leaf_response(result_type: &str, value: &str) -> String {
     let generated = format!(
         "namespace generated/result\npublic function answer {result_type};\n    return {value}\n"
     );
@@ -69,9 +69,13 @@ fn leaf_source(result_type: &str, value: &str) -> String {
         "namespace generated/seed\npublic function response string;\n    return {}\n",
         source_literal(&generated_response)
     );
+    response("seed", &seed)
+}
+
+fn leaf_source(result_type: &str, value: &str) -> String {
     format!(
         "namespace leaf-tool\nfunction main;\n    print; {}\nmain\n",
-        source_literal(&response("seed", &seed))
+        source_literal(&leaf_response(result_type, value))
     )
 }
 
@@ -319,7 +323,37 @@ declarations = ["/consumer-app::main"]
 
 #[test]
 fn git_consumer_and_nested_tools_rebuild_offline_without_changing_sources() {
-    let (fixture, _) = transitive_fixture();
+    let (fixture, leaf_manifest) = transitive_fixture();
+    // The nested tool reads its response at run time from a local crate in the
+    // staged provider. A successful build alone cannot prove the path survives.
+    fixture.write(
+        "provider/leaf/package.toml",
+        &format!("{leaf_manifest}[rust-dependencies.terrane-leaf-resource]\nversion = '=0.1.0'\n"),
+    );
+    fixture.write(
+        "provider/leaf/.cargo/config.toml",
+        "[net]\noffline = true\n[patch.crates-io]\nterrane-leaf-resource = { path = 'resource' }\n",
+    );
+    fixture.write(
+        "provider/leaf/resource/Cargo.toml",
+        "[package]\nname = 'terrane-leaf-resource'\nversion = '0.1.0'\nedition = '2024'\n",
+    );
+    fixture.write(
+        "provider/leaf/resource/src/lib.rs",
+        r#"pub fn emit() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/response.json");
+    println!("{}", std::fs::read_to_string(path).unwrap());
+}
+"#,
+    );
+    fixture.write(
+        "provider/leaf/resource/response.json",
+        &leaf_response("int", "41"),
+    );
+    fixture.write(
+        "provider/leaf/src/main.trn",
+        "namespace leaf-tool\nfunction main;\n    rust\n        terrane_leaf_resource::emit();\n",
+    );
     let repository = fixture.0.join("provider");
     let provider = fs::read_to_string(repository.join("package.toml")).unwrap();
     fixture.write(
