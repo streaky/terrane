@@ -1,4 +1,4 @@
-use super::{Backend, Query, available, calls::item_for, failure};
+use super::{Admission, Backend, Query, available, calls::item_for, failure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -49,7 +49,7 @@ impl Backend {
                 let others = if include_dependants {
                     trace.phase("resolving-target");
                     let selected = self
-                        .run(query.clone(), move |query| {
+                        .run(query.clone(), Admission::Queue, move |query| {
                             query
                                 .engine()?
                                 .call_item_cancellable(
@@ -69,7 +69,7 @@ impl Backend {
                 } else {
                     Vec::new()
                 };
-                self.run(query, move |query| {
+                self.run(query, Admission::Queue, move |query| {
                     trace.phase(if include_tests {
                         "checking-callers-and-tests"
                     } else {

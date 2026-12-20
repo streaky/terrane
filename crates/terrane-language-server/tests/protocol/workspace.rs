@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use tower_lsp_server::ls_types::Uri;
 
+#[path = "admission.rs"]
+mod admission;
 #[path = "dispatch.rs"]
 mod dispatch;
 #[path = "freshness.rs"]

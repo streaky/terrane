@@ -1,4 +1,4 @@
-use super::{Backend, Query, available, failure};
+use super::{Admission, Backend, Query, available, failure};
 use crate::tooling_lsp_diagnostic;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,11 +55,12 @@ impl Backend {
     }
 
     /// Answer related questions against one overlay-consistent snapshot. `waitMs`
-    /// bounds preparation only; timing out leaves the shared worker running.
+    /// bounds preparation; zero also refuses to queue for a query worker.
     ///
     /// # Errors
-    /// Returns a request error for excessive bounds, a canceled query or an
-    /// out-of-date anchor. Errors specific to one item are returned in place.
+    /// Returns a request error for excessive bounds, a canceled query, an
+    /// out-of-date anchor or busy workers on a zero-wait request. Errors
+    /// specific to one item are returned in place.
     pub async fn batch_query(&self, mut params: BatchParams) -> Result<Value> {
         if params.items.len() > MAX_BATCH_ITEMS || params.diagnostics.len() > MAX_BATCH_ITEMS {
             return Err(Error::invalid_params(format!(
@@ -100,7 +101,12 @@ impl Backend {
                         .collect::<HashMap<_, _>>()
                 };
                 let query = self.query(uri.clone(), document, trace);
-                self.run(query, move |query| query.batch(params, versions))
+                let admission = if params.wait_ms == Some(0) {
+                    Admission::Immediate
+                } else {
+                    Admission::Queue
+                };
+                self.run(query, admission, move |query| query.batch(params, versions))
                     .await
             },
         )

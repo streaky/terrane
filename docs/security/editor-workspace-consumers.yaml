@@ -46,7 +46,7 @@ security:
       detail: Resolves the initial grant and tests the selected package manifest before preparing snapshots.
     - path: crates/terrane-compiler/src/tooling/navigation.rs
       role: enforcement
-      detail: Adds tests to the captured package and dependency graph with its original consumer permission, never a client-supplied grant or a separate suite.
+      detail: Adds live tests to the captured Terrane package and its Terrane dependencies with the original consumer permission, never a client-supplied grant or a separate suite. Rust projections still use current native inputs.
     - path: crates/terrane-language-server/src/navigation/calls.rs
       role: dependency
       detail: Checks the retained call item before refreshing an anchor and rechecks the production scope of open dependants after refresh.

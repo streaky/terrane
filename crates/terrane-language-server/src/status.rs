@@ -42,6 +42,15 @@ impl Default for Readiness {
 }
 
 impl Readiness {
+    // The documents write lock excludes the worker's transition from queued
+    // to running. Keep the queue position, but never reuse a running pass:
+    // it already owns the old text and reports progress against that edit.
+    pub(super) fn for_edit(previous: Option<&Document>) -> Arc<Self> {
+        previous
+            .filter(|doc| doc.readiness.pass.borrow().phase == Some("queued"))
+            .map_or_else(Arc::default, |doc| doc.readiness.clone())
+    }
+
     fn queue(&self) -> bool {
         self.pass.send_if_modified(|pass| {
             if pass.phase.is_some() {
@@ -210,27 +219,48 @@ impl Backend {
         })
     }
 
+    pub(super) fn queue_preparation(&self, uri: &Uri, tracker: &Arc<Readiness>) {
+        if tracker.queue() {
+            let backend = self.clone();
+            let uri = uri.clone();
+            let tracker = tracker.clone();
+            tokio::spawn(async move { backend.prepare_queued(uri, tracker).await });
+        }
+    }
+
     async fn prepare_queued(&self, uri: Uri, tracker: Arc<Readiness>) {
-        let _pass = PreparationGuard(tracker.clone());
+        let pass = PreparationGuard(tracker.clone());
         loop {
             let preparation = Arc::clone(&self.preparation).lock_owned().await;
-            // Each edit installs a fresh tracker. Resolve the text only once
-            // admitted, so superseded queued edits do not pin whole buffers.
+            // Only claim the latest text once admitted. A sibling may have
+            // prepared it in the meantime. Finish or claim the slot under the
+            // read lock so a concurrent edit cannot inherit a retiring worker.
             let text = {
                 let documents = self.documents.read().await;
                 let Some(document) = documents.get(&uri) else {
                     return;
                 };
-                if !Arc::ptr_eq(&document.readiness, &tracker)
-                    || document.prepared_for(self.overlay_revision.load(Ordering::Relaxed))
-                {
+                if !Arc::ptr_eq(&document.readiness, &tracker) {
                     return;
                 }
+                if document.prepared_for(self.overlay_revision.load(Ordering::Relaxed)) {
+                    drop(pass);
+                    return;
+                }
+                tracker.phase("waiting-for-compiler");
                 document.text.clone()
             };
-            tracker.phase("waiting-for-compiler");
             let revision = self.analyze(&uri, &text, preparation, &tracker).await;
             if revision == self.overlay_revision.load(Ordering::Relaxed) {
+                return;
+            }
+            // A different document can invalidate this pass. An edit to
+            // this document already scheduled its own successor.
+            let documents = self.documents.read().await;
+            if !documents
+                .get(&uri)
+                .is_some_and(|doc| Arc::ptr_eq(&doc.readiness, &tracker))
+            {
                 return;
             }
             tracker.phase("queued");
@@ -255,14 +285,11 @@ impl Backend {
                 return Some(document.clone());
             }
             let tracker = &document.readiness;
-            let watch = tracker.pass.subscribe();
-            if tracker.queue() {
-                let backend = self.clone();
-                let uri = uri.clone();
-                let tracker = tracker.clone();
-                tokio::spawn(async move { backend.prepare_queued(uri, tracker).await });
+            self.queue_preparation(uri, tracker);
+            if wait_ms == Some(0) {
+                return None;
             }
-            (document.text.clone(), watch)
+            (document.text.clone(), tracker.pass.subscribe())
         };
         let ready = async {
             while watch.borrow_and_update().phase.is_some() {
@@ -271,9 +298,6 @@ impl Backend {
             Some(())
         };
         if let Some(ms) = wait_ms {
-            if ms == 0 {
-                return None;
-            }
             tokio::time::timeout(Duration::from_millis(ms.into()), ready)
                 .await
                 .ok()??;

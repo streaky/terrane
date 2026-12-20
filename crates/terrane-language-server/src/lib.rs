@@ -265,6 +265,7 @@ impl Backend {
                 return;
             }
             let previous = documents.remove(&uri);
+            let readiness = Readiness::for_edit(previous.as_ref());
             let last_success = previous
                 .as_ref()
                 .and_then(|document| document.last_success.clone());
@@ -276,22 +277,20 @@ impl Backend {
             documents.insert(
                 uri.clone(),
                 Document {
-                    text: Arc::clone(&text),
+                    text,
                     version,
                     snapshot_id,
                     prepared_at: None,
                     published_diagnostics: None,
-                    readiness: Arc::default(),
+                    readiness: readiness.clone(),
                     status: None,
                     analyzed_version,
                     last_success,
                     view: None,
                 },
             );
+            self.queue_preparation(&uri, &readiness);
         }
-        // The document owns the pass; never hold a notification slot waiting
-        // for it. Subsequent requests join the same pass if needed.
-        self.wait_for_document(&uri, Some(0)).await;
     }
 
     async fn sibling_diagnostics(
@@ -1055,6 +1054,7 @@ impl LanguageServer for Backend {
             return Err(JsonRpcError::content_modified());
         }
         let tooling = self.tooling.clone();
+        let documents = Arc::clone(&self.documents);
         let result = tokio::task::spawn_blocking(move || {
             let _preparation = preparation;
             let Some(offset) = byte_offset(
@@ -1088,6 +1088,13 @@ impl LanguageServer for Backend {
                     .tooling()?
                     .snapshot_source(&document.snapshot_id, target)
                     .map_err(|error| navigation::failure(&error))?;
+                // Only open buffers can carry a version. Check all other
+                // targets after preview, without holding the documents lock
+                // across disk I/O. The revision check covers opens and closes.
+                let version = documents.blocking_read().get(&uri).map(|doc| doc.version);
+                if version.is_none() && !matches_disk(&uri, source.text()) {
+                    return Err(JsonRpcError::content_modified());
+                }
                 let mut text_edits = Vec::with_capacity(group.len());
                 for replacement in group {
                     text_edits.push(OneOf::Left(TextEdit {
@@ -1096,7 +1103,7 @@ impl LanguageServer for Backend {
                     }));
                 }
                 edits.push(TextDocumentEdit {
-                    text_document: OptionalVersionedTextDocumentIdentifier { uri, version: None },
+                    text_document: OptionalVersionedTextDocumentIdentifier { uri, version },
                     edits: text_edits,
                 });
             }
@@ -1104,18 +1111,12 @@ impl LanguageServer for Backend {
         })
         .await
         .map_err(|_| JsonRpcError::internal_error())?;
-        let documents = self.documents.read().await;
         if self.overlay_revision.load(Ordering::Relaxed) != revision {
             return Err(JsonRpcError::content_modified());
         }
-        let Some(mut edits) = result? else {
+        let Some(edits) = result? else {
             return Ok(None);
         };
-        for edit in &mut edits {
-            edit.text_document.version = documents
-                .get(&edit.text_document.uri)
-                .map(|doc| doc.version);
-        }
         Ok(Some(WorkspaceEdit {
             document_changes: Some(DocumentChanges::Edits(edits)),
             ..Default::default()
@@ -1349,6 +1350,25 @@ fn semantic_hover(
         contents: hover_contents(content, markup),
         range: Some(range_for_public_span(text, &object.span, encoding)),
     })
+}
+
+fn matches_disk(uri: &Uri, expected: &str) -> bool {
+    use std::io::Read;
+
+    let Some(mut file) = uri
+        .to_file_path()
+        .and_then(|path| std::fs::File::open(path).ok())
+    else {
+        return false;
+    };
+    let mut buffer = [0; 8192];
+    for chunk in expected.as_bytes().chunks(buffer.len()) {
+        let bytes = &mut buffer[..chunk.len()];
+        if file.read_exact(bytes).is_err() || bytes != chunk {
+            return false;
+        }
+    }
+    matches!(file.read(&mut buffer[..1]), Ok(0))
 }
 
 struct SnapshotInputs {
@@ -1758,6 +1778,32 @@ const fn token_type(kind: HighlightKind) -> u32 {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn queued_edits_keep_one_waiter_and_analyze_the_latest_text() {
+        let (service, _socket) = tower_lsp_server::LspService::new(Backend::new);
+        let backend = service.inner();
+        let gate = backend.preparation.lock().await;
+        let uri = "untitled:burst.trn".parse::<Uri>().unwrap();
+        // This runtime belongs to the test. While the gate is held no
+        // preparation can finish, so a task per edit would stay observable.
+        let metrics = tokio::runtime::Handle::current().metrics();
+        let baseline = metrics.num_alive_tasks();
+        for version in 1..=128 {
+            let text = format!("namespace burst\nfunction main;\n    print; {version}\n");
+            backend.update_document(uri.clone(), text, version).await;
+        }
+        assert_eq!(metrics.num_alive_tasks() - baseline, 1);
+        drop(gate);
+        let document = backend.semantic_document(&uri).await.unwrap();
+        assert_eq!(document.analyzed_version, Some(128));
+        let source = document
+            .tooling()
+            .unwrap()
+            .snapshot_source(&document.snapshot_id, uri.as_str())
+            .unwrap();
+        assert!(source.text().ends_with("print; 128\n"));
+    }
 
     fn write_nested_packages(root: &std::path::Path) -> PathBuf {
         let nested = root.join("src/inner");

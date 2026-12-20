@@ -72,15 +72,22 @@ fn checkpoint(cancelled: &dyn Fn() -> bool) -> Result<(), ProtocolError> {
 }
 
 /// Index checked invocations by declaration, not spelling. For unselected
-/// names only imports and member selectors need syntax context; retain a
-/// compact child path to those parents, never a second syntax tree.
+/// names only imports and member selectors need syntax context. Share their
+/// ancestor links so a left-associated expression retains each edge once.
 #[derive(Debug, Default)]
 pub(super) struct ReferenceIndex {
     names: HashMap<Box<str>, Vec<Span>>,
     invocations: HashMap<Span, Vec<Span>>,
-    parents: HashMap<Span, Box<[usize]>>,
+    parents: HashMap<Span, usize>,
+    links: Vec<ParentLink>,
     aliases: HashMap<Box<str>, Vec<Box<str>>>,
     uris: HashMap<u32, String>,
+}
+
+#[derive(Debug)]
+enum ParentLink {
+    Root,
+    Child { parent: usize, index: usize },
 }
 
 struct Indexer<'a> {
@@ -88,7 +95,6 @@ struct Indexer<'a> {
     semantic: &'a crate::SemanticPackage,
     unit: &'a crate::SemanticUnit,
     cancelled: &'a dyn Fn() -> bool,
-    path: Vec<usize>,
     index: &'a mut ReferenceIndex,
 }
 
@@ -97,6 +103,7 @@ impl Indexer<'_> {
         &mut self,
         node: &SyntaxNode,
         enclosing_site: Option<Span>,
+        link: ParentLink,
     ) -> Result<(), ProtocolError> {
         checkpoint(self.cancelled)?;
         let selected = if node.kind == SyntaxKind::CallExpression {
@@ -112,6 +119,9 @@ impl Indexer<'_> {
         } else {
             enclosing_site
         };
+        let parent = self.index.links.len();
+        self.index.links.push(link);
+        let mut needed = false;
         for (index, child) in node.syntax_children().enumerate() {
             if child.kind == SyntaxKind::Name
                 && child.name_override.is_none()
@@ -124,30 +134,46 @@ impl Indexer<'_> {
                     self.index.names.insert(name.into(), vec![child.span]);
                 }
                 if node.kind == SyntaxKind::ObjectImport || is_member_span(node, child.span) {
-                    self.index
-                        .parents
-                        .insert(child.span, self.path.as_slice().into());
+                    self.index.parents.insert(child.span, parent);
+                    needed = true;
                 }
             }
-            self.path.push(index);
-            self.visit(child, selected)?;
-            self.path.pop();
+            self.visit(child, selected, ParentLink::Child { parent, index })?;
+        }
+        // A retained descendant also needs this link. Drop entire branches
+        // without selectors or imports as the traversal unwinds.
+        if !needed && self.index.links.len() == parent + 1 {
+            self.index.links.pop();
         }
         Ok(())
     }
 }
 
 impl ReferenceIndex {
-    fn parent<'a>(&self, document: &'a ParsedDocument, span: Span) -> Option<&'a SyntaxNode> {
-        self.parents
-            .get(&span)?
-            .iter()
-            .try_fold(&document.tree.root, |parent, &index| {
+    // Memoize only paths selected by this search. Replaying each path from
+    // the root independently would still take quadratic time on long chains.
+    fn context<'a>(
+        &self,
+        document: &'a ParsedDocument,
+        id: usize,
+        resolved: &mut HashMap<usize, &'a SyntaxNode>,
+    ) -> &'a SyntaxNode {
+        if let Some(&node) = resolved.get(&id) {
+            return node;
+        }
+        let node = match self.links[id] {
+            ParentLink::Root => &document.tree.root,
+            ParentLink::Child { parent, index } => {
+                let parent = self.context(document, parent, resolved);
                 parent
                     .children
                     .get(index)
                     .or_else(|| parent.syntax_children().nth(index))
-            })
+                    .expect("indexed child of immutable snapshot")
+            }
+        };
+        resolved.insert(id, node);
+        node
     }
 
     fn build(
@@ -170,10 +196,9 @@ impl ReferenceIndex {
                     semantic,
                     unit,
                     cancelled,
-                    path: Vec::new(),
                     index: &mut index,
                 }
-                .visit(&document.tree.root, None)?;
+                .visit(&document.tree.root, None, ParentLink::Root)?;
             }
         }
         // Most scope entries are ordinary declarations. Retain only alternate
@@ -328,6 +353,7 @@ impl Plan {
                 }
             }
         }
+        let mut resolved = HashMap::new();
         for spelling in self.spellings(index) {
             let Some(candidates) = index.names.get(spelling) else {
                 continue;
@@ -338,9 +364,11 @@ impl Plan {
                     continue;
                 }
                 let document = &snapshot.documents[&index.uris[&span.file]];
-                let Some(candidate) =
-                    resolve_name_span(snapshot, document, span, index.parent(document, span))
-                else {
+                let parent = index
+                    .parents
+                    .get(&span)
+                    .map(|&id| index.context(document, id, &mut resolved));
+                let Some(candidate) = resolve_name_span(snapshot, document, span, parent) else {
                     continue;
                 };
                 let Some(ids) = self.identities.get(&candidate.identity) else {
@@ -693,6 +721,31 @@ mod tests {
             panic!("expected references, got {answer:?}");
         };
         locations
+    }
+
+    #[test]
+    fn long_sums_share_selector_contexts() {
+        let links = [24, 48].map(|count| {
+            let text = format!(
+                "namespace app\nclass counter\n    value int = 0\nfunction main;\n    item = instance counter;\n    total int = {}item.value\n",
+                "item.value + ".repeat(count - 1)
+            );
+            let (engine, snapshot) = open(&[(URI, &text)]);
+            let target = item("field", URI, text.find(".value").unwrap() + 1);
+            let result = engine.batch_query(&snapshot, &[target], &[], None).unwrap();
+            assert!(result.complete);
+            let references = known(&result.items[0]);
+            assert_eq!(references.len(), count);
+            for (location, (at, selector)) in references.iter().zip(text.match_indices(".value")) {
+                assert_eq!(location.uri, URI);
+                assert_eq!(location.span, PublicSpan { start: at + 1, end: at + selector.len() });
+            }
+            let index = engine.snapshots[&snapshot].reference_index
+                .get_or_build(&|| false, || panic!("missing reference index")).unwrap();
+            eprintln!("{count} selectors: {} shared links, {} parent entries", index.links.len(), index.parents.len());
+            index.links.len()
+        });
+        assert!(links[1] <= 2 * links[0], "retained links: {links:?}");
     }
 
     #[test]

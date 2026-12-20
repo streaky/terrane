@@ -213,9 +213,12 @@ snapshots. All locations refer to captured source, not subsequent disk contents.
   `possible_calls` and `possible_implementations` are separate from direct
   edges. Read `limitations` even on a complete search. Evidence is bounded to
   10000 entries per graph, including path nodes. Production packages inspect
-  their own test roots by default, using current test files, the captured
-  production and dependency sources, and the original consumer permission.
-  Reopen the snapshot to pick up dependency changes. No test is run.
+  their own test roots by default. They read current test files, retain the
+  captured Terrane production and dependency sources, and inherit the original
+  consumer permission. Reopen the snapshot to pick up Terrane source changes.
+  Rust projections instead use current Cargo inputs and local Rust sources:
+  a native change can alter or block a tier without changing the production
+  snapshot. No test is run.
   `include_tests: false` skips test reads.
   An empty, skipped or blocked tier is distinguished from a ready tier with no
   matches. A separate suite needs its own package context. External harnesses,
@@ -391,9 +394,14 @@ writes same-directory temporary files, then replaces originals. Stale content is
 Cross-file crash atomicity is not promised; a `partial-apply` error carries a structured
 `apply_report` with committed and uncommitted URIs and retained recovery paths.
 
-LSP clients do not call disk apply. The language server converts proposals to versioned workspace
-edits for the editor to apply. Rename engine errors surface as JSON-RPC invalid-params errors
-(`-32602`) whose message retains the tooling error code and explanation.
+LSP clients do not call disk apply. Rename uses the editor's document versions
+for open buffers, including unsaved changes. After preview, the server checks
+each unopened target against the captured bytes. A missing, unreadable or
+changed target rejects the whole edit with `ContentModified` (`-32801`).
+Unopened files have no editor version; changes after this check, including
+before the client applies the edit, cannot be ruled out. Rename engine errors
+surface as JSON-RPC invalid-params errors (`-32602`) whose message retains the
+tooling error code and explanation.
 
 ## Language-server surface
 
@@ -414,7 +422,9 @@ due, not that the document is invalid. A client timeout is not evidence of
 failed preparation. Request cancellation stops that waiter, not the shared pass.
 When too many requests are outstanding, additional ordinary requests can
 return `Server busy` (`-32000`). Wait for outstanding work before retrying.
-Status, cancellation and batches with `waitMs: 0` have reserved capacity.
+Status, cancellation and batches with `waitMs: 0` have reserved transport
+capacity. Successive edits to a queued document keep its place and prepare
+the latest text rather than adding a waiting task for every edit.
 Read `state` independently of `lastQuery.outcome`: `completed` describes a
 successful RPC, including a pending or unavailable answer. A document can
 already be `ready` while a query or its shared preparation finishes publishing.
@@ -425,9 +435,11 @@ Progress describes phases, not a measured percentage or a trace of every wait.
 same items as `batch-query` with a negotiated LSP `position` instead of `offset`,
 optional `uri` (defaults to the anchor), `includeDeclaration`, and optional
 expected open `version` on the anchor and individual items. `diagnostics` is an
-array of URIs. Set `waitMs` to bound the preparation wait; zero starts or joins
-the refresh and returns promptly. A response with `status` and no `items` is
-not a search result. Recheck the state before retrying. An obsolete anchor
+array of URIs. Set `waitMs` to bound the preparation wait. Zero starts or joins
+an outstanding refresh and returns status without `items`. That is not a search
+result. If already ready, a zero-wait batch either starts the query immediately
+or returns `Server busy` (`-32000`) instead of waiting for a worker. `waitMs`
+is not a deadline for executing the search. An obsolete anchor
 version returns `ContentModified`, including while preparation is pending or
 failed. An item version must match the exact open URI and captured text, not
 just an alias of the same file. Mismatches report `stale-version` on that item.

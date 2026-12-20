@@ -3,7 +3,7 @@ use std::task::{Context, Poll};
 use terrane_language_server::Backend;
 use tokio::io::{stdin, stdout};
 use tokio::sync::Semaphore;
-use tower_lsp_server::jsonrpc::{Error, ErrorCode, Request, Response};
+use tower_lsp_server::jsonrpc::{Request, Response};
 use tower_lsp_server::{ExitedError, LspService, Server};
 use tower_service::Service;
 
@@ -47,12 +47,7 @@ impl Service<Request> for Dispatch {
             }
         });
         let Ok(permit) = permit else {
-            let error = Error {
-                code: ErrorCode::ServerError(-32000),
-                message: "Server busy; retry after outstanding requests finish".into(),
-                data: None,
-            };
-            let response = Response::from_error(id.clone(), error);
+            let response = Response::from_error(id.clone(), Backend::server_busy());
             return Box::pin(async move { Ok(Some(response)) });
         };
         let response = self.service.call(request);

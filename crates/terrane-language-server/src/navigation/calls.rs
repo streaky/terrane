@@ -1,4 +1,4 @@
-use super::{Backend, Document, Query, failure, indexed_offset, indexed_range};
+use super::{Admission, Backend, Document, Query, failure, indexed_offset, indexed_range};
 use crate::status::Trace;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -134,7 +134,9 @@ impl Backend {
         let retained = self.query(anchor.clone(), document, trace.clone());
         trace.phase("resolving-target");
         let target = self
-            .query_worker(move || retained.checked_item(&identity, &item))
+            .query_worker(Admission::Queue, move || {
+                retained.checked_item(&identity, &item)
+            })
             .await?;
         let query = self.current(&anchor, None, trace).await?;
         if query.id() != snapshot_id {
@@ -155,7 +157,7 @@ impl Backend {
             params.work_done_progress_params.work_done_token,
             |trace| async move {
                 let query = self.current(uri, None, trace).await?;
-                self.run(query, move |query| {
+                self.run(query, Admission::Queue, move |query| {
                     query.trace.phase("resolving-calls");
                     let offset = query.selected(position)?;
                     let fact = query.engine()?.call_item_cancellable(
@@ -250,7 +252,7 @@ impl Backend {
                     .hierarchy_target(context, params.item, trace.clone())
                     .await?;
                 let others = self.dependants(&query, &target.selection, &trace).await?;
-                self.run(query, move |root| {
+                self.run(query, Admission::Queue, move |root| {
                     trace.phase("finding-callers");
                     let mut seen = BTreeSet::new();
                     let mut incoming = Vec::new();
@@ -298,7 +300,7 @@ impl Backend {
             params.work_done_progress_params.work_done_token,
             |trace| async move {
                 let (query, target) = self.hierarchy_target(context, params.item, trace).await?;
-                self.run(query, move |query| {
+                self.run(query, Admission::Queue, move |query| {
                     query.trace.phase("finding-callees");
                     let selected = target.selection;
                     let calls = query.engine()?.outgoing_calls_cancellable(

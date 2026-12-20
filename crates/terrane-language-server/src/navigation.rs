@@ -184,7 +184,22 @@ fn available<T>(fact: Availability<T>, project: impl FnOnce(T) -> Result<Value>)
     }
 }
 
+enum Admission {
+    Queue,
+    Immediate,
+}
+
 impl Backend {
+    /// Shared overload response for transport and query worker admission.
+    #[must_use]
+    pub fn server_busy() -> Error {
+        Error {
+            code: ErrorCode::ServerError(-32000),
+            message: "Server busy; retry after outstanding requests finish".into(),
+            data: None,
+        }
+    }
+
     fn query(&self, anchor: Uri, document: Document, trace: Arc<Trace>) -> Query {
         Query {
             anchor,
@@ -201,16 +216,21 @@ impl Backend {
 
     async fn query_worker<R: Send + 'static>(
         &self,
+        admission: Admission,
         work: impl FnOnce() -> Result<R> + Send + 'static,
     ) -> Result<R> {
         // Waiters for document preparation do not spend worker capacity.
         // The worker owns the permit even if its request is canceled.
-        let permit = self
-            .query_workers
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| Error::internal_error())?;
+        let workers = self.query_workers.clone();
+        let permit = match admission {
+            Admission::Queue => workers
+                .acquire_owned()
+                .await
+                .map_err(|_| Error::internal_error())?,
+            Admission::Immediate => workers
+                .try_acquire_owned()
+                .map_err(|_| Self::server_busy())?,
+        };
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             work()
@@ -222,6 +242,7 @@ impl Backend {
     async fn run<R: Send + 'static>(
         &self,
         query: Query,
+        admission: Admission,
         work: impl FnOnce(Query) -> Result<R> + Send + 'static,
     ) -> Result<R> {
         let revision = query
@@ -231,7 +252,7 @@ impl Backend {
             .revision;
         let current = self.overlay_revision.clone();
         let result = self
-            .query_worker(move || {
+            .query_worker(admission, move || {
                 if current.load(Ordering::Relaxed) != revision {
                     return Err(Error::content_modified());
                 }
@@ -272,7 +293,7 @@ impl Backend {
                     return Ok(None);
                 };
                 let query = self.query(uri.clone(), document, trace);
-                self.run(query, move |query| {
+                self.run(query, Admission::Queue, move |query| {
                     let Some(view) = query.document.view.as_ref() else {
                         return query
                             .document
@@ -312,7 +333,7 @@ impl Backend {
         let uri = &params.text_document.uri;
         self.tracked(uri, "Explain ownership", params.work_done_token, |trace| async move {
             let query = self.current(uri, params.version, trace).await?;
-            self.run(query, move |query| {
+            self.run(query, Admission::Queue, move |query| {
                 let offset = query.selected(params.position)?;
                 query.trace.phase("explaining-ownership");
                 let fact = query.engine()?.explain_ownership(query.id(), query.anchor.as_str(), offset).map_err(|error| failure(&error))?;
