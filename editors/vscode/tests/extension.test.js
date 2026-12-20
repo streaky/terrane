@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const Module = require('node:module');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -18,39 +20,70 @@ function loadExtension(t, vscode, replacements = {}) {
   return require(entry);
 }
 
-test('server path resolves against the single workspace folder', t => {
-  const folder = { uri: { fsPath: '/workspace/terrane' } };
-  const workspace = { workspaceFolders: [folder] };
+test('server overrides are explicit and relative only in a trusted single folder', async t => {
+  const folder = { uri: { fsPath: path.dirname(process.execPath) } };
+  const workspace = { workspaceFolders: [folder], isTrusted: true };
   const scopes = [];
-  let configured = 'target/release/terrane-language-server';
+  let configured = `./${path.basename(process.execPath)}`;
   workspace.getConfiguration = (_, scope) => {
     scopes.push(scope);
     return { get: () => configured };
   };
   const { serverPath } = loadExtension(t, { workspace });
-  const context = { asAbsolutePath: relative => path.join('/extension', relative) };
-  assert.equal(serverPath(context), '/workspace/terrane/target/release/terrane-language-server');
+  assert.equal(await serverPath(), process.execPath);
+  workspace.isTrusted = false;
+  await assert.rejects(serverPath(), /absolute terrane\.server\.path/);
+  workspace.isTrusted = true;
   workspace.workspaceFolders.push({ uri: { fsPath: '/another' } });
-  assert.throws(() => serverPath(context), /absolute terrane\.server\.path/);
-  configured = '/custom/server';
-  assert.equal(serverPath(context), '/custom/server');
-  configured = '';
-  assert.equal(serverPath(context), '/extension/server/terrane-language-server');
-  assert.deepEqual(scopes, [folder.uri, undefined, undefined, undefined]);
+  await assert.rejects(serverPath(), /absolute terrane\.server\.path/);
+  configured = process.execPath;
+  assert.equal(await serverPath(), process.execPath);
+  assert.deepEqual(scopes, [folder.uri, folder.uri, undefined, undefined]);
 });
 
-test('Rust-only activation preserves markers and lazy explicit debugging', async t => {
+test('installed server lookup skips workspace-relative and unusable entries in PATH order', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'terrane server-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const [other, directory, blocked, installed] = ['other', 'dir', 'blocked', 'installed'].map(name => {
+    const bin = path.join(root, name);
+    fs.mkdirSync(bin);
+    return bin;
+  });
+  const server = bin => path.join(bin, 'terrane-language-server');
+  fs.symlinkSync(process.execPath, server(other));
+  fs.mkdirSync(server(directory));
+  fs.writeFileSync(server(blocked), '', { mode: 0o600 });
+  fs.symlinkSync(process.execPath, server(installed));
+  let configured = '';
+  const workspace = { getConfiguration: () => ({ get: () => configured }) };
+  const { serverPath } = loadExtension(t, { workspace });
+  const unusable = ['', '.', path.relative(process.cwd(), other), directory, blocked];
+  await assert.rejects(serverPath(unusable.join(path.delimiter)), /terrane-language-server.*PATH.*terrane\.server\.path/);
+  const search = [...unusable, installed, other].join(path.delimiter);
+  assert.equal(await serverPath(search), server(installed));
+  configured = server(blocked);
+  await assert.rejects(serverPath(search), /not executable.*blocked/);
+});
+
+function activationFixture(t, initialLanguage, configured = process.execPath, replacements = {}) {
   const started = [];
-  let openDocument, watching = true;
+  const messages = [];
+  let openDocument;
   const disposable = { dispose() {} };
   const vscode = {
     workspace: {
-      textDocuments: [{ languageId: 'rust' }],
-      onDidOpenTextDocument(fn) { openDocument = fn; return { dispose() { watching = false; } }; },
+      textDocuments: [{ languageId: initialLanguage }],
+      onDidOpenTextDocument(fn) { openDocument = fn; return { dispose() { openDocument = undefined; } }; },
       onDidGrantWorkspaceTrust: () => disposable,
-      getConfiguration: () => ({ get: () => process.execPath }),
+      getConfiguration: () => ({ get: () => configured }),
     },
-    window: { createOutputChannel() { assert.fail('Unexpected output channel'); } },
+    window: {
+      createOutputChannel() { assert.fail('Unexpected output channel'); },
+      showErrorMessage(message) {
+        messages.push(message);
+        return new Promise(() => {}); // Leave the notification open during activation.
+      },
+    },
     debug: {
       registerDebugConfigurationProvider(_, provider) { started.push('debug configuration'); assert.ok(provider); return disposable; },
       registerDebugAdapterDescriptorFactory(_, factory) { started.push('debug adapter'); assert.ok(factory); return disposable; },
@@ -64,15 +97,67 @@ test('Rust-only activation preserves markers and lazy explicit debugging', async
     './rust-block-decorations': { createRustBlockDecorations() { started.push('Rust blocks'); return disposable; } },
     'vscode-languageclient/node': { LanguageClient: class {
       start() { started.push('language client'); }
+      isRunning() { return true; }
       stop() {}
     } },
+    ...replacements,
   });
-  await activate({ subscriptions: [] });
-  openDocument({ languageId: 'rust' });
-  assert.deepEqual(started, ['debug configuration', 'debug adapter', 'wrap', 'markers']);
-  assert.equal(watching, true);
-  openDocument({ languageId: 'terrane' });
-  assert.deepEqual(started.slice(4), ['build view', 'Rust blocks', 'language client']);
-  assert.equal(watching, false);
-  await deactivate();
+  return {
+    activate: () => activate({ subscriptions: [] }),
+    deactivate,
+    open: languageId => openDocument?.({ languageId }),
+    get watching() { return Boolean(openDocument); },
+    started,
+    messages,
+  };
+}
+
+test('Rust-only activation preserves markers and lazy explicit debugging', async t => {
+  const host = activationFixture(t, 'rust');
+  await host.activate();
+  host.open('rust');
+  assert.deepEqual(host.started, ['debug configuration', 'debug adapter', 'wrap', 'markers']);
+  assert.equal(host.watching, true);
+  await host.open('terrane');
+  assert.deepEqual(host.started.slice(4), ['build view', 'Rust blocks', 'language client']);
+  assert.equal(host.watching, false);
+  await host.deactivate();
+});
+
+for (const initialLanguage of ['terrane', 'rust']) {
+  test(`missing server shows guidance once when activating with ${initialLanguage} open`, async t => {
+    const host = activationFixture(t, initialLanguage, '', {
+      'node:fs/promises': {
+        constants: fs.constants,
+        async access() { throw Object.assign(new Error('Not found'), { code: 'ENOENT' }); },
+      },
+    });
+    await host.activate();
+    if (initialLanguage === 'rust') {
+      assert.deepEqual(host.messages, []);
+      await host.open('terrane');
+    }
+    assert.equal(host.watching, false);
+    assert.equal(host.messages.length, 1);
+    await host.open('terrane');
+    assert.equal(host.messages.length, 1, 'another document must not retry startup');
+    assert.match(host.messages[0], /terrane-language-server.*extension host.*PATH.*Install.*terrane\.server\.path.*reload/);
+    await host.deactivate();
+  });
+}
+
+test('a failed language client is not reported twice or stopped on deactivation', async t => {
+  const host = activationFixture(t, 'terrane', process.execPath, {
+    'vscode-languageclient/node': { LanguageClient: class {
+      async start() {
+        host.messages.push('Connection failed');
+        throw new Error('Connection failed');
+      }
+      isRunning() { return false; }
+      stop() { assert.fail('Cannot stop a failed client'); }
+    } },
+  });
+  await host.activate();
+  assert.deepEqual(host.messages, ['Connection failed']);
+  await host.deactivate();
 });

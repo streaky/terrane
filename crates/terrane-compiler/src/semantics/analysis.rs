@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::SourceRole;
 use crate::check_batch::{PreparedSource, SourceCacheClass, prepare_source};
 
@@ -72,14 +74,6 @@ fn name_demand_span(units: &[SemanticUnit], source_id: u32, alias: &str) -> Opti
     first_name_demand_span(&unit.source, &unit.tree.root, alias)
 }
 
-fn name_demand_sites(units: &[SemanticUnit], source_id: u32, alias: &str) -> BTreeSet<String> {
-    let mut sites = BTreeSet::new();
-    if let Some(unit) = units.iter().find(|unit| unit.source.id() == source_id) {
-        collect_name_demand_sites(&unit.source, &unit.tree.root, alias, &mut sites);
-    }
-    sites
-}
-
 #[derive(Clone, Copy)]
 enum ParseUnitKind {
     Authored(SourceRole),
@@ -101,8 +95,19 @@ fn parse_unit(
     };
     let allow_implicit_script_namespace =
         expected_namespace.is_none() && source.text().starts_with("#!");
+    // Resolve a disk-backed identity once. Batch hits still need the current
+    // caller's path (not the path that populated the in-memory batch).
+    let source_path_on_disk = if bundled {
+        None
+    } else {
+        crate::shared_cache::source_path(source)
+    };
     let prepared = prepare_source(source, allow_implicit_script_namespace, cache_class, || {
-        prepare_source_uncached(source, allow_implicit_script_namespace)
+        prepare_source_uncached(
+            source,
+            allow_implicit_script_namespace,
+            source_path_on_disk.as_deref(),
+        )
     })?;
     if let Some(expected) = expected_namespace
         && prepared.namespace != expected
@@ -117,14 +122,16 @@ fn parse_unit(
             )],
         });
     }
-    Ok(new_unit(
+    let mut unit = new_unit(
         source.clone(),
         source_path,
         prepared,
         prelude,
         role,
         bundled,
-    ))
+    );
+    unit.mutations.source_path = source_path_on_disk;
+    Ok(unit)
 }
 
 fn new_unit(
@@ -168,11 +175,11 @@ fn new_unit(
         class_upcasts: std::sync::OnceLock::new(),
         trait_slot_effects: std::sync::Arc::default(),
         builtin_descriptors: builtin_descriptor_contracts(),
-        comparable_foreign_objects: BTreeSet::new(),
+        comparable_foreign_objects: std::sync::Arc::default(),
         nonclone_foreign_objects: BTreeSet::new(),
         projected_error_objects: std::sync::Arc::default(),
-        projected_interfaces_requiring_application: BTreeSet::new(),
-        function_aliases: BTreeMap::new(),
+        projected_interfaces_requiring_application: std::sync::Arc::default(),
+        function_aliases: Arc::default(),
         function_contracts_by_span: BTreeMap::new(),
         descriptor_aliases: BTreeMap::new(),
         projected_removals: Vec::new(),
@@ -210,11 +217,13 @@ fn new_unit(
 fn prepare_source_uncached(
     source: &SourceFile,
     allow_implicit_script_namespace: bool,
+    source_path: Option<&std::path::Path>,
 ) -> Result<PreparedSource, SemanticFailure> {
-    let tree = parse_syntax(source).map_err(|diagnostics| SemanticFailure {
-        source: source.clone(),
-        diagnostics,
-    })?;
+    let tree = crate::syntax::snapshot::parse(source, source_path, || parse_syntax(source))
+        .map_err(|diagnostics| SemanticFailure {
+            source: source.clone(),
+            diagnostics,
+        })?;
     let namespace = declared_namespace(source, &tree, allow_implicit_script_namespace).map_err(
         |diagnostic| SemanticFailure {
             source: source.clone(),
@@ -382,10 +391,16 @@ fn augment_units_with_projection_inner(
             {
                 imported_aliases.insert(import.alias.clone(), owner);
             }
-            demand_sites
-                .entry((import.target.clone(), import.object.clone(), None))
-                .or_default()
-                .extend(name_demand_sites(&units, import.source.id(), &import.alias));
+            if persist_inventory {
+                collect_name_demand_sites(
+                    &unit.source,
+                    &unit.tree.root,
+                    &import.alias,
+                    demand_sites
+                        .entry((import.target.clone(), import.object.clone(), None))
+                        .or_default(),
+                );
+            }
             dependency_imports
                 .entry(import.target.clone())
                 .or_default()
@@ -692,17 +707,26 @@ pub fn analyze(package: &Package) -> Result<SemanticPackage, SemanticFailure> {
     analyze_observing_projection(package, None)
 }
 
+/// Only build commands publish the package's report. Editor buffers may contain
+/// unsaved imports and must not replace the inventory of the on-disk sources.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProjectionReport {
+    Publish,
+    Skip,
+}
+
 pub(crate) fn analyze_observing_projection(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<SemanticPackage, SemanticFailure> {
-    analyze_retaining_projection(package, observe, None)
+    analyze_retaining_projection(package, observe, None, ProjectionReport::Publish)
 }
 
 pub(crate) fn analyze_retaining_projection(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
     retain: Option<&mut Option<std::sync::Arc<crate::rust_interop::projection::Projection>>>,
+    report: ProjectionReport,
 ) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
     let stage = crate::compilation_progress::start(
@@ -711,22 +735,37 @@ pub(crate) fn analyze_retaining_projection(
     );
     let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
     stage.finish();
-    analyze_parsed_with_projection(package, projection, units, true, false, retain)
+    analyze_parsed_with_projection(
+        package,
+        projection,
+        units,
+        report == ProjectionReport::Publish,
+        false,
+        retain,
+    )
 }
 
 /// Prepares canonical declared signatures and metadata before generated bodies exist.
 /// The completed program always passes through the full analysis afterward.
 pub(crate) fn analyze_declarations(package: &Package) -> Result<SemanticPackage, SemanticFailure> {
-    analyze_declarations_observing_projection(package, None)
+    analyze_declarations_observing_projection(package, None, ProjectionReport::Publish)
 }
 
 pub(crate) fn analyze_declarations_observing_projection(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
+    report: ProjectionReport,
 ) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
     let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
-    analyze_parsed_with_projection(package, projection, units, true, true, None)
+    analyze_parsed_with_projection(
+        package,
+        projection,
+        units,
+        report == ProjectionReport::Publish,
+        true,
+        None,
+    )
 }
 
 #[cfg(test)]
@@ -778,37 +817,35 @@ fn analyze_parsed_with_projection(
             .map(|(namespace, name)| ObjectIdentity::new(namespace, name))
             .collect(),
     );
+    let mut comparable = BTreeSet::new();
+    let mut requiring_application = BTreeSet::new();
+    for item in projection
+        .dependencies
+        .iter()
+        .flat_map(|dependency| &dependency.items)
+    {
+        use crate::rust_interop::projection::ProjectedKind;
+        match &item.kind {
+            ProjectedKind::Enum {
+                data_carrying: false,
+                comparable: true,
+                ..
+            } => {
+                comparable.insert(ObjectIdentity::new(&item.namespace, &item.name));
+            }
+            ProjectedKind::Interface(interface) if interface.associated_type.is_some() => {
+                requiring_application.insert(ObjectIdentity::new(&item.namespace, &item.name));
+            }
+            _ => {}
+        }
+    }
+    let comparable = std::sync::Arc::new(comparable);
+    let requiring_application = std::sync::Arc::new(requiring_application);
     for unit in &mut units {
         unit.projected_error_objects = std::sync::Arc::clone(&projected_error_objects);
-        unit.comparable_foreign_objects = projection
-            .dependencies
-            .iter()
-            .flat_map(|dependency| &dependency.items)
-            .filter(|item| {
-                matches!(
-                    item.kind,
-                    crate::rust_interop::projection::ProjectedKind::Enum {
-                        data_carrying: false,
-                        comparable: true,
-                        ..
-                    }
-                )
-            })
-            .map(|item| ObjectIdentity::new(&item.namespace, &item.name))
-            .collect();
-        unit.projected_interfaces_requiring_application = projection
-            .dependencies
-            .iter()
-            .flat_map(|dependency| &dependency.items)
-            .filter_map(|item| match &item.kind {
-                crate::rust_interop::projection::ProjectedKind::Interface(interface)
-                    if interface.associated_type.is_some() =>
-                {
-                    Some(ObjectIdentity::new(&item.namespace, &item.name))
-                }
-                _ => None,
-            })
-            .collect();
+        unit.comparable_foreign_objects = std::sync::Arc::clone(&comparable);
+        unit.projected_interfaces_requiring_application =
+            std::sync::Arc::clone(&requiring_application);
     }
     validate_compiler_owned_names(&units)?;
 
@@ -1306,9 +1343,11 @@ fn analyze_parsed_with_projection(
     super::scoped_regions::record_completion_capture_slots(&mut semantic)?;
     super::scoped_regions::record_field_observations(&mut semantic);
     super::scoped_regions::record_shared_async_views(&mut semantic)?;
-    for unit in &semantic.units {
-        super::scoped_regions::validate_aggregate_loan_invalidations(&semantic, unit)?;
-    }
+    super::parallel::try_for_each_unit(
+        semantic.units.iter(),
+        super::parallel::source_work(&semantic.units),
+        |unit| super::scoped_regions::validate_aggregate_loan_invalidations(&semantic, unit),
+    )?;
     for (unit, unreachable_spans) in semantic.units.iter_mut().zip(unreachable_units) {
         unit.unreachable_spans = unreachable_spans;
         unit.evaluation_steps = collect_evaluation_steps(&unit.source, &unit.tree.root);
@@ -1334,24 +1373,29 @@ pub(super) fn identity_implements(package: &SemanticPackage, identity: &str, tar
     let (is_unsafe, name) = name
         .strip_prefix("unsafe ")
         .map_or((false, name), |name| (true, name));
-    package.units.iter().any(|unit| {
-        unit.descriptors.iter().any(|object| {
-            package
-                .namespaces
-                .values()
-                .flat_map(|namespace| namespace.symbols.values())
-                .any(|symbol| {
-                    symbol.identity == identity && symbol.declaration_span == Some(object.span)
-                })
-                && effective_object_interfaces(package, object)
-                    .into_iter()
-                    .any(|interface| {
-                        interface.namespace == namespace
-                            && interface.name == name
-                            && interface.is_unsafe == is_unsafe
-                    })
+    let Some((owner_namespace, owner_name)) = identity.rsplit_once("::") else {
+        return false;
+    };
+    // Imported descriptors retain their nominal key and declaration span.
+    // Safe and unsafe declarations can share a symbol identity, not a table key.
+    let symbol = package.symbol(owner_namespace, owner_name);
+    package
+        .find_descriptor_named(owner_namespace, owner_name, |object| {
+            if object.base.is_none() && object.interfaces.is_empty() {
+                return false;
+            }
+            let origin = if object.identity.is_unsafe {
+                package.symbol(owner_namespace, &format!("unsafe::{owner_name}"))
+            } else {
+                symbol
+            };
+            origin.is_some_and(|origin| {
+                origin.identity == identity && origin.declaration_span == Some(object.span)
+            }) && effective_object_interfaces(package, object)
+                .iter()
+                .any(|interface| interface.nominal_key() == (namespace, name, is_unsafe))
         })
-    })
+        .is_some()
 }
 
 #[expect(
@@ -1402,26 +1446,32 @@ pub(super) fn validate_error_clauses(package: &SemanticPackage) -> Result<(), Se
                         .map(|callee| node_text(&unit.source, callee)),
                     _ => None,
                 };
-                let user_throwable = matches!(
-                    &value_type,
-                    Some(ValueType::Object(identity))
-                        if identity_implements(
-                            package,
-                            &identity.qualified_base(),
-                            "/core/errors::throwable",
-                        )
-                ) || object_name
-                    .and_then(|name| {
-                        package.resolve_name_at(
-                            unit,
-                            thrown.span.start,
-                            name.rsplit_once("::").map_or(name, |(_, local)| local),
-                        )
-                    })
-                    .is_some_and(|symbol| {
-                        identity_implements(package, &symbol.identity, "/core/errors::throwable")
-                    });
-                if !standard && !user_throwable {
+                let throwable = standard
+                    || matches!(
+                        &value_type,
+                        Some(ValueType::Object(identity))
+                            if identity_implements(
+                                package,
+                                &identity.qualified_base(),
+                                "/core/errors::throwable",
+                            )
+                    )
+                    || object_name
+                        .and_then(|name| {
+                            package.resolve_name_at(
+                                unit,
+                                thrown.span.start,
+                                name.rsplit_once("::").map_or(name, |(_, local)| local),
+                            )
+                        })
+                        .is_some_and(|symbol| {
+                            identity_implements(
+                                package,
+                                &symbol.identity,
+                                "/core/errors::throwable",
+                            )
+                        });
+                if !throwable {
                     return Err(failure(
                         &unit.source,
                         "T0021",
@@ -1486,7 +1536,7 @@ pub(super) fn validate_error_clauses(package: &SemanticPackage) -> Result<(), Se
                         ));
                     }
                     let identity = &symbol.expect("validated error symbol").identity;
-                    if catches_all || !caught.insert(identity.clone()) {
+                    if catches_all || !caught.insert(identity) {
                         return Err(failure(
                             &unit.source,
                             "T0022",
@@ -1505,30 +1555,31 @@ pub(super) fn validate_error_clauses(package: &SemanticPackage) -> Result<(), Se
         Ok(())
     }
 
-    for unit in &package.units {
-        visit(package, unit, &unit.tree.root, false)?;
-    }
-    Ok(())
+    super::parallel::try_for_each_unit(
+        package.units.iter(),
+        super::parallel::source_work(&package.units),
+        |unit| visit(package, unit, &unit.tree.root, false),
+    )
 }
 
 pub(super) fn populate_namespace_function_contracts(package: &mut SemanticPackage) {
-    let namespaces = package
-        .units
-        .iter()
-        .map(|unit| unit.namespace.clone())
-        .collect::<Vec<_>>();
-    let functions = package
-        .units
-        .iter()
-        .map(|unit| unit.functions.clone())
-        .collect::<Vec<_>>();
-    for (unit, namespace) in package.units.iter_mut().zip(&namespaces) {
-        unit.functions = namespaces
-            .iter()
-            .zip(&functions)
-            .filter(|(candidate, _)| *candidate == namespace)
-            .flat_map(|(_, functions)| functions.iter().cloned())
-            .collect();
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for unit in &mut package.units {
+        groups
+            .entry(unit.namespace.as_str())
+            .or_default()
+            .push(&mut unit.functions);
+    }
+    for mut group in groups.into_values().filter(|group| group.len() > 1) {
+        let mut merged = Vec::with_capacity(group.iter().map(|functions| functions.len()).sum());
+        for functions in &mut group {
+            merged.append(functions);
+        }
+        let last = group.pop().expect("shared namespace");
+        for functions in group {
+            functions.clone_from(&merged);
+        }
+        *last = merged;
     }
 }
 
@@ -1589,42 +1640,41 @@ pub(super) fn populate_object_aliases(package: &mut SemanticPackage) {
 }
 
 pub(super) fn populate_function_aliases(package: &mut SemanticPackage) {
-    let contracts = package
-        .units
-        .iter()
-        .flat_map(|unit| unit.functions.iter())
-        .map(|contract| {
-            (
-                (contract.span.file, contract.span.start, contract.span.end),
-                contract.clone(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
+    // Siblings already contain one another's contracts. Preserve the final
+    // occurrence for each span without deep-copying every occurrence.
+    let mut contracts = BTreeMap::new();
+    for contract in package.units.iter().flat_map(|unit| &unit.functions).rev() {
+        contracts
+            .entry(span_key(contract.span))
+            .or_insert_with(|| Arc::new(contract.clone()));
+    }
+    let mut namespaces = BTreeMap::new();
     for unit in &mut package.units {
-        let mut aliases = BTreeMap::new();
-        let mut contracts_by_span = BTreeMap::new();
-        for namespace_name in namespace_chain(&unit.namespace) {
-            let Some(namespace) = package.namespaces.get(&namespace_name) else {
-                continue;
-            };
-            for (visible_name, symbol) in &namespace.symbols {
-                let Some(span) = symbol.declaration_span else {
-                    continue;
-                };
-                if symbol.kind != SymbolKind::Function || !visible_from(symbol, &unit.namespace) {
-                    continue;
+        let (aliases, visible) = namespaces
+            .entry(unit.namespace.as_str())
+            .or_insert_with(|| {
+                let mut aliases = BTreeMap::new();
+                let mut visible = BTreeMap::new();
+                for namespace_name in namespace_chain(&unit.namespace) {
+                    let Some(namespace) = package.namespaces.get(&namespace_name) else {
+                        continue;
+                    };
+                    for (visible_name, symbol) in &namespace.symbols {
+                        if symbol.kind == SymbolKind::Function
+                            && visible_from(symbol, &unit.namespace)
+                            && let Some(span) = symbol.declaration_span
+                            && let Some(contract) = contracts.get(&span_key(span))
+                        {
+                            aliases.entry(visible_name.clone()).or_insert(span);
+                            visible
+                                .entry(span_key(span))
+                                .or_insert_with(|| Arc::clone(contract));
+                        }
+                    }
                 }
-                let key = (span.file, span.start, span.end);
-                if let Some(contract) = contracts.get(&key) {
-                    aliases
-                        .entry(visible_name.clone())
-                        .or_insert_with(|| contract.clone());
-                    contracts_by_span
-                        .entry(key)
-                        .or_insert_with(|| contract.clone());
-                }
-            }
-        }
+                (Arc::new(aliases), visible)
+            });
+        let mut contracts_by_span = visible.clone();
         for symbol in unit
             .scopes
             .iter()
@@ -1635,14 +1685,14 @@ pub(super) fn populate_function_aliases(package: &mut SemanticPackage) {
             let Some(span) = symbol.declaration_span else {
                 continue;
             };
-            let key = (span.file, span.start, span.end);
+            let key = span_key(span);
             if let Some(contract) = contracts.get(&key) {
                 contracts_by_span
                     .entry(key)
-                    .or_insert_with(|| contract.clone());
+                    .or_insert_with(|| Arc::clone(contract));
             }
         }
-        unit.function_aliases = aliases;
+        unit.function_aliases = Arc::clone(aliases);
         unit.function_contracts_by_span = contracts_by_span;
     }
 }
@@ -1668,10 +1718,13 @@ pub(super) fn resolved_function_contract<'a>(
     lexical_function(unit, name, offset)
         .and_then(|symbol| {
             let span = symbol.declaration_span?;
-            unit.function_contracts_by_span
-                .get(&(span.file, span.start, span.end))
+            unit.function_contracts_by_span.get(&span_key(span))
         })
-        .or_else(|| unit.function_aliases.get(name))
+        .or_else(|| {
+            let span = unit.function_aliases.get(name)?;
+            unit.function_contracts_by_span.get(&span_key(*span))
+        })
+        .map(AsRef::as_ref)
 }
 
 fn enqueue_object_identity_dependencies(
@@ -1765,7 +1818,7 @@ pub(super) fn populate_function_type_dependencies(package: &mut SemanticPackage)
                 .map(move |object| (unit.namespace.as_str(), object))
         })
         .fold(
-            BTreeMap::<ObjectIdentity, DescriptorContract>::new(),
+            BTreeMap::<ObjectIdentity, &DescriptorContract>::new(),
             |mut objects, (namespace, object)| {
                 let canonical =
                     object.name == object.identity.name && namespace == object.identity.namespace;
@@ -1773,16 +1826,22 @@ pub(super) fn populate_function_type_dependencies(package: &mut SemanticPackage)
                     .entry(object.identity.base())
                     .and_modify(|existing| {
                         if canonical {
-                            existing.clone_from(object);
+                            *existing = object;
                         }
                     })
-                    .or_insert_with(|| object.clone());
+                    .or_insert(object);
                 objects
             },
-        );
+        )
+        .into_iter()
+        .map(|(identity, object)| (identity, object.clone()))
+        .collect::<BTreeMap<_, _>>();
+    // Namespace propagation gives every sibling the same ordered method list.
+    let mut seen_namespaces = BTreeSet::new();
     let methods = package
         .units
         .iter()
+        .filter(|unit| seen_namespaces.insert(unit.namespace.as_str()))
         .flat_map(|unit| unit.functions.iter())
         .filter_map(|method| {
             method
@@ -1799,11 +1858,8 @@ pub(super) fn populate_function_type_dependencies(package: &mut SemanticPackage)
         );
     for unit in &mut package.units {
         let mut queue = Vec::new();
-        for contract in unit
-            .function_aliases
-            .values()
-            .chain(unit.function_contracts_by_span.values())
-        {
+        // The name table points into this same inventory.
+        for contract in unit.function_contracts_by_span.values() {
             enqueue_function_contract_object_dependencies(contract, &mut queue);
         }
         unit.descriptors
@@ -1833,9 +1889,8 @@ pub(super) fn populate_function_type_dependencies(package: &mut SemanticPackage)
             }
             let object_methods = methods
                 .get(&(object.span.file, object.name.clone()))
-                .cloned()
-                .unwrap_or_default();
-            for method in &object_methods {
+                .map_or(&[][..], Vec::as_slice);
+            for method in object_methods {
                 enqueue_function_contract_object_dependencies(method, &mut queue);
             }
             if !unit.descriptors.iter().any(|candidate| {
@@ -1849,7 +1904,7 @@ pub(super) fn populate_function_type_dependencies(package: &mut SemanticPackage)
                     .iter()
                     .any(|candidate| candidate.span == method.span && candidate.name == method.name)
                 {
-                    unit.functions.push(method);
+                    unit.functions.push(method.clone());
                 }
             }
         }
@@ -1986,6 +2041,71 @@ mod check_batch_tests {
             true,
             ParseUnitKind::Authored(SourceRole::Production),
         )
+    }
+
+    #[test]
+    fn disk_parse_across_roots_and_overlays() {
+        use std::fmt::Write as _;
+        use std::fs;
+        use std::os::unix::fs::{MetadataExt as _, symlink};
+
+        use crate::shared_cache::{self, Kind};
+
+        if crate::private_cache::run() {
+            return;
+        }
+        let scratch = crate::native_hydration::Scratch::create(&std::env::temp_dir()).unwrap();
+        let library = scratch.path().join("library.trn");
+        let mut text = String::from("namespace shared\r\n");
+        for i in 0..128 {
+            write!(
+                text,
+                "# λ\r\n@[doc; A documented function.]\r\n@[marker;]\r\nfunction read{i} int;\r\n    value = unsafe rust\r\n        42_i64\r\n    return value\r\n"
+            ).unwrap();
+        }
+        fs::write(&library, &text).unwrap();
+        let source = |root: &str, id| {
+            let root = scratch.path().join(root);
+            fs::create_dir(&root).unwrap();
+            let link = root.join("library.trn");
+            symlink(&library, &link).unwrap();
+            SourceFile::new(id, link, text.clone())
+        };
+        let first = source("first", 3);
+        let second = source("second", 41);
+        let expected = unit(&second, Some("/shared")).unwrap();
+        crate::with_compilation_cache(|| unit(&first, Some("/shared"))).unwrap();
+        let canonical = library.canonicalize().unwrap();
+        let slot = shared_cache::directory(Kind::Source, canonical.as_os_str().as_encoded_bytes())
+            .unwrap()
+            .join("syntax.bin");
+        // Keep the original inode alive: a miss with atomic replacement is not reuse.
+        let original = fs::File::open(&slot).unwrap();
+        let _editor = shared_cache::preparation_scope();
+        let cached = unit(&second, Some("/shared")).unwrap();
+        assert_eq!(cached.source.path(), second.path());
+        assert_eq!(cached.tree.lexed, expected.tree.lexed);
+        assert_eq!(cached.tree.root, expected.tree.root);
+        assert_eq!(
+            cached.enclosing_function_spans,
+            expected.enclosing_function_spans
+        );
+        assert_eq!(cached.unsafe_rust_spans, expected.unsafe_rust_spans);
+        let edited = SourceFile::new(41, second.path().into(), text.replace("shared", "edited"));
+        assert_eq!(unit(&edited, Some("/edited")).unwrap().namespace, "/edited");
+        assert_eq!(
+            fs::metadata(&slot).unwrap().ino(),
+            original.metadata().unwrap().ino()
+        );
+        fs::write(&library, edited.text()).unwrap();
+        let mismatch = unit(&edited, Some("/shared")).unwrap_err();
+        assert_eq!(mismatch.diagnostics[0].code, "S2020");
+        assert_eq!(mismatch.diagnostics[0].primary.unwrap().file, 41);
+        let mut bytes = fs::read(&slot).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&slot, &bytes).unwrap();
+        assert_eq!(unit(&edited, Some("/edited")).unwrap().namespace, "/edited");
+        assert_ne!(fs::read(&slot).unwrap(), bytes);
     }
 
     #[test]

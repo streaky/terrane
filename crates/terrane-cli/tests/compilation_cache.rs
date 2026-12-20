@@ -3,6 +3,9 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "../../../tests/support/private_cache.rs"]
+mod private_cache;
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Package(PathBuf);
@@ -19,7 +22,19 @@ impl Package {
             "package = 'cache-test'\nprelude = false\n[namespaces]\napp = 'src'\n",
         )
         .unwrap();
-        Self(root)
+        Self(root.canonicalize().unwrap())
+    }
+    fn native_fixture(case: &str) -> Self {
+        // Run and inspect the same spelling: `../..` and symlink aliases
+        // deliberately have their own snapshots. Rustdoc masks host /tmp.
+        let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = workspace.join("target").join(format!(
+            "native-compilation-cache-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        copy_fixture(&workspace.join("tests/conformance/run").join(case), &root);
+        Self(root.canonicalize().unwrap())
     }
     fn build(&self) -> Output {
         Command::new(env!("CARGO_BIN_EXE_terrane"))
@@ -47,20 +62,16 @@ impl Package {
     fn source(&self, text: &str) {
         fs::write(self.0.join("src/main.trn"), text).unwrap();
     }
-    fn cache_stamp(&self, name: &str) -> std::time::SystemTime {
-        fs::metadata(self.0.join(format!(".trn/cache/{name}.json")))
-            .unwrap()
-            .modified()
-            .unwrap()
+    fn snapshots(&self) -> PathBuf {
+        use terrane_compiler::shared_cache::{Kind, directory};
+        directory(Kind::Phase, self.0.as_os_str().as_encoded_bytes()).unwrap()
     }
-    fn mark_cache(&self, name: &str) -> std::time::SystemTime {
-        fs::OpenOptions::new()
-            .write(true)
-            .open(self.0.join(format!(".trn/cache/{name}.json")))
-            .unwrap()
-            .set_modified(std::time::UNIX_EPOCH)
-            .unwrap();
-        self.cache_stamp(name)
+    // Atomic replacement changes the inode. Observe it without backdating
+    // files in the user's cache just to distinguish a hit from a rewrite.
+    fn cache_stamp(&self, name: &str) -> (u64, std::time::SystemTime) {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = fs::metadata(self.snapshots().join(format!("{name}.json"))).unwrap();
+        (meta.ino(), meta.modified().unwrap())
     }
 }
 
@@ -126,12 +137,15 @@ json.dump({"format": 1, "generated_sources": [entry], "diagnostics": []}, sys.st
 
 #[test]
 fn warm_compilation_tracks_content_and_source_membership_and_recovers_corruption() {
+    if private_cache::run() {
+        return;
+    }
     let package = Package::new();
     package
         .source("namespace app\nfrom /core/output import print\nfunction main;\n  print; 'one'\n");
     assert_eq!(package.output(), "one\n");
     assert_eq!(package.output(), "one\n");
-    let compilation_stamp = package.mark_cache("compilation");
+    let compilation_stamp = package.cache_stamp("compilation");
     let warm = package.build();
     assert!(
         warm.status.success(),
@@ -154,7 +168,7 @@ fn warm_compilation_tracks_content_and_source_membership_and_recovers_corruption
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("missing-binding"));
     fs::remove_file(package.0.join("src/extra.trn")).unwrap();
     assert_eq!(package.output(), "two\n");
-    let cache = package.0.join(".trn/cache/compilation.json");
+    let cache = package.snapshots().join("compilation.json");
     assert!(cache.is_file());
     fs::write(&cache, "{ invalid cache").unwrap();
     assert_eq!(package.output(), "two\n");
@@ -162,6 +176,53 @@ fn warm_compilation_tracks_content_and_source_membership_and_recovers_corruption
     entry["compiler"] = serde_json::Value::String("different-compiler".to_owned());
     fs::write(&cache, serde_json::to_vec(&entry).unwrap()).unwrap();
     assert_eq!(package.output(), "two\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn alternating_package_aliases_reuse_only_their_own_diagnostics() {
+    if private_cache::run() {
+        return;
+    }
+    let package = Package::new();
+    let links = Package::new();
+    let alias = links.0.join("alias");
+    std::os::unix::fs::symlink(&package.0, &alias).unwrap();
+    let build = |root: &std::path::Path, hit: bool, expected: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .arg("build")
+            .arg(root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(
+            stderr.contains("reusing unchanged compilation"),
+            hit,
+            "{stderr}"
+        );
+        let path = format!("{}:", root.join("src/main.trn").display());
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains(&path) && line.contains("warning[W4006]")),
+            "{stderr}"
+        );
+        let artifact = String::from_utf8(output.stdout).unwrap();
+        let run = Command::new(artifact.trim()).output().unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run.stdout, expected.as_bytes());
+    };
+    for value in ["one", "two"] {
+        package.source(&format!(
+            "namespace app\nfrom /core/output import print\nfunction main;\n  _used = '{value}'\n  print; _used\n"
+        ));
+        let expected = format!("{value}\n");
+        for hit in [false, true] {
+            build(&package.0, hit, &expected);
+            build(&alias, hit, &expected);
+        }
+    }
 }
 
 #[test]
@@ -221,16 +282,10 @@ fn copy_fixture(source: &std::path::Path, destination: &std::path::Path) {
 
 #[test]
 fn native_generic_contracts_survive_projection_cache_reloads() {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let package = Package(workspace.join("target").join(format!(
-        "native-generic-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
-    copy_fixture(
-        &workspace.join("tests/conformance/run/native-generic-executor"),
-        &package.0,
-    );
+    if private_cache::run() {
+        return;
+    }
+    let package = Package::native_fixture("native-generic-executor");
     let accepted = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
     let expected_output = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     let implicit_reference = r"namespace app
@@ -270,7 +325,7 @@ function main;
         let mut cold_diagnostics = None;
         for _ in 0..2 {
             // Force semantic reanalysis while retaining the projection on the second pass.
-            let snapshots = package.0.join(".trn/cache");
+            let snapshots = package.snapshots();
             if snapshots.exists() {
                 fs::remove_dir_all(snapshots).unwrap();
             }
@@ -310,16 +365,11 @@ function main;
 
 #[test]
 fn native_receiver_predicates_survive_projection_cache_reloads() {
+    if private_cache::run() {
+        return;
+    }
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let package = Package(workspace.join("target").join(format!(
-        "native-receiver-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
-    copy_fixture(
-        &workspace.join("tests/conformance/run/projected-concrete-trait-operations"),
-        &package.0,
-    );
+    let package = Package::native_fixture("projected-concrete-trait-operations");
     let accepted = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
     let expected_output = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     let rejected =
@@ -334,7 +384,7 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
             fs::remove_file(projection).unwrap();
         }
         for _ in 0..2 {
-            let snapshots = package.0.join(".trn/cache");
+            let snapshots = package.snapshots();
             if snapshots.exists() {
                 fs::remove_dir_all(snapshots).unwrap();
             }
@@ -360,19 +410,13 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
 
 #[test]
 fn native_borrowed_literals_survive_projection_cache_reloads() {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let package = Package(workspace.join("target").join(format!(
-        "native-literal-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
-    copy_fixture(
-        &workspace.join("tests/conformance/run/native-borrowed-future"),
-        &package.0,
-    );
+    if private_cache::run() {
+        return;
+    }
+    let package = Package::native_fixture("native-borrowed-future");
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     for _ in 0..2 {
-        let snapshots = package.0.join(".trn/cache");
+        let snapshots = package.snapshots();
         if snapshots.exists() {
             fs::remove_dir_all(snapshots).unwrap();
         }
@@ -381,19 +425,7 @@ fn native_borrowed_literals_survive_projection_cache_reloads() {
 }
 
 fn native_alias_package() -> Package {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Rustdoc sandbox fixtures must live below the workspace bind, not its private /tmp.
-    let root = workspace.join("target").join(format!(
-        "native-compilation-cache-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let package = Package(root);
-    copy_fixture(
-        &workspace.join("tests/conformance/run/projected-native-alias-identity"),
-        &package.0,
-    );
-    package
+    Package::native_fixture("projected-native-alias-identity")
 }
 
 fn native_alias_owner(package: &Package) -> PathBuf {
@@ -423,8 +455,8 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     assert_eq!(package.output(), expected);
     assert_eq!(package.output(), expected);
-    let declarations_stamp = package.mark_cache("declarations");
-    let compilation_stamp = package.mark_cache("compilation");
+    let declarations_stamp = package.cache_stamp("declarations");
+    let compilation_stamp = package.cache_stamp("compilation");
     let warm = package.build();
     assert!(
         warm.status.success(),
@@ -454,16 +486,16 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     assert_eq!(package.output(), expected);
     let owner = native_alias_owner(&package);
     let source = fs::read_to_string(&owner).unwrap();
-    let old_declarations = package.mark_cache("declarations");
-    let old_compilation = package.mark_cache("compilation");
+    let old_declarations = package.cache_stamp("declarations");
+    let old_compilation = package.cache_stamp("compilation");
     fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
     assert_eq!(package.output(), expected.replace("19\n", "39\n"));
     assert_ne!(package.cache_stamp("declarations"), old_declarations);
     assert_ne!(package.cache_stamp("compilation"), old_compilation);
     // The build that observed the Rust edit must publish both fresh snapshots.
     // Its very first unchanged successor must reuse them and still run the generator.
-    let declarations_stamp = package.mark_cache("declarations");
-    let compilation_stamp = package.mark_cache("compilation");
+    let declarations_stamp = package.cache_stamp("declarations");
+    let compilation_stamp = package.cache_stamp("compilation");
     let executions = fs::read_to_string(package.0.join("consumer-executions")).unwrap();
     let first_unchanged = package.build();
     assert!(
@@ -501,14 +533,14 @@ fn native_edit_rebases_compilation_without_consumers() {
     let package = native_alias_package();
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     assert_eq!(package.output(), expected);
-    let old = package.mark_cache("compilation");
+    let old = package.cache_stamp("compilation");
     let owner = native_alias_owner(&package);
     let source = fs::read_to_string(&owner).unwrap();
     fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
     let expected = expected.replace("19\n", "39\n");
     assert_eq!(package.output(), expected);
     assert_ne!(package.cache_stamp("compilation"), old);
-    let rebased = package.mark_cache("compilation");
+    let rebased = package.cache_stamp("compilation");
     assert_eq!(package.output(), expected);
     assert_eq!(package.cache_stamp("compilation"), rebased);
 }
@@ -548,7 +580,7 @@ fn native_edit_rebases_test_snapshots_without_consumers() {
     };
     let snapshots = ["test-unit-discovery", "test-unit-runner"];
     run_test(b"19\n");
-    let old = snapshots.map(|name| package.mark_cache(name));
+    let old = snapshots.map(|name| package.cache_stamp(name));
     let owner = native_alias_owner(&package);
     let source = fs::read_to_string(&owner).unwrap();
     fs::write(&owner, source.replace("Holder::new(19)", "Holder::new(39)")).unwrap();
@@ -556,7 +588,7 @@ fn native_edit_rebases_test_snapshots_without_consumers() {
     for (name, stamp) in snapshots.into_iter().zip(old) {
         assert_ne!(package.cache_stamp(name), stamp, "{name}");
     }
-    let rebased = snapshots.map(|name| package.mark_cache(name));
+    let rebased = snapshots.map(|name| package.cache_stamp(name));
     run_test(b"39\n");
     for (name, stamp) in snapshots.into_iter().zip(rebased) {
         assert_eq!(package.cache_stamp(name), stamp, "{name}");
@@ -583,8 +615,8 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     )).unwrap();
     package.source("namespace app\nfrom /core/output import print\nfrom /generated/cache import value\npublic function seed int;\n  return 1\nfunction main;\n  print; (value;)\n");
     assert_eq!(package.output(), "7\n");
-    let declaration_stamp = package.mark_cache("declarations");
-    let compilation_stamp = package.mark_cache("compilation");
+    let declaration_stamp = package.cache_stamp("declarations");
+    let compilation_stamp = package.cache_stamp("compilation");
     let warm = package.build();
     assert!(
         warm.status.success(),
@@ -701,12 +733,12 @@ fn rejected_consumers_reuse_metadata_but_still_refresh_output() {
     let rejected = package.build();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("error[S2061]: input rejected"));
-    let cache = package.0.join(".trn/cache/declarations.json");
+    let cache = package.snapshots().join("declarations.json");
     assert!(
         cache.is_file(),
         "successful declaration analysis survives consumer rejection"
     );
-    let cache_stamp = package.mark_cache("declarations");
+    let cache_stamp = package.cache_stamp("declarations");
     // A second rejection must consult the consumer but retain the loaded metadata
     // file, rather than deterministically recomputing and replacing its envelope.
     fs::write(
@@ -755,7 +787,7 @@ fn rejected_consumer_input_mutations_do_not_publish_metadata() {
         "changed compiler input"
     );
     assert!(
-        !package.0.join(".trn/cache/declarations.json").exists(),
+        !package.snapshots().join("declarations.json").exists(),
         "consumer mutation invalidates the bracketed compiler inputs"
     );
 }

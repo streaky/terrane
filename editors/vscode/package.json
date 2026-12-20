@@ -1,8 +1,8 @@
 {
   "name": "terrane-language",
   "displayName": "Terrane Language",
-  "description": "Compiler-backed language support for Terrane",
-  "version": "0.0.29",
+  "description": "Terrane language support using the separately installed terrane-language-server",
+  "version": "0.0.31",
   "publisher": "terrane",
   "license": "UNLICENSED",
   "main": "./extension.js",
@@ -15,8 +15,7 @@
     "vscode": "^1.91.0"
   },
   "scripts": {
-    "package-server": "node ./scripts/package-server.js",
-    "check": "node --check extension.js && node --check debugger.js && node --check tests/debugger.integration.js && node --check build-view.js && node --check rust-blocks.js && node --check rust-block-decorations.js && node --check security-markers.js && node --check security-region-decorations.js && node --check security-wrap.js && node --check scripts/package-server.js && npm test",
+    "check": "node --check extension.js && node --check debugger.js && node --check tests/debugger.integration.js && node --check build-view.js && node --check rust-blocks.js && node --check rust-block-decorations.js && node --check security-markers.js && node --check security-region-decorations.js && node --check security-wrap.js && npm test",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
@@ -217,7 +216,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Path to the Terrane language server executable. In a single-folder workspace, relative paths resolve against the workspace folder. Otherwise use an absolute path. Leave empty to use the bundled server."
+          "description": "Leave empty to find terrane-language-server on the extension host's PATH. Install it on the remote host for remote workspaces. Relative paths require a trusted single-folder workspace. Reload the window after changing servers."
         },
         "terrane.rustBlocks.decorate": {
           "type": "boolean",

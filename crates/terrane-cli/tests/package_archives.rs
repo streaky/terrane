@@ -1,3 +1,6 @@
+#[path = "../../../tests/support/private_cache.rs"]
+mod private_cache;
+
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{SocketAddr, TcpListener};
@@ -205,6 +208,11 @@ fn success(output: &Output) {
 
 #[test]
 fn archive_hash_install_and_execution_preserve_identity_and_failed_writes() {
+    use terrane_compiler::shared_cache::{self, Kind};
+
+    if private_cache::run() {
+        return;
+    }
     let workspace = Workspace::new();
     let expected = terrane_compiler::source_tree_hash(&workspace.0.join("library")).unwrap();
     for (name, bytes) in [
@@ -235,9 +243,17 @@ fn archive_hash_install_and_execution_preserve_identity_and_failed_writes() {
         let run = cli(&app, &["run", "package.toml"]);
         success(&run);
         assert_eq!(run.stdout, b"42\n");
-        let cache = app
-            .join(".trn/packages")
-            .join(expected.trim_start_matches("sha256:"));
+        let cache = shared_cache::directory(
+            Kind::Packages,
+            expected.strip_prefix("sha256:").unwrap().as_bytes(),
+        )
+        .unwrap()
+        .join("source");
+        assert_eq!(
+            terrane_compiler::source_tree_hash(&cache).unwrap(),
+            expected
+        );
+        assert!(!app.join(".trn/packages").exists());
         assert!(!cache.join(".trn").exists());
         assert!(!cache.join(".git").exists());
         let missing = server.url("/missing");

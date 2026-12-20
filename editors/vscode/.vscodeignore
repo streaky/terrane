@@ -1,4 +1,4 @@
-scripts/**
+server/**
 tests/**
 package-lock.json
 *.vsix

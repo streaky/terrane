@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::shared_cache::{self, Kind};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +23,7 @@ pub(super) enum CachedAnswer {
 }
 
 pub(super) struct NativeCache {
-    path: Option<PathBuf>,
+    slot: Option<shared_cache::Entry>,
     context: String,
     entries: BTreeMap<String, CachedAnswer>,
     queried: BTreeSet<String>,
@@ -33,9 +35,14 @@ pub(super) struct NativeCache {
 impl NativeCache {
     pub(super) fn load(root: &Path, context: String) -> Self {
         let enabled = crate::cache_scope::enabled();
-        let path = enabled.then(|| root.join(".trn/cache/native-reconciliation.json"));
-        let entries = if let Some(path) = &path {
-            fs::read(path)
+        let slot = enabled
+            .then(|| {
+                let path = root.canonicalize().ok()?;
+                shared_cache::lock(Kind::Reconciliation, path.as_os_str().as_encoded_bytes()).ok()
+            })
+            .flatten();
+        let entries = if let Some(slot) = &slot {
+            fs::read(slot.path().join("queries.json"))
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<CacheFile>(&bytes).ok())
                 .filter(|cache| {
@@ -55,7 +62,7 @@ impl NativeCache {
             BTreeMap::new()
         };
         Self {
-            path,
+            slot,
             context,
             entries,
             queried: BTreeSet::new(),
@@ -107,8 +114,8 @@ impl NativeCache {
             checksum,
             entries,
         };
-        if let (Ok(bytes), Some(path)) = (serde_json::to_vec(&cache), self.path.as_deref()) {
-            crate::cache_io::atomic_write(path, &bytes);
+        if let (Ok(bytes), Some(slot)) = (serde_json::to_vec(&cache), self.slot) {
+            crate::cache_io::atomic_write(&slot.path().join("queries.json"), &bytes);
         }
     }
 }
@@ -133,17 +140,20 @@ pub(super) fn query_key<T: Serialize>(query: &T) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
     struct Root(PathBuf);
     impl Root {
         fn new() -> Self {
-            Self(std::env::temp_dir().join(format!(
+            let path = std::env::temp_dir().join(format!(
                 "native-cache-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
-            )))
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path.canonicalize().unwrap())
         }
     }
     impl Drop for Root {
@@ -154,6 +164,9 @@ mod tests {
 
     #[test]
     fn changed_or_corrupt_has_no_old_selection() {
+        if crate::private_cache::run() {
+            return;
+        }
         crate::with_compilation_cache(|| {
             let root = Root::new();
             let key = query_key(&("signature", "NativePayload"));
@@ -170,15 +183,23 @@ mod tests {
                     crate::ScalarType::Int
                 )))
             ));
+            drop(warm);
             let mut different_graph = NativeCache::load(&root.0, "graph-two".to_owned());
             assert!(different_graph.get(&key).is_none());
-            let path = root.0.join(".trn/cache/native-reconciliation.json");
+            drop(different_graph);
+            let path = shared_cache::directory(
+                Kind::Reconciliation,
+                root.0.as_os_str().as_encoded_bytes(),
+            )
+            .unwrap()
+            .join("queries.json");
             let mut record: serde_json::Value =
                 serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             record["entries"][&key] = serde_json::Value::Null;
             fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
             let mut damaged = NativeCache::load(&root.0, "graph-one".to_owned());
             assert!(damaged.get(&key).is_none());
+            drop(damaged);
             fs::write(&path, b"malformed").unwrap();
             let mut malformed = NativeCache::load(&root.0, "graph-one".to_owned());
             assert!(malformed.get(&key).is_none());

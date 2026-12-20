@@ -16,6 +16,10 @@ Keep the protective check until the replacement preserves the guarantee on every
 
 The checkout selects its Rust toolchain in [`rust-toolchain.toml`](../rust-toolchain.toml). See the [current toolchain migration notes](rust-1.100-upgrade.md) for the Rust and Unicode compatibility details, and the [previous migration](rust-1.99-upgrade.md) for its projection and error-handling changes.
 
+Run `make` or `make build` from the repository root to build both optimized binaries under `target/release/` without changing the installed tools. Use `make build-cli` or `make build-language-server` for just one. When you're ready to use a build in other projects, run [`make install`](../README.md#quick-start), `make install-cli` or `make install-language-server`. The install targets run Cargo themselves; no separate build step is required.
+
+For a debug build of the compiler and a workspace lint check:
+
 ```sh
 cargo build --locked --bin terrane
 cargo clippy --workspace --all-targets -- -D warnings
@@ -24,6 +28,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 Cargo displays a progress bar by default in this checkout. Set `CARGO_TERM_PROGRESS_WHEN=never` to disable it. Terrane's compiler-owned Cargo commands use `sccache` only with `TERRANE_SCCACHE=1`.
 
 `terrane --version` (`terrane -V`) reports build identity and both Rust toolchains. Development builds include their Git branch and abbreviated commit when available. Cargo's `--release` selects an optimized Rust build; it does not designate a distribution build. Distributors can use `cargo build --locked --release --bin terrane --features release-build` to label the binary `release` and omit Git details. Both builds take the version from the workspace manifest. Rebuild checkout-local binaries when they warn that compiler inputs have changed; installed/copied binaries do not inspect a working tree.
+
+### VS Code development
+
+Keep the installed compiler and language server on `PATH` for ordinary projects. To try a checkout build in a trusted single-folder workspace, run `make build-language-server` and set that workspace's `terrane.server.path` to `target/release/terrane-language-server`. Use `terrane.debugger.path` to select a development CLI for debugging and source views. Reload the window after switching builds.
+
+From `editors/vscode`, run `npm ci`, `npm run check` and `npx --yes @vscode/vsce package` to build the client-only VSIX. A server update needs a new server installation and window reload, not a new VSIX.
 
 ## Verify a change
 
@@ -35,6 +45,10 @@ Run focused checks first. To select conformance cases by name fragment, use `TER
 TERRANE_CONFORMANCE_FILTER=time-exact-values \
   cargo test -p terrane-compiler --test conformance every_manifest_drives_a_conformance_case
 ```
+
+Ordinary tests, conformance checks and coverage runs use the same Terrane cache as the CLI and editor. They honor `~/.terrane/config.yaml` and `TERRANE_CACHE_DIR`; the default is `~/.terrane/cache`. Conformance workers can share saved parsing and Rust dependency preparation. They still check each program and run its assertions, even on a warm cache.
+
+Keep tests that intentionally corrupt or remove entries, exercise collection, or require a guaranteed cold start in a private cache. Use `tests/support/private_cache.rs` to run a single test in a child process, or `tests/support/cache_command.rs` when launching a command directly. Do not clear the user cache to measure a cold build.
 
 - Keep regression programs minimal and self-contained under tracked fixtures. Debug package-shaped fixtures from disposable copies, not their tracked source directories. Workspace tests do not require local applications under `projects/`.
 - Assert result classifications and failure details through structured reports rather than wording from human-readable summaries. Combine related CLI assertions when they can share one native build without losing a distinct failure case.

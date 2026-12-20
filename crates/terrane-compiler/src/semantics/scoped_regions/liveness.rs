@@ -2071,7 +2071,7 @@ impl Flow {
         consumed: &BTreeSet<Span>,
         joined: &mut BTreeMap<(usize, Span, Span), Vec<usize>>,
     ) {
-        if consumed.is_empty() {
+        if consumed.is_empty() || state.is_empty() {
             return;
         }
         let step = &self.steps[index];
@@ -2149,6 +2149,11 @@ impl Flow {
                     Self::escaping_lender(step, state, function.span, &incoming_storage)
                 {
                     conflict = Some(AggregateLoanConflict::Escape { span, owner });
+                    return;
+                }
+                // A store can introduce an escaping origin even without incoming
+                // loans, but there is then nothing to invalidate.
+                if state.is_empty() {
                     return;
                 }
                 for invalidation in invalidations.get(&span).into_iter().flatten() {

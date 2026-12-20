@@ -60,7 +60,7 @@ fn response(identity: &str, source: &str) -> String {
     .to_string()
 }
 
-fn leaf_source(result_type: &str, value: &str) -> String {
+fn leaf_response(result_type: &str, value: &str) -> String {
     let generated = format!(
         "namespace generated/result\npublic function answer {result_type};\n    return {value}\n"
     );
@@ -69,9 +69,13 @@ fn leaf_source(result_type: &str, value: &str) -> String {
         "namespace generated/seed\npublic function response string;\n    return {}\n",
         source_literal(&generated_response)
     );
+    response("seed", &seed)
+}
+
+fn leaf_source(result_type: &str, value: &str) -> String {
     format!(
         "namespace leaf-tool\nfunction main;\n    print; {}\nmain\n",
-        source_literal(&response("seed", &seed))
+        source_literal(&leaf_response(result_type, value))
     )
 }
 
@@ -265,8 +269,7 @@ main
     );
 }
 
-#[test]
-fn transitive_tools_refresh_contracts_and_reject_action_cycles() {
+fn transitive_fixture() -> (Fixture, &'static str) {
     let fixture = Fixture::new();
     fixture.write(
         "provider/package.toml",
@@ -315,6 +318,272 @@ declarations = ["/consumer-app::main"]
 "#,
     );
     fixture.write("app/src/main.trn", "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\nfunction main;\n    require-number; (answer;)\nmain\n");
+    (fixture, leaf_manifest)
+}
+
+#[test]
+fn git_consumer_and_nested_tools_rebuild_offline_without_changing_sources() {
+    let (fixture, leaf_manifest) = transitive_fixture();
+    // The nested tool reads its response at run time from a local crate in the
+    // staged provider. A successful build alone cannot prove the path survives.
+    fixture.write(
+        "provider/leaf/package.toml",
+        &format!("{leaf_manifest}[rust-dependencies.terrane-leaf-resource]\nversion = '=0.1.0'\n"),
+    );
+    fixture.write(
+        "provider/leaf/.cargo/config.toml",
+        "[net]\noffline = true\n[patch.crates-io]\nterrane-leaf-resource = { path = 'resource' }\n",
+    );
+    fixture.write(
+        "provider/leaf/resource/Cargo.toml",
+        "[package]\nname = 'terrane-leaf-resource'\nversion = '0.1.0'\nedition = '2024'\n",
+    );
+    fixture.write(
+        "provider/leaf/resource/src/lib.rs",
+        r#"pub fn emit() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/response.json");
+    println!("{}", std::fs::read_to_string(path).unwrap());
+}
+"#,
+    );
+    fixture.write(
+        "provider/leaf/resource/response.json",
+        &leaf_response("int", "41"),
+    );
+    fixture.write(
+        "provider/leaf/src/main.trn",
+        "namespace leaf-tool\nfunction main;\n    rust\n        terrane_leaf_resource::emit();\n",
+    );
+    let repository = fixture.0.join("provider");
+    let provider = fs::read_to_string(repository.join("package.toml")).unwrap();
+    fixture.write(
+        "provider/package.toml",
+        &format!("{provider}escape = 'escape/package.toml'\n"),
+    );
+    fixture.write("provider/escape/package.toml",
+        "package = 'escape'\n[namespaces]\nescape = 'src'\n[terrane-dependencies.example.outside]\npath = '../..'\n");
+    fixture.write(
+        "provider/escape/src/main.trn",
+        "namespace escape\nfunction main;\n    return\n",
+    );
+    for args in [
+        &["init", "--quiet"][..],
+        &["add", "--force", "."],
+        &[
+            "-c",
+            "user.name=Terrane Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "provider",
+        ],
+        &["tag", "v1.0.0"],
+    ] {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let hash = terrane_compiler::source_tree_hash(&repository).unwrap();
+    let manifest = fs::read_to_string(fixture.0.join("app/package.toml")).unwrap();
+    let manifest = manifest.replace(
+        "path = \"../provider\"",
+        &format!(
+            "git = {:?}\ntag = \"v1.0.0\"\nhash = {hash:?}",
+            repository.to_string_lossy()
+        ),
+    );
+    fixture.write("app/package.toml", &manifest);
+    let cached = {
+        let app = fixture.caller();
+        compile_package(&app).unwrap();
+        app.dependency_roots["example/provider"].clone()
+    };
+    let check_source = || {
+        assert_eq!(terrane_compiler::source_tree_hash(&cached).unwrap(), hash);
+        for root in ["", "consumer", "leaf"] {
+            assert!(!cached.join(root).join(".trn").exists(), "{root}");
+        }
+    };
+    check_source();
+    fs::rename(repository, fixture.0.join("offline")).unwrap();
+    let generated = fixture.0.join("app/.trn/generated/generate/answer.trn");
+    fs::remove_file(&generated).unwrap();
+    compile_package(&fixture.caller()).expect("verified provider available offline");
+    assert!(fs::read_to_string(generated).unwrap().contains("return 41"));
+    check_source();
+
+    // Resolving an exported executable must not reset the provider's trust boundary.
+    fixture.write(
+        "app/package.toml",
+        &manifest.replace("::generate", "::escape"),
+    );
+    let failure = Package::fetch(&fixture.0.join("app")).unwrap_err();
+    assert!(
+        failure.contains("escapes the verified package tree"),
+        "{failure}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_host_tool_runs_concurrently_with_provider_cargo_config() {
+    let (fixture, app_source) = editor_fixture();
+    fixture.write("other/src/main.trn", app_source);
+    fixture.write(
+        "other/package.toml",
+        &fs::read_to_string(fixture.0.join("app/package.toml")).unwrap(),
+    );
+    fixture.write(
+        "provider/consumer/.cargo/config.toml",
+        "[env]\nTERRANE_TEST_RENDEZVOUS = { value = '../gate.sock', force = true }\n",
+    );
+    fixture.write("provider/consumer/package.toml",
+        "package = 'editor-tool'\n[namespaces]\neditor-tool = 'src'\n[rust-modules]\ngate = 'gate.rs'\n");
+    fixture.write(
+        "provider/consumer/src/main.trn",
+        "namespace editor-tool\nfunction main;\n    rust\n        crate::gate::meet();\n",
+    );
+    // Whichever process arrives first cannot finish until the other starts.
+    // A timeout turns a regressed producer lock into a failure, not a hung suite.
+    fixture.write("provider/consumer/gate.rs", r##"
+pub fn meet() {
+    use std::os::unix::net::UnixDatagram;
+    let path = env!("TERRANE_TEST_RENDEZVOUS");
+    match UnixDatagram::bind(path) {
+        Ok(socket) => {
+            socket.set_read_timeout(Some(std::time::Duration::from_secs(15))).unwrap();
+            assert_eq!(socket.recv(&mut [0]).unwrap(), 1);
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+            UnixDatagram::unbound().unwrap().send_to(b"x", path).unwrap();
+        }
+        Err(error) => panic!("{error}"),
+    }
+    println!("{}", r#"{"format":1,"generated_sources":[{"identity":"answer","source":"namespace generated/result\npublic function answer int;\n    return 42\n"}],"diagnostics":[]}"#);
+}
+"##);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            compile_package(&fixture.caller()).unwrap();
+        });
+        compile_package(&Package::load(fixture.0.join("other")).unwrap()).unwrap();
+    });
+    assert!(!fixture.0.join("provider/consumer/.trn/build").exists());
+    for app in ["app", "other"] {
+        let generated = fixture
+            .0
+            .join(app)
+            .join(".trn/generated/generate/answer.trn");
+        assert!(fs::read_to_string(generated).unwrap().contains("return 42"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn editor_and_build_reuse_nested_tools_across_environments() {
+    use std::os::unix::fs::MetadataExt as _;
+    use terrane_compiler::prepare_package_for_tooling;
+    use terrane_compiler::shared_cache::{Kind, directory};
+
+    // A child changes the environment key without mutating other tests' inputs.
+    const ROOT: &str = "TERRANE_TEST_EDITOR_TOOL_ROOT";
+    if let Some(root) = std::env::var_os(ROOT) {
+        let caller = Package::load(Path::new(&root).join("app/package.toml")).unwrap();
+        let prepared = prepare_package_for_tooling(&caller, true).unwrap().unwrap();
+        assert!(
+            prepared
+                .units
+                .last()
+                .unwrap()
+                .source
+                .text()
+                .contains("return 41")
+        );
+        return;
+    }
+
+    let (fixture, _) = transitive_fixture();
+    let caller = fixture.caller();
+    let editor = || {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "editor_and_build_reuse_nested_tools_across_environments",
+            ])
+            .env(ROOT, &fixture.0)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    let paths = |prefix: &str| {
+        [
+            ("leaf", "compilation"),
+            ("consumer", "declarations"),
+            ("consumer", "compilation"),
+        ]
+        .map(|(tool, phase)| {
+            let root = fixture
+                .0
+                .join(format!("provider/{tool}"))
+                .canonicalize()
+                .unwrap();
+            directory(Kind::Phase, root.as_os_str().as_encoded_bytes())
+                .unwrap()
+                .join(format!("{prefix}{phase}.json"))
+        })
+    };
+    // Hold the old inodes open so even a byte-identical atomic rewrite is visible.
+    let retain = |paths: [PathBuf; 3]| {
+        paths.map(|path| {
+            let file = fs::File::open(&path).unwrap();
+            (path, file)
+        })
+    };
+    let unchanged = |entries: &[(PathBuf, fs::File); 3]| {
+        for (path, file) in entries {
+            assert_eq!(
+                fs::metadata(path).unwrap().ino(),
+                file.metadata().unwrap().ino(),
+                "{path:?}"
+            );
+        }
+    };
+
+    compile_package(&caller).unwrap();
+    let build = retain(paths(""));
+    prepare_package_for_tooling(&caller, true).unwrap();
+    assert!(paths("editor-tool-").iter().all(|path| !path.exists()));
+    editor();
+    let warm = retain(paths("editor-tool-"));
+    compile_package(&caller).unwrap();
+    editor();
+    unchanged(&build);
+    unchanged(&warm);
+
+    fixture.write(
+        "provider/leaf/src/main.trn",
+        "namespace leaf-tool\nfunction main;\n    missing;\n",
+    );
+    let failure = prepare_package_for_tooling(&caller, true).unwrap_err();
+    assert!(
+        failure.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("cannot compile consumer tool `leaf-tool`")),
+        "{failure:?}"
+    );
+    unchanged(&build);
+    unchanged(&warm);
+    assert!(!fixture.0.join("app/.trn/cache/compilation.json").exists());
+}
+
+#[test]
+fn transitive_tools_refresh_contracts_and_reject_action_cycles() {
+    let (fixture, leaf_manifest) = transitive_fixture();
 
     compile_package(&fixture.caller()).expect("nested tools build without bootstrap");
 
@@ -451,10 +720,29 @@ fn open_editor_snapshot(
         .unwrap()
 }
 
+fn assert_generated_definition(
+    fixture: &Fixture,
+    engine: &terrane_compiler::tooling::ToolingEngine,
+    snapshot: &str,
+    generated_uri: &str,
+) {
+    let generated_path = Path::new(generated_uri.strip_prefix("file://").unwrap());
+    assert!(generated_path.starts_with(fixture.0.join("app/.trn/editor-generated")));
+    assert_eq!(
+        engine
+            .generated_source_snapshot(generated_uri, &fs::read_to_string(generated_path).unwrap())
+            .unwrap()
+            .snapshot_id,
+        snapshot
+    );
+}
+
 #[test]
 fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
     use terrane_compiler::tooling::{Availability, ToolingEngine};
     let (fixture, original) = editor_fixture();
+    let report = "app/.trn/terrane-projection.generated.trn";
+    fixture.write(report, "inventory from the on-disk build");
     let app_path = fixture.0.join("app/src/main.trn");
     let app_uri = format!("file://{}", app_path.display());
     let open = |engine: &mut ToolingEngine, text: &str, trusted, generated| {
@@ -466,11 +754,6 @@ fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
         .syntax(&untrusted.snapshot_id, &app_uri, None)
         .unwrap()
         .diagnostics;
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "S2060")
-    );
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic.code == "S2060"
             && diagnostic.span.is_none()
@@ -492,9 +775,7 @@ fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
     else {
         panic!("generated callable definition resolves");
     };
-    let generated_path = Path::new(definition.uri.strip_prefix("file://").unwrap());
-    assert!(generated_path.starts_with(fixture.0.join("app/.trn/editor-generated")));
-    assert!(generated_path.is_file());
+    assert_generated_definition(&fixture, &engine, &accepted.snapshot_id, &definition.uri);
     let Availability::Known(references) = engine
         .references(&accepted.snapshot_id, &app_uri, call + 1)
         .unwrap()
@@ -510,14 +791,15 @@ fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
     let overlay = original.replace("@[doc; integer]", "@[doc; text]");
     let changed = open(&mut engine, &overlay, true, false);
     assert_ne!(changed.snapshot_id, accepted.snapshot_id);
-    assert!(
+    let type_error = |engine: &ToolingEngine, snapshot: &str| {
         engine
-            .syntax(&changed.snapshot_id, &app_uri, None)
+            .syntax(snapshot, &app_uri, None)
             .unwrap()
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code == "T0012")
-    );
+    };
+    assert!(type_error(&engine, &changed.snapshot_id));
     assert_eq!(fs::read_to_string(&app_path).unwrap(), original);
     assert_eq!(
         engine
@@ -526,20 +808,29 @@ fn editor_consumers_track_overlays_and_external_inputs_without_build_writes() {
         Availability::Known(definition)
     );
 
+    let restored = open(&mut engine, original, true, false);
+    assert_eq!(restored.snapshot_id, accepted.snapshot_id);
+    // Identical declaration inputs do not authorize caching the tool's result.
     fixture.write("app/mode.txt", "text");
     let external = open(&mut engine, original, true, false);
     assert_ne!(external.snapshot_id, accepted.snapshot_id);
-    assert!(
-        engine
-            .syntax(&external.snapshot_id, &app_uri, None)
-            .unwrap()
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "T0012")
-    );
+    assert!(type_error(&engine, &external.snapshot_id));
     fixture.write("app/mode.txt", "integer");
+    let recovered = open(&mut engine, original, true, false);
+    assert_eq!(recovered.snapshot_id, accepted.snapshot_id);
+    let recovered_diagnostics = engine
+        .editor_diagnostics(&recovered.snapshot_id, &app_uri)
+        .unwrap();
+    assert!(
+        recovered_diagnostics.is_empty(),
+        "{recovered_diagnostics:?}"
+    );
     let generated = open(&mut engine, original, true, true);
     assert!(matches!(generated.build_id, Availability::Known(_)));
+    assert_eq!(
+        fs::read_to_string(fixture.0.join(report)).unwrap(),
+        "inventory from the on-disk build"
+    );
     assert_eq!(
         fs::read_to_string(fixture.0.join("app/.trn/generated/retained/build.trn")).unwrap(),
         "retained build output"

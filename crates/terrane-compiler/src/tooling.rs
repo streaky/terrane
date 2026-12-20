@@ -62,6 +62,42 @@ pub struct SourceInput {
     pub text: String,
 }
 
+/// In-process editor input. Only an intact compiler source can carry the
+/// package loader's disk provenance; protocol strings are always overlays.
+pub struct EditorSource {
+    uri: String,
+    source: SourceFile,
+}
+
+impl EditorSource {
+    #[must_use]
+    pub fn overlay(uri: String, text: std::sync::Arc<str>) -> Self {
+        let path = uri_path(&uri).unwrap_or_else(|| PathBuf::from(&uri));
+        Self {
+            uri,
+            source: SourceFile::from_shared(0, path, text),
+        }
+    }
+
+    #[must_use]
+    pub fn from_file(source: SourceFile) -> Self {
+        Self {
+            uri: path_uri(source.path()),
+            source,
+        }
+    }
+
+    #[must_use]
+    pub fn uri(&self) -> &str {
+        &self.uri
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.source.text()
+    }
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent protocol options include explicit execution permission, not lifecycle states"
@@ -459,11 +495,52 @@ impl ProtocolError {
 struct ParsedDocument {
     source: SourceFile,
     identity: SourceIdentity,
-    tree: SyntaxTree,
+    tree: std::sync::Arc<SyntaxTree>,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl ParsedDocument {
+    fn reuse(previous: Option<&Snapshot>, uri: &str, source: &SourceFile) -> Option<Self> {
+        let document = previous?.documents.get(uri)?;
+        // Diagnostics may belong to the old semantic graph, not the syntax.
+        (document.source.id() == source.id()
+            && document.diagnostics.is_empty()
+            && document.source.text() == source.text())
+        .then(|| Self {
+            // Reuse only syntax, not the previous request's provenance or lease.
+            source: source.clone(),
+            identity: document.identity.clone(),
+            tree: document.tree.clone(),
+            diagnostics: Vec::new(),
+        })
+    }
+
+    fn parse(source: SourceFile, uri: String, generated_projection: bool) -> Self {
+        let lexed = crate::lexer::lex_recovering(&source);
+        let mut diagnostics = lexed.diagnostics;
+        let parsed = crate::parser::parse_with_generated_projection(
+            &source,
+            lexed.lexed,
+            generated_projection,
+        );
+        diagnostics.extend(parsed.diagnostics);
+        if generated_projection {
+            // The report itself is not an authored compilation unit.
+            diagnostics.retain(|diagnostic| {
+                !matches!(diagnostic.code.as_ref(), "S0005" | "S2002" | "S2017")
+            });
+        }
+        Self {
+            identity: SourceIdentity {
+                uri,
+                content_hash: hash_text(source.text()),
+            },
+            source,
+            tree: parsed.tree.into(),
+            diagnostics,
+        }
+    }
+
     fn is_documentation(&self, offset: usize) -> bool {
         let tokens = &self.tree.lexed.tokens;
         let i = tokens.partition_point(|token| token.span.end <= offset);
@@ -721,17 +798,37 @@ impl ToolingEngine {
     /// # Errors
     ///
     /// Returns a protocol error for empty, duplicate, or oversized inputs.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "snapshot construction keeps hashing, parsing, semantic analysis, and retention ordered"
-    )]
     pub fn open_snapshot(
         &mut self,
-        mut sources: Vec<SourceInput>,
+        sources: Vec<SourceInput>,
         manifest: Option<SourceInput>,
         lock: Option<SourceInput>,
         options: SnapshotOptions,
     ) -> Result<SnapshotMetadata, ProtocolError> {
+        let sources = sources
+            .into_iter()
+            .map(|input| EditorSource::overlay(input.uri, input.text.into()))
+            .collect();
+        self.open_editor_snapshot(sources, manifest, lock, options)
+    }
+
+    /// Opens a snapshot with unopened package files and immutable editor overlays.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same input and preparation errors as [`Self::open_snapshot`].
+    #[expect(
+        clippy::too_many_lines,
+        reason = "snapshot construction keeps hashing, parsing, semantic analysis, and retention ordered"
+    )]
+    pub fn open_editor_snapshot(
+        &mut self,
+        mut sources: Vec<EditorSource>,
+        manifest: Option<SourceInput>,
+        lock: Option<SourceInput>,
+        options: SnapshotOptions,
+    ) -> Result<SnapshotMetadata, ProtocolError> {
+        let _shared = crate::shared_cache::preparation_scope();
         if options.target != "host" {
             return Err(ProtocolError::new(
                 "unsupported-target",
@@ -777,65 +874,55 @@ impl ToolingEngine {
         {
             return Ok(snapshot.metadata.clone());
         }
+        let previous = self
+            .snapshot_order
+            .iter()
+            .rev()
+            .filter_map(|id| self.snapshots.get(id))
+            .find(|snapshot| snapshot.documents.contains_key(&sources[0].uri));
         let mut documents = BTreeMap::new();
         let mut units = Vec::with_capacity(sources.len());
         let mut syntax_invalid = false;
         for (index, input) in sources.into_iter().enumerate() {
             let file_id = u32::try_from(index)
                 .map_err(|_| ProtocolError::new("snapshot-too-large", "too many source files"))?;
-            let file_path = uri_path(&input.uri);
-            let generated_projection = file_path.as_ref().is_some_and(|path| {
-                path.ends_with(crate::rust_interop::projection::GENERATED_PROJECTION_FILE)
-            }) && input
-                .text
-                .starts_with("# Generated by Terrane. Do not edit.\n")
-                && crate::rust_interop::projection::generated_projection_units(&input.text).is_ok();
-            let path = file_path.unwrap_or_else(|| PathBuf::from(&input.uri));
-            let source = SourceFile::new(file_id, path, input.text);
-            let lexed = crate::lexer::lex_recovering(&source);
-            let mut diagnostics = lexed.diagnostics;
-            let parsed = crate::parser::parse_with_generated_projection(
-                &source,
-                lexed.lexed,
-                generated_projection,
-            );
-            diagnostics.extend(parsed.diagnostics);
-            if generated_projection {
-                // The report itself is not an authored compilation unit.
-                diagnostics.retain(|diagnostic| {
-                    !matches!(diagnostic.code.as_ref(), "S0005" | "S2002" | "S2017")
+            let source = input.source.with_id(file_id);
+            let generated_projection = source
+                .path()
+                .ends_with(crate::rust_interop::projection::GENERATED_PROJECTION_FILE)
+                && uri_path(&input.uri).is_some()
+                && source
+                    .text()
+                    .starts_with("# Generated by Terrane. Do not edit.\n")
+                && crate::rust_interop::projection::generated_projection_units(source.text())
+                    .is_ok();
+            let document =
+                ParsedDocument::reuse(previous, &input.uri, &source).unwrap_or_else(|| {
+                    ParsedDocument::parse(source, input.uri.clone(), generated_projection)
                 });
-            } else {
-                syntax_invalid |= diagnostics.iter().any(is_error);
+            if !generated_projection {
+                syntax_invalid |= document.diagnostics.iter().any(is_error);
                 units.push(SourceUnit {
                     relative_path: PathBuf::from(format!("snapshot/{file_id}.trn")),
-                    source: source.clone(),
+                    source: document.source.clone(),
                     expected_namespace: None,
                     prelude: true,
                     role: crate::SourceRole::Production,
                 });
             }
-            let identity = SourceIdentity {
-                uri: input.uri.clone(),
-                content_hash: hash_text(source.text()),
-            };
-            documents.insert(
-                input.uri,
-                ParsedDocument {
-                    source,
-                    identity,
-                    tree: parsed.tree,
-                    diagnostics,
-                },
-            );
+            documents.insert(input.uri, document);
         }
         let analyze_authored = options.semantic && (!units.is_empty() || manifest.is_some());
         let mut authored_package =
             snapshot_package(snapshot_id.clone(), units, &options, manifest.as_ref())?;
-        consumer_preparation::synchronize_documents(&mut authored_package, &mut documents);
+        consumer_preparation::synchronize_documents(
+            &mut authored_package.units,
+            &mut documents,
+            previous,
+        );
         let mut analysis_blocker = None;
         let mut preparation_failed = false;
-        let mut package = if analyze_authored && !syntax_invalid {
+        let expanded = if analyze_authored && !syntax_invalid {
             match consumer_preparation::prepare(
                 &authored_package,
                 options.allow_consumer_execution,
@@ -849,13 +936,18 @@ impl ToolingEngine {
                         failure,
                     );
                     preparation_failed = true;
-                    authored_package.clone()
+                    None
                 }
             }
         } else {
-            authored_package.clone()
+            None
         };
-        consumer_preparation::synchronize_documents(&mut package, &mut documents);
+        let package = expanded.as_ref().unwrap_or(&authored_package);
+        // Expansion only appends generated units; authored IDs and overlay URIs
+        // have already been reconciled with package composition.
+        for unit in &package.units[authored_package.units.len()..] {
+            consumer_preparation::insert_document(&mut documents, &unit.source, previous);
+        }
         if !preparation_failed
             && let Some((origin, diagnostic)) = documents.values().find_map(|document| {
                 document
@@ -868,14 +960,6 @@ impl ToolingEngine {
             syntax_invalid = true;
             analysis_blocker = Some(project_analysis_blocker(&package.root, origin, diagnostic));
         }
-        let identities = documents
-            .values()
-            .map(|document| document.identity.clone())
-            .collect();
-        let bytes = documents
-            .values()
-            .map(|document| document.source.text().len())
-            .sum();
         let recovering = syntax_invalid || preparation_failed;
         let native = analyze_authored && !package.rust_dependencies.is_empty();
         let mut projection_inputs = None;
@@ -890,7 +974,7 @@ impl ToolingEngine {
                             || (recovering && previous.package.root == package.root))
                 })
             {
-                projection_inputs = projected_interfaces::current_inputs(&package);
+                projection_inputs = projected_interfaces::current_inputs(package);
             }
             if native {
                 source_inputs = Some(snapshot_id.clone());
@@ -908,18 +992,19 @@ impl ToolingEngine {
         let mut observed_inputs = None;
         let (semantic, semantic_invalid) = if analyze_authored && !recovering {
             let mut observe = |local: &str| {
-                observed_inputs = projected_interfaces::projection_inputs(&package, local);
+                observed_inputs = projected_interfaces::projection_inputs(package, local);
             };
             match crate::semantics::analyze_retaining_projection(
-                &package,
+                package,
                 native.then_some(&mut observe as &mut dyn FnMut(&str)),
                 Some(&mut projection),
+                crate::semantics::ProjectionReport::Skip,
             ) {
                 Ok(semantic) => (Some(semantic), false),
                 Err(failure) => {
                     analysis_blocker = consumer_preparation::record_failure(
                         &mut documents,
-                        &package,
+                        package,
                         crate::CompilationFailure::new(failure.source, failure.diagnostics),
                     );
                     (None, true)
@@ -954,7 +1039,7 @@ impl ToolingEngine {
         let generated = if options.generated {
             semantic.as_ref().and_then(|semantic| {
                 crate::compiler::compile_analyzed_package(
-                    &package,
+                    package,
                     semantic,
                     crate::CompilerOptions::default(),
                 )
@@ -972,11 +1057,18 @@ impl ToolingEngine {
         } else {
             None
         };
+        let bytes = documents
+            .values()
+            .map(|document| document.source.text().len())
+            .sum();
         let metadata = SnapshotMetadata {
             compiler_version: crate::VERSION.to_owned(),
             schema_version: SCHEMA_VERSION.to_owned(),
             snapshot_id: snapshot_id.clone(),
-            sources: identities,
+            sources: documents
+                .values()
+                .map(|document| document.identity.clone())
+                .collect(),
             manifest_hash: manifest.map_or(Availability::Unresolved, |input| {
                 Availability::Known(hash_text(&input.text))
             }),
@@ -1083,19 +1175,14 @@ impl ToolingEngine {
     pub fn generated_source_snapshot(&self, uri: &str, text: &str) -> Option<SnapshotMetadata> {
         let path = uri_path(uri)?;
         let canonical = canonical_path(&path);
+        if !self.editor_outputs.owns(&canonical) {
+            return None;
+        }
+        let generated_uri = path_uri(&canonical);
         self.snapshot_order.iter().rev().find_map(|id| {
             let snapshot = self.snapshots.get(id)?;
-            let document = snapshot.documents.values().find(|document| {
-                uri_path(&document.identity.uri)
-                    .is_some_and(|document_path| canonical_path(&document_path) == canonical)
-            })?;
-            (document.source.text() == text
-                && !snapshot
-                    .package
-                    .units
-                    .iter()
-                    .any(|unit| canonical_path(unit.source.path()) == canonical))
-            .then(|| snapshot.metadata.clone())
+            let document = snapshot.documents.get(&generated_uri)?;
+            (document.source.text() == text).then(|| snapshot.metadata.clone())
         })
     }
 
@@ -1596,8 +1683,8 @@ impl ToolingEngine {
     ) -> Result<EditProposal, ProtocolError> {
         let (diagnostics, semantic_reanalysis, affected_files) = {
             let snapshot = self.snapshot(snapshot_id)?;
-            validate_replacements(snapshot, &mut replacements)?;
-            let (_, diagnostics, semantic_reanalysis) = candidate_sources(snapshot, &replacements)?;
+            let (diagnostics, semantic_reanalysis) =
+                candidate_sources(snapshot, &mut replacements)?;
             let affected_files = replacements
                 .iter()
                 .map(|replacement| replacement.uri.as_str())
@@ -1953,11 +2040,8 @@ fn snapshot_package(
         let units = units
             .into_iter()
             .map(|mut unit| {
-                let path = canonical_path(unit.source.path());
-                if path != unit.source.path() {
-                    unit.source =
-                        SourceFile::new(unit.source.id(), path, unit.source.text().to_owned());
-                }
+                // Virtual inputs retain their original spelling.
+                let _ = unit.source.canonicalize_path();
                 unit
             })
             .collect();
@@ -3303,6 +3387,7 @@ fn validate_applicable_proposal(proposal: &EditProposal) -> Result<(), ProtocolE
 fn validate_replacements(
     snapshot: &Snapshot,
     replacements: &mut [Replacement],
+    authored: &HashMap<PathBuf, &SourceUnit>,
 ) -> Result<(), ProtocolError> {
     replacements.sort_by(|left, right| {
         left.uri
@@ -3313,12 +3398,8 @@ fn validate_replacements(
     let mut previous: Option<&Replacement> = None;
     for replacement in replacements.iter() {
         let document = snapshot.document(&replacement.uri)?;
-        let document_path = canonical_path(document.source.path());
-        if !snapshot
-            .package
-            .units
-            .iter()
-            .any(|unit| canonical_path(unit.source.path()) == document_path)
+        if previous.is_none_or(|prior| prior.uri != replacement.uri)
+            && !authored.contains_key(&canonical_path(document.source.path()))
         {
             return Err(ProtocolError::new(
                 "generated-source-readonly",
@@ -3349,33 +3430,36 @@ fn validate_replacements(
     Ok(())
 }
 
-type CandidateSources = (BTreeMap<String, String>, Vec<DiagnosticProjection>, bool);
-
 fn candidate_sources(
     snapshot: &Snapshot,
-    replacements: &[Replacement],
-) -> Result<CandidateSources, ProtocolError> {
-    let mut candidate = BTreeMap::new();
+    replacements: &mut [Replacement],
+) -> Result<(Vec<DiagnosticProjection>, bool), ProtocolError> {
     let mut diagnostics = Vec::new();
-    let mut units = Vec::new();
+    let mut units = Vec::with_capacity(snapshot.package.units.len());
+    let mut authored = HashMap::with_capacity(snapshot.package.units.len());
+    for unit in &snapshot.package.units {
+        authored
+            .entry(canonical_path(unit.source.path()))
+            .or_insert(unit);
+    }
+    validate_replacements(snapshot, replacements, &authored)?;
     for (uri, document) in &snapshot.documents {
         let document_path = canonical_path(document.source.path());
-        let Some(original) = snapshot
-            .package
-            .units
-            .iter()
-            .find(|unit| canonical_path(unit.source.path()) == document_path)
-        else {
+        let Some(&original) = authored.get(&document_path) else {
             continue;
         };
-        let edits = replacements
-            .iter()
-            .filter(|replacement| replacement.uri == *uri)
-            .cloned()
-            .collect::<Vec<_>>();
-        let text = apply_replacements(document.source.text(), &edits)?;
-        let file_id = original.source.id();
-        let source = SourceFile::new(file_id, document.source.path().to_path_buf(), text.clone());
+        let start = replacements.partition_point(|edit| edit.uri < *uri);
+        let end = replacements.partition_point(|edit| edit.uri <= *uri);
+        if start == end && snapshot.semantic.is_some() {
+            units.push(original.clone());
+            continue;
+        }
+        let text = apply_replacements(document.source.text(), &replacements[start..end])?;
+        let source = SourceFile::new(
+            original.source.id(),
+            document.source.path().to_path_buf(),
+            text,
+        );
         let lexed = crate::lexer::lex_recovering(&source);
         diagnostics.extend(lexed.diagnostics.iter().map(project_diagnostic));
         let parsed = crate::parser::parse(&source, lexed.lexed);
@@ -3387,17 +3471,20 @@ fn candidate_sources(
             prelude: original.prelude,
             role: original.role,
         });
-        candidate.insert(uri.clone(), text);
     }
     let semantic_reanalysis = if diagnostics.is_empty() && snapshot.semantic.is_some() {
         let mut package = snapshot.package.clone();
         package.units = units;
         let prepared =
             consumer_preparation::prepare(&package, snapshot.allow_consumer_execution, None);
-        match prepared.and_then(|package| {
-            crate::semantics::analyze(&package).map_err(|failure| {
-                crate::CompilationFailure::new(failure.source, failure.diagnostics)
-            })
+        match prepared.and_then(|expanded| {
+            crate::semantics::analyze_retaining_projection(
+                expanded.as_ref().unwrap_or(&package),
+                None,
+                None,
+                crate::semantics::ProjectionReport::Skip,
+            )
+            .map_err(|failure| crate::CompilationFailure::new(failure.source, failure.diagnostics))
         }) {
             Ok(_) => true,
             Err(failure) => {
@@ -3424,7 +3511,7 @@ fn candidate_sources(
     } else {
         false
     };
-    Ok((candidate, diagnostics, semantic_reanalysis))
+    Ok((diagnostics, semantic_reanalysis))
 }
 
 fn apply_replacements(source: &str, replacements: &[Replacement]) -> Result<String, ProtocolError> {
@@ -3740,7 +3827,7 @@ fn request_context(request: &Request) -> (Option<String>, Option<String>) {
 }
 
 fn snapshot_hash(
-    sources: &[SourceInput],
+    sources: &[EditorSource],
     manifest: Option<&SourceInput>,
     lock: Option<&SourceInput>,
     options: &SnapshotOptions,
@@ -3751,8 +3838,8 @@ fn snapshot_hash(
     for source in sources {
         hasher.update(source.uri.as_bytes());
         hasher.update([0]);
-        hasher.update(source.text.as_bytes());
-        hasher.update([0xff]);
+        hasher.update(source.text().as_bytes());
+        hasher.update([0xff, source.source.origin_tag()]);
     }
     for input in [manifest, lock].into_iter().flatten() {
         hasher.update(input.uri.as_bytes());
@@ -3782,9 +3869,9 @@ fn hash_text(text: &str) -> String {
 }
 
 fn hash_json(value: &impl Serialize) -> Result<String, ProtocolError> {
-    serde_json::to_vec(value)
-        .map(|bytes| format!("sha256:{:x}", Sha256::digest(bytes)))
-        .map_err(serialization_error)
+    let mut hash = crate::cache_io::HashWriter::new();
+    serde_json::to_writer(&mut hash, value).map_err(serialization_error)?;
+    Ok(format!("sha256:{}", hash.finish_hex()))
 }
 
 #[expect(
@@ -3854,6 +3941,157 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_TEMPORARY_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
+
+    fn source_slot(path: &Path) -> PathBuf {
+        crate::shared_cache::directory(
+            crate::shared_cache::Kind::Source,
+            path.canonicalize().unwrap().as_os_str().as_encoded_bytes(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn editor_outputs_never_persist_even_when_reopened() {
+        let scratch = crate::native_hydration::Scratch::create(&std::env::temp_dir()).unwrap();
+        let root = scratch.path();
+        fs::create_dir(root.join("src")).unwrap();
+        let manifest = root.join("package.toml");
+        let config = r#"package = "app"
+[namespaces]
+app = "src"
+[consumers.answer]
+command = "/bin/sh"
+args = ["-c", "cat > request.json; cat response.json"]
+declarations = ["/app::main"]
+"#;
+        fs::write(&manifest, config).unwrap();
+        let large = format!("# {}\n", "overlay-only".repeat(800));
+        let generated = format!(
+            "namespace generated/result\n{large}public function answer int;\n    return 42\n"
+        );
+        let response = serde_json::json!({"format":1, "diagnostics":[], "generated_sources":[
+            {"identity":"result", "source":generated}
+        ]});
+        fs::write(root.join("response.json"), response.to_string()).unwrap();
+        let path = root.join("src/main.trn");
+        let text = format!(
+            "namespace app\n{large}from /generated/result import answer\nfunction main;\n    _ = answer;\n"
+        );
+        fs::write(&path, &text).unwrap();
+        let uri = path_uri(&path);
+        let mut engine = ToolingEngine::default();
+        let metadata = engine
+            .open_snapshot(
+                vec![SourceInput {
+                    uri: uri.clone(),
+                    text,
+                }],
+                Some(SourceInput {
+                    uri: path_uri(&manifest),
+                    text: config.into(),
+                }),
+                None,
+                SnapshotOptions {
+                    semantic: true,
+                    allow_consumer_execution: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let diagnostics = engine
+            .editor_diagnostics(&metadata.snapshot_id, &uri)
+            .unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let output_uri = &metadata
+            .sources
+            .iter()
+            .find(|source| source.uri.contains("/.trn/editor-generated/"))
+            .unwrap()
+            .uri;
+        let output = uri_path(output_uri).unwrap();
+        let disk = fs::read_to_string(&output).unwrap();
+        assert!(disk.contains("overlay-only"));
+        let slot = source_slot(&output);
+        let authored = source_slot(&path);
+        for name in ["syntax.bin", "mutation-sites.json"] {
+            assert!(authored.join(name).is_file(), "{name}");
+            assert!(!slot.join(name).exists(), "{name}");
+        }
+        // A second engine has no knowledge of the publishing session.
+        let mut other = ToolingEngine::default();
+        let reopened = open(
+            &mut other,
+            output_uri,
+            &disk,
+            SnapshotOptions {
+                semantic: true,
+                ..Default::default()
+            },
+        );
+        let diagnostics = other
+            .editor_diagnostics(&reopened.snapshot_id, output_uri)
+            .unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(!slot.join("syntax.bin").exists());
+        assert!(!slot.join("mutation-sites.json").exists());
+    }
+
+    #[test]
+    fn snapshot_reuse_respects_disk_and_overlay_origins() {
+        let scratch = crate::native_hydration::Scratch::create(&std::env::temp_dir()).unwrap();
+        let root = scratch.path();
+        fs::create_dir(root.join("src")).unwrap();
+        let manifest = root.join("package.toml");
+        fs::write(&manifest, "package = 'app'\n[namespaces]\napp = 'src'\n").unwrap();
+        let path = root.join("src/main.trn");
+        let original = "namespace app\nfunction main;\n    print; 1\n";
+        fs::write(&path, original).unwrap();
+        let loaded = Package::load(&manifest)
+            .unwrap()
+            .units
+            .pop()
+            .unwrap()
+            .source;
+        // The file now differs. Re-reading it for eligibility would reject a
+        // genuine disk snapshot; trusting the same text from a client would
+        // incorrectly persist that client's unsaved buffer.
+        fs::write(&path, original.replace('1', "2")).unwrap();
+        let _scope = crate::shared_cache::preparation_scope();
+        let reads = SourceFile::eligibility_reads();
+        assert_eq!(
+            crate::shared_cache::source_path(&loaded),
+            Some(path.canonicalize().unwrap())
+        );
+        assert_eq!(SourceFile::eligibility_reads(), reads);
+        let decoded = serde_json::from_value(serde_json::to_value(&loaded).unwrap()).unwrap();
+        assert!(crate::shared_cache::source_path(&decoded).is_none());
+        assert_eq!(SourceFile::eligibility_reads(), reads + 1);
+        let options = SnapshotOptions {
+            semantic: true,
+            ..Default::default()
+        };
+        let uri = path_uri(&path);
+        let mut engine = ToolingEngine::default();
+        let overlay = open(&mut engine, &uri, original, options.clone());
+        let slot = source_slot(&path).join("mutation-sites.json");
+        assert!(!slot.exists());
+        let reads = SourceFile::eligibility_reads();
+        let disk = engine
+            .open_editor_snapshot(
+                vec![EditorSource::from_file(loaded.with_id(17))],
+                None,
+                None,
+                options.clone(),
+            )
+            .unwrap();
+        assert_eq!(SourceFile::eligibility_reads(), reads);
+        assert!(slot.is_file());
+        engine.close_snapshot(&overlay.snapshot_id).unwrap();
+        fs::remove_file(&slot).unwrap();
+        let fresh = open(&mut engine, &uri, original, options);
+        assert_ne!(disk.snapshot_id, fresh.snapshot_id);
+        assert!(!slot.exists());
+    }
 
     #[test]
     fn interpolation_cursors_keep_source_names() {

@@ -175,14 +175,27 @@ impl SemanticPackage {
         identity: &ObjectIdentity,
         mut matches: impl FnMut(&DescriptorContract) -> bool,
     ) -> Option<&DescriptorContract> {
+        self.find_descriptor_named(&identity.namespace, &identity.name, |descriptor| {
+            descriptor.identity.is_unsafe == identity.is_unsafe && matches(descriptor)
+        })
+    }
+
+    pub(super) fn find_descriptor_named(
+        &self,
+        namespace: &str,
+        name: &str,
+        mut matches: impl FnMut(&DescriptorContract) -> bool,
+    ) -> Option<&DescriptorContract> {
         let matches = |descriptor: &&DescriptorContract| {
-            descriptor.identity.nominal_key() == identity.nominal_key() && matches(descriptor)
+            descriptor.identity.namespace == namespace
+                && descriptor.identity.name == name
+                && matches(descriptor)
         };
         if let Some(index) = &self.descriptor_index {
             index
                 .positions
-                .get(identity.namespace.as_str())?
-                .get(identity.name.as_str())?
+                .get(namespace)?
+                .get(name)?
                 .iter()
                 .map(|&(unit, index)| &self.units[unit].descriptors[index])
                 .find(matches)
@@ -2215,13 +2228,14 @@ pub struct SemanticUnit {
     pub(crate) required_init_proofs: BTreeMap<(u32, usize, usize), RequiredInitProof>,
     pub descriptors: Vec<DescriptorContract>,
     pub(crate) builtin_descriptors: std::sync::Arc<[DescriptorContract]>,
-    pub(super) comparable_foreign_objects: BTreeSet<ObjectIdentity>,
+    pub(super) comparable_foreign_objects: std::sync::Arc<BTreeSet<ObjectIdentity>>,
     pub(super) nonclone_foreign_objects: BTreeSet<ObjectIdentity>,
     /// Shared native effect/catch identities; raw values do not implement throwable.
     pub(super) projected_error_objects: std::sync::Arc<BTreeSet<ObjectIdentity>>,
-    pub(super) projected_interfaces_requiring_application: BTreeSet<ObjectIdentity>,
-    pub(super) function_aliases: BTreeMap<String, FunctionContract>,
-    pub(super) function_contracts_by_span: BTreeMap<(u32, usize, usize), FunctionContract>,
+    pub(super) projected_interfaces_requiring_application: std::sync::Arc<BTreeSet<ObjectIdentity>>,
+    pub(super) function_aliases: std::sync::Arc<BTreeMap<String, Span>>,
+    pub(super) function_contracts_by_span:
+        BTreeMap<(u32, usize, usize), std::sync::Arc<FunctionContract>>,
     pub(crate) enclosing_function_spans: BTreeMap<usize, Option<Span>>,
     pub(super) descriptor_aliases: BTreeMap<String, Vec<DescriptorAlias>>,
     pub(super) projected_removals: Vec<crate::rust_interop::projection::RemovedItem>,
@@ -2360,6 +2374,7 @@ impl SemanticUnit {
     pub(crate) fn function_contract_at(&self, node: &SyntaxNode) -> Option<&FunctionContract> {
         self.function_contracts_by_span
             .get(&(node.span.file, node.span.start, node.span.end))
+            .map(AsRef::as_ref)
     }
 
     pub(super) fn descriptor_alias_identity(&self, name: &str, position: usize) -> Option<&str> {

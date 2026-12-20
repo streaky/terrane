@@ -25,7 +25,7 @@ pub(crate) struct ProjectionBatch {
 
 pub(super) struct PreparedProjection {
     pub(super) projection: Projection,
-    pub(super) bytes: Vec<u8>,
+    pub(super) bytes: Rc<Vec<u8>>,
     pub(super) inventory: HistoryInventory,
     share_on_miss: bool,
 }
@@ -33,7 +33,7 @@ pub(super) struct PreparedProjection {
 impl PreparedProjection {
     pub(super) fn new(
         projection: &Projection,
-        bytes: Vec<u8>,
+        bytes: Rc<Vec<u8>>,
         share_on_miss: bool,
     ) -> Option<Rc<Self>> {
         (bytes.len() <= MAX_BYTES).then(|| {
@@ -55,7 +55,7 @@ pub(super) fn can_share_generated(
     local: &crate::cache_identity::LocalRustInputs,
 ) -> bool {
     can_share_generated_with_env(metadata, local, |key| {
-        std::env::var_os(key).is_some_and(|value| !value.is_empty())
+        std::env::var_os(key).is_some_and(|value| key == ARTIFACT_URL_ENV || !value.is_empty())
     })
 }
 
@@ -70,6 +70,7 @@ fn can_share_generated_with_env(
         "RUSTC_WRAPPER",
         "RUSTC_WORKSPACE_WRAPPER",
         "RUSTDOC",
+        "TERRANE_SCCACHE",
     ]
     .into_iter()
     .any(env_is_set)
@@ -79,9 +80,22 @@ fn can_share_generated_with_env(
     let Ok(config) = serde_json::from_slice::<Value>(&local.configuration) else {
         return false;
     };
-    if ["source", "paths", "env", "target"]
-        .iter()
-        .any(|key| config.get(key).is_some())
+    // A target runner only launches finished programs (including our test
+    // harnesses). It cannot affect Rustdoc generation. Keep the whole config
+    // in the identity and veto all other target overrides as before.
+    let target_overrides = config.get("target").is_some_and(|targets| {
+        targets.as_object().is_none_or(|targets| {
+            targets.values().any(|settings| {
+                settings
+                    .as_object()
+                    .is_none_or(|table| table.keys().any(|key| key != "runner"))
+            })
+        })
+    });
+    if target_overrides
+        || ["source", "paths", "env"]
+            .iter()
+            .any(|key| config.get(key).is_some())
         || [
             "rustc",
             "rustc-wrapper",
@@ -113,6 +127,17 @@ fn can_share_generated_with_env(
                     .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
             })
     })
+}
+
+/// Only an absent or conclusively stale file permits installation. An
+/// unreadable or malformed header is neither a match nor a portable miss.
+pub(super) fn local_match(identity: &str, on_disk: &io::Result<Vec<u8>>) -> Option<bool> {
+    match on_disk {
+        Ok(bytes) => serde_json::from_slice::<ProjectionCacheIdentity<'_>>(bytes)
+            .ok()
+            .map(|header| header.cache_identity == identity),
+        Err(error) => (error.kind() == io::ErrorKind::NotFound).then_some(false),
+    }
 }
 
 impl ProjectionBatch {
@@ -158,7 +183,10 @@ impl ProjectionBatch {
             .and_then(|prepared| {
                 // The entire artifact must match, not just its header: the content hash doesn't
                 // cover all fields, and a different root's cache may have different provenance.
-                if on_disk.as_ref().is_ok_and(|bytes| prepared.bytes == *bytes) {
+                if on_disk
+                    .as_ref()
+                    .is_ok_and(|bytes| prepared.bytes.as_ref() == bytes)
+                {
                     return Some((Rc::clone(prepared), false));
                 }
                 // Only locally generated artifacts may fill misses. Leave any configured
@@ -166,14 +194,7 @@ impl ProjectionBatch {
                 if !prepared.share_on_miss || std::env::var_os(ARTIFACT_URL_ENV).is_some() {
                     return None;
                 }
-                // A readable stale header is a miss. A matching or unreadable header
-                // must still take the normal disk path.
-                let miss = match on_disk {
-                    Ok(bytes) => serde_json::from_slice::<ProjectionCacheIdentity<'_>>(bytes)
-                        .is_ok_and(|header| header.cache_identity != identity),
-                    Err(error) => error.kind() == io::ErrorKind::NotFound,
-                };
-                miss.then(|| (Rc::clone(prepared), true))
+                (local_match(identity, on_disk) == Some(false)).then(|| (Rc::clone(prepared), true))
             });
         if hit.is_some() {
             self.hits += 1;
@@ -218,6 +239,7 @@ mod tests {
             "RUSTC_WRAPPER",
             "RUSTC_WORKSPACE_WRAPPER",
             "RUSTDOC",
+            "TERRANE_SCCACHE",
         ] {
             assert!(
                 !can_share_generated_with_env(&metadata, &local, |key| key == variable),
@@ -229,6 +251,7 @@ mod tests {
             json!({"paths": ["overrides"]}),
             json!({"env": {"GENERATED_API": "enabled"}}),
             json!({"target": {"x86_64-unknown-linux-gnu": {"rustflags": ["--cfg=feature_a"]}}}),
+            json!({"target": {"cfg(unix)": {"runner": "launch", "linker": "custom-ld"}}}),
             json!({"build": {"rustflags": ["--cfg=feature_a"]}}),
             json!({"build": {"rustdocflags": ["--cfg=feature_a"]}}),
             json!({"build": {"rustc": "custom-rustc"}}),

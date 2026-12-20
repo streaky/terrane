@@ -1,4 +1,4 @@
-use std::sync::{Mutex, mpsc};
+use std::sync::Mutex;
 
 const MIN_ITEMS: usize = 4;
 const MIN_WORK: usize = 64 * 1024;
@@ -19,7 +19,17 @@ where
     if workers < 2 {
         return jobs.map(operation).collect();
     }
-    map_parallel(jobs, workers, operation)
+    let mut results = std::iter::repeat_with(|| None)
+        .take(jobs.len())
+        .collect::<Vec<_>>();
+    let Ok(()) = for_each_parallel(jobs.zip(&mut results), workers, |(job, slot)| {
+        *slot = Some(operation(job));
+        Ok::<_, std::convert::Infallible>(())
+    });
+    results
+        .into_iter()
+        .map(|r| r.expect("semantic analysis result missing"))
+        .collect()
 }
 
 /// Preserve serial short-circuiting for small batches and select the first
@@ -33,7 +43,7 @@ pub(super) fn try_for_each_unit<U: Send, E: Send>(
     if workers < 2 {
         return jobs.try_for_each(operation);
     }
-    map_parallel(jobs, workers, operation).into_iter().collect()
+    for_each_parallel(jobs, workers, operation)
 }
 
 pub(super) fn source_work(units: &[super::SemanticUnit]) -> usize {
@@ -54,58 +64,83 @@ fn worker_count(len: usize, work: usize) -> usize {
         .min(len)
 }
 
-fn map_parallel<I, T>(jobs: I, workers: usize, operation: impl Fn(I::Item) -> T + Sync) -> Vec<T>
+/// Claims are in source order. Once a worker fails, every earlier unit has
+/// already been claimed. Let those finish and select their first error without
+/// assigning any more work, or allocating a result slot per validation.
+fn for_each_parallel<I, E>(
+    jobs: I,
+    workers: usize,
+    operation: impl Fn(I::Item) -> Result<(), E> + Sync,
+) -> Result<(), E>
 where
     I: ExactSizeIterator + Send,
-    T: Send,
+    E: Send,
 {
-    let len = jobs.len();
     let cache_enabled = crate::cache_scope::enabled();
     let reporting = crate::compilation_progress::reporting();
-    let jobs = Mutex::new(jobs.enumerate());
-    let (sender, receiver) = mpsc::channel();
-    let mut results = std::iter::repeat_with(|| None)
-        .take(len)
-        .collect::<Vec<_>>();
+    let queue = Mutex::new((jobs.enumerate(), None::<(usize, E)>));
+    let run = || loop {
+        let (index, job) = {
+            let mut queue = queue.lock().expect("semantic work queue poisoned");
+            if queue.1.is_some() {
+                break;
+            }
+            let Some(job) = queue.0.next() else { break };
+            job
+        };
+        if let Err(error) = operation(job) {
+            let mut queue = queue.lock().expect("semantic work queue poisoned");
+            if queue.1.as_ref().is_none_or(|(first, _)| index < *first) {
+                queue.1 = Some((index, error));
+            }
+            break;
+        }
+    };
     std::thread::scope(|scope| {
         for worker in 0..workers {
-            let sender = sender.clone();
-            let operation = &operation;
-            let jobs = &jobs;
+            let run = &run;
             if std::thread::Builder::new()
                 .stack_size(WORKER_STACK_SIZE)
                 .spawn_scoped(scope, move || {
                     crate::cache_scope::with_enabled(cache_enabled, || {
-                        crate::compilation_progress::with_reporting(reporting, || {
-                            loop {
-                                let job = jobs.lock().expect("semantic work queue poisoned").next();
-                                let Some((index, job)) = job else { break };
-                                if sender.send((index, operation(job))).is_err() {
-                                    break;
-                                }
-                            }
-                        });
+                        crate::compilation_progress::with_reporting(reporting, run);
                     });
                 })
                 .is_err()
             {
                 if worker == 0 {
                     // No job has been claimed; let the caller do the whole batch.
-                    for (index, job) in jobs.lock().expect("semantic work queue poisoned").by_ref()
-                    {
-                        results[index] = Some(operation(job));
-                    }
+                    run();
                 }
                 break;
             }
         }
-        drop(sender);
-        for (index, result) in receiver {
-            results[index] = Some(result);
-        }
     });
-    results
-        .into_iter()
-        .map(|result| result.expect("semantic analysis result missing"))
-        .collect()
+    match queue.into_inner().expect("semantic work queue poisoned").1 {
+        Some((_, error)) => Err(error),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn errors_stop_claims_and_keep_source_order() {
+        let claimed = AtomicUsize::new(0);
+        let both_claimed = Barrier::new(2);
+        let result = super::for_each_parallel(0..64, 2, |unit| {
+            claimed.fetch_add(1, Ordering::Relaxed);
+            if unit < 2 {
+                both_claimed.wait();
+                Err(unit)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result, Err(0));
+        assert_eq!(claimed.into_inner(), 2);
+    }
 }

@@ -142,6 +142,26 @@ fn base_generated_manifest(unsafe_code: UnsafeCodePolicy, role: GeneratedCrateRo
     )
 }
 
+// Distinguish only the root crate: salting RUSTFLAGS would also invalidate
+// every shared dependency.
+fn append_workspace_feature(
+    manifest: &mut String,
+    directory: &Path,
+) -> Result<(), NativeBuildError> {
+    let workspace = directory.canonicalize().map_err(|error| {
+        NativeBuildError::backend(format!("cannot identify generated workspace: {error}"))
+    })?;
+    let mut identity = crate::cache_io::HashWriter::new();
+    identity.part(workspace.as_os_str().as_encoded_bytes());
+    let feature = format!("terrane-workspace-{}", identity.finish_hex());
+    writeln!(
+        manifest,
+        "\n[features]\ndefault = [\"{feature}\"]\n{feature} = []"
+    )
+    .expect("writing to a string cannot fail");
+    Ok(())
+}
+
 fn append_build_profiles(manifest: &mut String, panic: crate::PanicProfile) {
     if panic == crate::PanicProfile::Abort {
         manifest.push_str("\n[profile.dev]\npanic = \"abort\"\n");
@@ -248,6 +268,7 @@ pub fn write_generated_crate(
     if options.artifact == crate::ArtifactKind::DynamicLibrary {
         manifest.push_str("\n[lib]\ncrate-type = [\"cdylib\"]\n");
     }
+    append_workspace_feature(&mut manifest, directory)?;
     append_build_profiles(&mut manifest, options.panic);
     manifest.push_str("\n[workspace]\n");
     write_if_changed(&directory.join("Cargo.toml"), manifest.as_bytes()).map_err(|error| {
@@ -459,9 +480,40 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
     )
 }
 
+/// Select compatible Cargo intermediates, not a final executable target.
+/// The cache chooses an idle build directory for this graph and retains
+/// exclusive use of it until Cargo exits.
+fn intermediate_directory(
+    root: &Path,
+    compilation: &crate::Compilation,
+    contained: bool,
+) -> std::io::Result<(crate::shared_cache::Entry, std::path::PathBuf)> {
+    let mut identity = crate::cache_io::HashWriter::new();
+    identity.part(crate::BUILD_TOOLCHAIN.as_bytes());
+    identity.part(if contained { b"contained" } else { b"host" });
+    if let Some(graph) = compilation.native_dependency_identity() {
+        identity.part(graph.as_bytes());
+    } else if !compilation.rust_dependencies.is_empty() {
+        identity.part(root.as_os_str().as_encoded_bytes());
+    }
+    // A workspace-supplied Cargo config can replace registry sources or
+    // compiler commands independently of the package manifest.
+    for ancestor in root.ancestors() {
+        for config in [".cargo/config.toml", ".cargo/config"] {
+            let path = ancestor.join(config);
+            if path.is_file() {
+                identity.part(path.as_os_str().as_encoded_bytes());
+                identity.part(&fs::read(path)?);
+            }
+        }
+    }
+    crate::shared_cache::native_build(identity.finish_hex())
+}
+
 /// Prepare a native Cargo process using the same fetch, containment and toolchain
 /// policy for ordinary artifacts and host-side consumer executables.
-/// The caller must hold the role's workspace lock when this crate is shared.
+/// The caller must hold the role's workspace lock for a shared project crate.
+/// Keep the returned cache lease alive through the command's completion.
 ///
 /// # Errors
 ///
@@ -471,7 +523,34 @@ pub fn prepare_cargo_command(
     target_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
-) -> Result<Command, NativeBuildError> {
+) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
+    prepare_cargo_command_in(crate_dir, target_dir, compilation, role, None)
+}
+
+/// The tool slot, not the source package, owns the generated crate and its
+/// lock. Preserve the provider's Cargo configuration for every Cargo command.
+pub(crate) fn prepare_tool_cargo_command(
+    crate_dir: &Path,
+    target_dir: &Path,
+    compilation: &crate::Compilation,
+    cwd: &Path,
+) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
+    prepare_cargo_command_in(
+        crate_dir,
+        target_dir,
+        compilation,
+        GeneratedCrateRole::ConsumerTool,
+        Some(cwd),
+    )
+}
+
+fn prepare_cargo_command_in(
+    crate_dir: &Path,
+    target_dir: &Path,
+    compilation: &crate::Compilation,
+    role: GeneratedCrateRole,
+    cwd: Option<&Path>,
+) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
     let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
     let containment = compilation.dependency_containment;
     let contained = has_rust_dependencies
@@ -479,12 +558,15 @@ pub fn prepare_cargo_command(
     let root = crate_dir.canonicalize().map_err(|error| {
         NativeBuildError::backend(format!("cannot canonicalize generated crate: {error}"))
     })?;
+    let cwd = cwd.unwrap_or(&root);
     if has_rust_dependencies {
         if let Some(snapshot) = &compilation.dependency_snapshot {
-            prepare_locked_workspace(&root, role, snapshot).map_err(NativeBuildError::backend)?;
+            prepare_locked_workspace(&root, cwd, role, snapshot)
+                .map_err(NativeBuildError::backend)?;
         } else {
             require_cargo_success(
-                run_workspace_cargo(&root, &root, &["fetch"]).map_err(NativeBuildError::backend)?,
+                run_workspace_cargo(cwd, &root, &root, &["fetch"])
+                    .map_err(NativeBuildError::backend)?,
                 "dependency fetch",
             )
             .map_err(NativeBuildError::backend)?;
@@ -503,28 +585,39 @@ pub fn prepare_cargo_command(
             "cannot canonicalize Cargo target directory: {error}"
         ))
     })?;
+    let (lease, intermediates) =
+        intermediate_directory(cwd, compilation, contained).map_err(|error| {
+            NativeBuildError::backend(format!("cannot access native build cache: {error}"))
+        })?;
     let mut cargo = if contained {
         let mut command = Command::new("bwrap");
+        command.args([
+            "--die-with-parent",
+            "--unshare-all",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+        ]);
+        if cwd != root && cwd.starts_with("/tmp") {
+            // The private /tmp otherwise hides the provider's Cargo config.
+            command.arg("--ro-bind").arg(cwd).arg(cwd);
+        }
         command
-            .args([
-                "--die-with-parent",
-                "--unshare-all",
-                "--ro-bind",
-                "/",
-                "/",
-                "--dev",
-                "/dev",
-                "--proc",
-                "/proc",
-                "--tmpfs",
-                "/tmp",
-                "--bind",
-            ])
+            .arg("--bind")
             .arg(&root)
             .arg(&root)
             .arg("--bind")
             .arg(&target)
             .arg(&target)
+            .arg("--bind")
+            .arg(&intermediates)
+            .arg(&intermediates)
             .args(["--", "cargo"]);
         command
     } else {
@@ -532,12 +625,16 @@ pub fn prepare_cargo_command(
     };
     crate::rust_interop::configure_cargo_command(&mut cargo);
     configure_generated_toolchain(&mut cargo, crate_dir);
-    cargo.current_dir(&root).env("CARGO_TARGET_DIR", target);
-    Ok(cargo)
+    cargo
+        .current_dir(cwd)
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", intermediates);
+    Ok((cargo, lease))
 }
 
 fn prepare_locked_workspace(
     root: &Path,
+    cwd: &Path,
     role: GeneratedCrateRole,
     snapshot: &DependencySnapshot,
 ) -> Result<(), String> {
@@ -551,15 +648,15 @@ fn prepare_locked_workspace(
         .as_deref()
         .filter(|lock| verify_generated_lock(&snapshot.lock, lock, role.cargo_name()).is_ok());
     if compatible.is_some()
-        && run_workspace_cargo(root, root, &["fetch", "--locked"])?
+        && run_workspace_cargo(cwd, root, root, &["fetch", "--locked"])?
             .status
             .success()
     {
-        return verify_local_manifests(root, root, snapshot);
+        return verify_local_manifests(cwd, root, root, snapshot);
     }
 
-    // Resolve in a private copy of the workspace manifest. Keep Cargo's cwd at
-    // the real role directory so role-local config applies to this resolution too.
+    // Resolve in a private copy, still using the effective Cargo configuration
+    // of the real build and the toolchain selected by the generated crate.
     let staging = Scratch::create(root)?;
     let stage = staging.path();
     let staged_lock = stage.join("Cargo.lock");
@@ -571,18 +668,19 @@ fn prepare_locked_workspace(
         .map_err(|error| format!("cannot stage generated dependency lock: {error}"))?;
 
     require_cargo_success(
-        run_workspace_cargo(root, stage, &["fetch"])?,
+        run_workspace_cargo(cwd, root, stage, &["fetch"])?,
         "dependency fetch",
     )?;
     let resolved = fs::read_to_string(&staged_lock)
         .map_err(|error| format!("cannot read staged generated dependency lock: {error}"))?;
     verify_generated_lock(&snapshot.lock, &resolved, role.cargo_name())?;
-    verify_local_manifests(root, stage, snapshot)?;
+    verify_local_manifests(cwd, root, stage, snapshot)?;
     fs::rename(staged_lock, lock_path)
         .map_err(|error| format!("cannot publish generated dependency lock: {error}"))
 }
 
 fn verify_local_manifests(
+    cwd: &Path,
     root: &Path,
     workspace: &Path,
     snapshot: &DependencySnapshot,
@@ -592,6 +690,7 @@ fn verify_local_manifests(
     }
     let output = require_cargo_success(
         run_workspace_cargo(
+            cwd,
             root,
             workspace,
             &["metadata", "--format-version", "1", "--frozen"],
@@ -613,7 +712,12 @@ fn verify_local_manifests(
     Ok(())
 }
 
-fn run_workspace_cargo(root: &Path, workspace: &Path, args: &[&str]) -> Result<Output, String> {
+fn run_workspace_cargo(
+    cwd: &Path,
+    root: &Path,
+    workspace: &Path,
+    args: &[&str],
+) -> Result<Output, String> {
     let mut cargo = Command::new("cargo");
     crate::rust_interop::configure_cargo_command(&mut cargo);
     configure_generated_toolchain(&mut cargo, root);
@@ -621,7 +725,7 @@ fn run_workspace_cargo(root: &Path, workspace: &Path, args: &[&str]) -> Result<O
         .args(args)
         .arg("--manifest-path")
         .arg(workspace.join("Cargo.toml"))
-        .current_dir(root)
+        .current_dir(cwd)
         .output()
         .map_err(|error| {
             format!(
@@ -736,7 +840,7 @@ mod tests {
         };
 
         vendor_runtime(&root, "1.0.0");
-        prepare_locked_workspace(&root, role, &snapshot).unwrap();
+        prepare_locked_workspace(&root, &root, role, &snapshot).unwrap();
         let lock_path = root.join("Cargo.lock");
         let pinned = fs::read_to_string(&lock_path).unwrap();
         assert_locked(&pinned, "runtime-pin", "1.0.0");
@@ -744,7 +848,7 @@ mod tests {
         // A subsequent artifact miss must not resolve the broader runtime
         // graph from scratch, even though a newer runtime crate is now visible.
         vendor_runtime(&root, "1.1.0");
-        prepare_locked_workspace(&root, role, &snapshot).unwrap();
+        prepare_locked_workspace(&root, &root, role, &snapshot).unwrap();
         assert_eq!(fs::read_to_string(&lock_path).unwrap(), pinned);
 
         write(
@@ -758,13 +862,13 @@ mod tests {
             "Cargo.toml",
             &format!("{with_projected}extra.path = 'support/extra'\n"),
         );
-        prepare_locked_workspace(&root, role, &snapshot).unwrap();
+        prepare_locked_workspace(&root, &root, role, &snapshot).unwrap();
         let reconciled = fs::read_to_string(&lock_path).unwrap();
         assert_locked(&reconciled, "extra", "1.0.0");
         assert_locked(&reconciled, "runtime-pin", "1.0.0");
 
         write(&root, "Cargo.toml", &manifest);
-        let error = prepare_locked_workspace(&root, role, &snapshot).unwrap_err();
+        let error = prepare_locked_workspace(&root, &root, role, &snapshot).unwrap_err();
         assert!(error.contains("`projected 1.0.0`"), "{error}");
         assert_eq!(fs::read_to_string(lock_path).unwrap(), reconciled);
     }

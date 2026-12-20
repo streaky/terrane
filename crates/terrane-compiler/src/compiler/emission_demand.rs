@@ -165,13 +165,13 @@ fn summarize_group(items: &[Item], cache_dir: Option<&Path>) -> (ItemReferences,
     }
     let key = hash.finish_hex();
     let path = dir.join(&key[..2]).join(format!("{key}.json"));
-    if let Some(summary) = cache::load_file::<ItemReferences>(&path, &key)
+    if let Some(summary) = cache::read_entry::<ItemReferences>(&path, &key)
         && summary.len() == items.len()
     {
         return (summary, true);
     }
     let summary: ItemReferences = streams.into_iter().map(collect).collect();
-    cache::store_file(&path, &key, &summary);
+    cache::write_entry(&path, &key, &summary);
     (summary, false)
 }
 

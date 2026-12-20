@@ -186,6 +186,25 @@ fn run_cargo_with_fetch_root(
         None
     };
     let working_directory = canonical_directory.as_deref().unwrap_or(directory);
+    // Leave final JSON in the workspace, but share dependency compilation.
+    // Separate contained build scripts by graph and sandbox policy.
+    let build = if crate::shared_cache::active() && arguments.first() == Some(&"rustdoc") {
+        let mut hash = crate::cache_io::HashWriter::new();
+        hash.part(super::RUSTDOC_TOOLCHAIN.as_bytes());
+        hash.part(&[u8::from(sandboxed)]);
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            hash.part(
+                &std::fs::read(working_directory.join(file))
+                    .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
+            );
+        }
+        Some(
+            crate::shared_cache::native_build(hash.finish_hex())
+                .map_err(io_error("prepare Rustdoc build directory"))?,
+        )
+    } else {
+        None
+    };
     let mut command = if sandboxed {
         let mut command = Command::new("bwrap");
         command.args([
@@ -202,15 +221,18 @@ fn run_cargo_with_fetch_root(
             "/tmp",
             "--bind",
         ]);
-        command
-            .arg(working_directory)
-            .arg(working_directory)
-            .arg("--")
-            .arg("cargo");
+        command.arg(working_directory).arg(working_directory);
+        if let Some((_, build_dir)) = &build {
+            command.arg("--bind").arg(build_dir).arg(build_dir);
+        }
+        command.args(["--", "cargo"]);
         command
     } else {
         Command::new("cargo")
     };
+    if let Some((_, build_dir)) = &build {
+        command.env("CARGO_BUILD_BUILD_DIR", build_dir);
+    }
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
         command.env_remove(TIMING_FILE);

@@ -276,8 +276,15 @@ pub(in crate::semantics) fn record_async_result_lenders(package: &mut SemanticPa
         for contract in unit
             .functions
             .iter_mut()
-            .chain(unit.function_aliases.values_mut())
-            .chain(unit.function_contracts_by_span.values_mut())
+            .chain(
+                unit.function_contracts_by_span
+                    .values_mut()
+                    .filter(|contract| {
+                        lenders.contains_key(&contract.span)
+                            || writer_lenders.contains_key(&contract.span)
+                    })
+                    .map(std::sync::Arc::make_mut),
+            )
             .chain(
                 unit.checked_calls
                     .get_mut()
@@ -988,6 +995,7 @@ fn direct_callee<'a, 'n>(
                     .declaration_span?;
             unit.function_contracts_by_span
                 .get(&crate::semantics::bindings::span_key(span))?
+                .as_ref()
         } else {
             function_contract_for_call_with_safety(package, unit, designator, is_unsafe)?
         }

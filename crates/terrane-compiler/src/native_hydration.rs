@@ -13,7 +13,10 @@ const PROJECTION_ROOT: &str = "terrane_dependency_projection";
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn hydrate_locked_crates(root: &Path) -> Result<(), String> {
+pub(crate) fn hydrate_locked_crates(
+    root: &Path,
+    lease: Option<&crate::shared_cache::Lease>,
+) -> Result<(), String> {
     let lock_path = root.join(DEPENDENCY_LOCK_FILE);
     let text = fs::read_to_string(&lock_path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
@@ -40,8 +43,18 @@ pub(crate) fn hydrate_locked_crates(root: &Path) -> Result<(), String> {
 
     // Preserve Cargo's directory-based configuration (including path patches and source
     // replacements) without writing into an existing projection workspace or its lock.
-    let scratch = Scratch::create(&root.join(".trn/dependencies"))?;
+    let staging;
+    let verified = lease.and_then(|lease| lease.source_root(root)).is_some();
+    let scratch = if verified {
+        // A verified provider's entire tree is immutable, including the tool root.
+        staging = crate::shared_cache::read(crate::shared_cache::Kind::Tool, b"hydration")
+            .map_err(|error| format!("cannot stage Cargo hydration: {error}"))?;
+        Scratch::create(staging.path())?
+    } else {
+        Scratch::create(&root.join(".trn/dependencies"))?
+    };
     let directory = scratch.path();
+    let cwd = if verified { root } else { directory };
     let mut manifest = format!(
         "[package]\nname = {PROJECTION_ROOT:?}\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"hydrate.rs\"\n\n[workspace]\n\n[dependencies]\n"
     );
@@ -64,7 +77,7 @@ pub(crate) fn hydrate_locked_crates(root: &Path) -> Result<(), String> {
     // The synthetic root requests archives rather than recreating projection features. Use
     // the input lock as Cargo's resolution seed, then assert the complete source-backed
     // package set and checksums before letting Cargo download from the synthetic graph.
-    run_cargo(directory, &["update", "--workspace"])?;
+    run_cargo(cwd, directory, &["update", "--workspace"])?;
     let resolved = fs::read_to_string(directory.join("Cargo.lock"))
         .map_err(|error| format!("cannot read staged Cargo resolution: {error}"))?;
     let resolved = parse_lock(&resolved)?;
@@ -82,7 +95,7 @@ pub(crate) fn hydrate_locked_crates(root: &Path) -> Result<(), String> {
             "locked Cargo hydration failed: staged resolution changed the locked identity or checksum for `{changed}`"
         ));
     }
-    run_cargo(directory, &["fetch", "--locked"])
+    run_cargo(cwd, directory, &["fetch", "--locked"])
 }
 
 pub(crate) fn lock_contains_registry_package(
@@ -266,11 +279,16 @@ fn registry_packages(lock: &Lock) -> Result<BTreeMap<(&str, &str), &str>, String
     Ok(packages)
 }
 
-fn run_cargo(directory: &Path, arguments: &[&str]) -> Result<(), String> {
+fn run_cargo(cwd: &Path, directory: &Path, arguments: &[&str]) -> Result<(), String> {
     offline_first(|offline| {
         let mut command = Command::new("cargo");
         crate::rust_interop::configure_projection_cargo_command(&mut command);
-        command.args(arguments).current_dir(directory);
+        command.args(arguments).current_dir(cwd);
+        if cwd != directory {
+            command
+                .arg("--manifest-path")
+                .arg(directory.join("Cargo.toml"));
+        }
         if offline {
             command.arg("--offline");
         }

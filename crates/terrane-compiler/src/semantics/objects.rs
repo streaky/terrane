@@ -338,12 +338,7 @@ pub(crate) fn effective_object_interfaces(
             if is_interface && !interfaces.contains(&applied) {
                 interfaces.push(applied.clone());
             }
-            if let Some(parent) = package
-                .units
-                .iter()
-                .flat_map(|unit| &unit.descriptors)
-                .find(|candidate| candidate.identity.base() == applied.base())
-            {
+            if let Some(parent) = package.find_nominal_descriptor(&applied, |_| true) {
                 collect(package, parent, &applied, interfaces, visited);
             }
         }

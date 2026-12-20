@@ -107,11 +107,9 @@ pub fn assess_projection_gap(
         .filter_map(|failure| failure.canonical_path.as_ref().map(|path| path.join("::")))
         .collect::<BTreeSet<_>>();
     let (native_sysroot, native_sysroot_failures) =
-        match terrane_rust_analysis::survey_core_declarations(
-            &root.join(".trn/dependencies/rust-survey/sysroot"),
-            survey_target,
-            &core_paths,
-        ) {
+        match super::with_sysroot_cache(&root.join(".trn/dependencies"), survey_target, |cache| {
+            terrane_rust_analysis::survey_core_declarations(cache, survey_target, &core_paths)
+        }) {
             Ok(declarations) => (declarations, Vec::new()),
             Err(error) => (
                 Vec::new(),

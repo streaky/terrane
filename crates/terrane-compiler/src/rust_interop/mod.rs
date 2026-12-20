@@ -48,3 +48,20 @@ pub use terrane_rust_analysis::{
     ImplQuestion, ProbeAnswer, ProbeEvidence, ProbeReport, ProjectionOracle,
     configure_cargo_command,
 };
+
+/// Keep the managed entry alive while Rust analysis holds its per-target
+/// core lock, including decoding and any replacement of the inner directory.
+fn with_sysroot_cache<T>(
+    workspace: &std::path::Path,
+    target: &str,
+    action: impl FnOnce(&std::path::Path) -> T,
+) -> T {
+    use crate::shared_cache::{self, Kind};
+
+    if shared_cache::active()
+        && let Ok(entry) = shared_cache::read(Kind::Sysroot, target.as_bytes())
+    {
+        return action(entry.path());
+    }
+    action(&workspace.join("rust-survey/sysroot"))
+}

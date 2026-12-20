@@ -1,10 +1,9 @@
 use super::diagnostic_origins::{DiagnosticOrigins, prefix_external};
 use super::{
-    DiagnosticProjection, ParsedDocument, ProtocolError, SourceIdentity, hash_text,
-    project_diagnostic,
+    DiagnosticProjection, ParsedDocument, ProtocolError, Snapshot, hash_text, project_diagnostic,
 };
 use crate::{CompilationFailure, Diagnostic, Package, SourceFile, Span};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Each engine owns a separate namespace, so collection cannot invalidate a
@@ -14,6 +13,7 @@ pub(super) struct PublishedSources {
     session: String,
     roots: BTreeSet<PathBuf>,
     files: BTreeMap<PathBuf, String>,
+    declarations: crate::compiler::ToolingDeclarations,
 }
 
 impl PublishedSources {
@@ -31,6 +31,7 @@ impl PublishedSources {
             ),
             roots: BTreeSet::new(),
             files: BTreeMap::new(),
+            declarations: crate::compiler::ToolingDeclarations::default(),
         }
     }
 
@@ -39,6 +40,7 @@ impl PublishedSources {
         package: &Package,
         target: &Path,
         text: &str,
+        digest: String,
     ) -> Result<(), CompilationFailure> {
         let root = package
             .root
@@ -56,11 +58,18 @@ impl PublishedSources {
             self.roots.insert(root);
         }
         publish(package, target, text)?;
-        self.files.insert(target.to_path_buf(), hash_text(text));
+        self.files.insert(target.to_path_buf(), digest);
         Ok(())
     }
 
+    pub(super) fn owns(&self, path: &Path) -> bool {
+        self.files.contains_key(path)
+    }
+
     pub(super) fn collect(&mut self, retained: &BTreeSet<PathBuf>) {
+        if retained.is_empty() {
+            self.declarations = crate::compiler::ToolingDeclarations::default();
+        }
         self.files.retain(|path, expected_hash| {
             if retained.contains(path) {
                 return true;
@@ -114,14 +123,14 @@ pub(super) fn prepare(
     package: &Package,
     trusted: bool,
     mut published: Option<&mut PublishedSources>,
-) -> Result<Package, CompilationFailure> {
-    let Some(mut expanded) = crate::compiler::prepare_package_for_tooling(package, trusted)? else {
-        return Ok(package.clone());
+) -> Result<Option<Package>, CompilationFailure> {
+    let declarations = published.as_mut().map(|state| &mut state.declarations);
+    let Some(mut expanded) =
+        crate::compiler::prepare_tooling_consumers(package, trusted, declarations)?
+    else {
+        return Ok(None);
     };
-    for unit in &mut expanded.units {
-        if !unit.relative_path.starts_with(".trn/generated") {
-            continue;
-        }
+    for unit in &mut expanded.units[package.units.len()..] {
         let suffix = unit
             .relative_path
             .strip_prefix(".trn/generated")
@@ -137,7 +146,7 @@ pub(super) fn prepare(
             .join(suffix);
         let absolute = package.root.join(&relative);
         let absolute = if let Some(state) = published.as_mut() {
-            state.publish(package, &absolute, unit.source.text())?;
+            state.publish(package, &absolute, unit.source.text(), digest)?;
             absolute.canonicalize().map_err(|error| {
                 failure(
                     package,
@@ -147,10 +156,10 @@ pub(super) fn prepare(
         } else {
             absolute
         };
-        unit.source = SourceFile::new(unit.source.id(), absolute, unit.source.text().to_owned());
+        unit.source.set_editor_output(absolute);
         unit.relative_path = relative;
     }
-    Ok(expanded)
+    Ok(Some(expanded))
 }
 
 fn ensure_parent(package: &Package, target: &Path) -> Result<(), CompilationFailure> {
@@ -229,60 +238,61 @@ fn failure(package: &Package, message: String) -> CompilationFailure {
 /// composition assigned a different ID, and expose dependency/generated units
 /// omitted by an explicit-source caller so navigation has real documents.
 pub(super) fn synchronize_documents(
-    package: &mut Package,
+    units: &mut [crate::SourceUnit],
     documents: &mut BTreeMap<String, ParsedDocument>,
+    previous: Option<&Snapshot>,
 ) {
-    for unit in &mut package.units {
-        let canonical = unit
-            .source
-            .path()
-            .canonicalize()
-            .unwrap_or_else(|_| unit.source.path().to_path_buf());
-        if let Some(document) = documents.values_mut().find(|document| {
-            super::uri_path(&document.identity.uri)
-                .is_some_and(|path| super::canonical_path(&path) == canonical)
-                && document.source.text() == unit.source.text()
+    // Preserve URI order for aliases, but resolve each spelling only once.
+    let mut by_path = HashMap::<PathBuf, Vec<&mut ParsedDocument>>::new();
+    for document in documents.values_mut() {
+        if document.identity.uri.starts_with("file://") {
+            by_path
+                .entry(super::canonical_path(document.source.path()))
+                .or_default()
+                .push(document);
+        }
+    }
+    let mut missing = Vec::new();
+    for unit in units {
+        let _ = unit.source.canonicalize_path();
+        if let Some(document) = by_path.get_mut(unit.source.path()).and_then(|aliases| {
+            aliases
+                .iter_mut()
+                .find(|document| document.source.text() == unit.source.text())
         }) {
+            document
+                .source
+                .package_lease
+                .clone_from(&unit.source.package_lease);
             if document.source.id() == unit.source.id() {
                 unit.source = document.source.clone();
                 continue;
             }
-            unit.source = SourceFile::new(
-                unit.source.id(),
-                document.source.path().to_path_buf(),
-                document.source.text().to_owned(),
-            );
+            unit.source = document.source.clone().with_id(unit.source.id());
             let lexed = crate::lexer::lex_recovering(&unit.source);
             let parsed = crate::parser::parse(&unit.source, lexed.lexed);
-            document.tree = parsed.tree;
+            document.tree = parsed.tree.into();
             document.diagnostics = lexed.diagnostics;
             document.diagnostics.extend(parsed.diagnostics);
             document.source = unit.source.clone();
             continue;
         }
-        if canonical != unit.source.path() {
-            unit.source =
-                SourceFile::new(unit.source.id(), canonical, unit.source.text().to_owned());
-        }
-        let uri = super::path_uri(unit.source.path());
-        let source = unit.source.clone();
-        let lexed = crate::lexer::lex_recovering(&source);
-        let mut diagnostics = lexed.diagnostics;
-        let parsed = crate::parser::parse(&source, lexed.lexed);
-        diagnostics.extend(parsed.diagnostics);
-        documents.insert(
-            uri.clone(),
-            ParsedDocument {
-                identity: SourceIdentity {
-                    uri,
-                    content_hash: hash_text(source.text()),
-                },
-                source,
-                tree: parsed.tree,
-                diagnostics,
-            },
-        );
+        missing.push(&unit.source);
     }
+    for source in missing {
+        insert_document(documents, source, previous);
+    }
+}
+
+pub(super) fn insert_document(
+    documents: &mut BTreeMap<String, ParsedDocument>,
+    source: &SourceFile,
+    previous: Option<&Snapshot>,
+) {
+    let uri = super::path_uri(source.path());
+    let document = ParsedDocument::reuse(previous, &uri, source)
+        .unwrap_or_else(|| ParsedDocument::parse(source.clone(), uri.clone(), false));
+    documents.insert(uri, document);
 }
 
 pub(super) fn record_failure(

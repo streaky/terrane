@@ -10,15 +10,20 @@ Terrane is an experimental programming language for writing native software. You
 
 ## Quick start
 
-On Linux, install [Rust through rustup](https://rustup.rs/) and a native linker. From the repository root, install the compiler; the checkout selects the [Rust toolchain](rust-toolchain.toml).
+On Linux, install [Rust through rustup](https://rustup.rs/), a native linker and GNU Make. From the repository root, install the compiler and language server. The checkout selects the [Rust toolchain](rust-toolchain.toml).
 
 ```sh
-cargo install --locked --path crates/terrane-cli
+make install
+export PATH="$HOME/.local/bin:$PATH"
 terrane toolchain install
 terrane --version
 ```
 
-The installer asks rustup for the stable build tools and the nightly Rustdoc tools (including `rust-src`) pinned by this Terrane binary. It skips requirements already installed. In CI or an offline environment, use `terrane toolchain check` to verify the image without downloading anything.
+`make install` uses Cargo to install both tools under `~/.local/bin` by default. Use `make install-cli` or `make install-language-server` for just one. To change the destination, set `CARGO_INSTALL_ROOT` or pass `make install PREFIX=/path/to/prefix` and put that prefix's `bin` directory on `PATH`. An explicit `PREFIX` takes precedence.
+
+`terrane toolchain install` asks rustup for the stable build tools and the nightly Rustdoc tools (including `rust-src`) pinned by this Terrane binary. It skips requirements already installed. In CI or an offline environment, use `terrane toolchain check` to verify the image without downloading anything.
+
+The [VS Code extension](editors/vscode/) does not ship a server. For remote workspaces, install the tools on the remote host. Make sure the install directory is on the extension host's `PATH`, or set `terrane.server.path` to the absolute executable path. Reload the window after installing or updating the server.
 
 `terrane fetch <package>` downloads the crates in the package's and build-time consumers' projection locks without compiling them. It does not fetch every Rust support crate needed by generated code. To prepare an offline builder, also run `terrane build <package>` once while connected with the same target, profile, and Cargo cache you will use offline.
 

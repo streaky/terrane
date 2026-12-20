@@ -393,6 +393,16 @@ fn load_core_rustdoc_from_source(
     target: &str,
     source_root: &Path,
 ) -> Result<rustdoc_types::Crate, AnalysisError> {
+    // The target also names the replaceable directory and its sibling lock.
+    if Path::new(target).file_name() != Some(std::ffi::OsStr::new(target))
+        || Path::new(target)
+            .extension()
+            .is_some_and(|ext| ext == "json")
+    {
+        return Err(AnalysisError {
+            message: format!("core survey requires a built-in Rust target, found `{target}`"),
+        });
+    }
     let source = source_root.join("src/lib.rs");
     if !source.is_file() {
         return Err(AnalysisError {
@@ -418,8 +428,9 @@ fn load_core_rustdoc_from_source(
     let output_directory = output_root.join("core").join(target);
     let identity_path = output_directory.join(".artifact-identity");
     let identity = format!(
-        "build-toolchain={BUILD_TOOLCHAIN}\nrustdoc-toolchain={RUSTDOC_TOOLCHAIN}\nrustdoc-format={}\ntarget={target}\n",
-        rustdoc_types::FORMAT_VERSION
+        "build-toolchain={BUILD_TOOLCHAIN}\nrustdoc-toolchain={RUSTDOC_TOOLCHAIN}\nrustdoc-format={}\ntarget={target}\nsource-root={:x}\n",
+        rustdoc_types::FORMAT_VERSION,
+        Sha256::digest(source_root.as_os_str().as_encoded_bytes()),
     );
     let cached_identity = match fs::read_to_string(&identity_path) {
         Ok(value) => Some(value),
@@ -983,12 +994,12 @@ mod tests {
         load_core_rustdoc_from_source(&directory, &target, &fixtures.join("obsolete")).unwrap();
         let cache = directory.join("core").join(&target);
         let marker = cache.join(".artifact-identity");
-        let current_identity = format!(
-            "build-toolchain={BUILD_TOOLCHAIN}\nrustdoc-toolchain={RUSTDOC_TOOLCHAIN}\nrustdoc-format={}\ntarget={target}\n",
-            rustdoc_types::FORMAT_VERSION
-        );
+        let obsolete_identity = fs::read_to_string(&marker).unwrap();
         // Valid stale JSON isolates identity invalidation from corrupt-JSON recovery.
         let stale_document = fs::read(cache.join("core.json")).unwrap();
+        load_core_rustdoc_from_source(&directory, &target, &source).unwrap();
+        let current_identity = fs::read_to_string(&marker).unwrap();
+        assert_ne!(current_identity, obsolete_identity);
         let unrelated = directory.join("unrelated-cache");
         fs::write(&unrelated, "preserve").unwrap();
         for stale_identity in [
@@ -1006,6 +1017,7 @@ mod tests {
                 "rustdoc-format=0",
             )),
             Some(current_identity.replace(&format!("target={target}"), "target=obsolete")),
+            Some(obsolete_identity),
         ] {
             fs::create_dir_all(&cache).unwrap();
             fs::write(cache.join("core.json"), &stale_document).unwrap();

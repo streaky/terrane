@@ -262,3 +262,11 @@ The language server keeps the signature label but omits the parameter list when 
 **Keep:** Use the document API for resolved values. A syntax reader still owns its document count, key policy, scalar schema and treatment of tags and aliases. Offsets count Unicode scalar values, not bytes.
 
 **Verify:** Check [the event contract](../manual/reference/records/standard-library/documents.yaml) against the reader's fixtures. A plain `1e3` retains its spelling, a quoted `"1000"` retains its style, and two keys that decode to the same string retain distinct locations. A failed scan must not publish a partial document.
+
+### 2026-12-20 — Install the VS Code language server separately
+
+**`install-editor-server` · Required setup for users of the bundled server.** From extension 0.0.30, a VSIX no longer includes `terrane-language-server`. No Terrane source edit is needed.
+
+**Change:** Follow the [installation steps](../README.md#quick-start) on the host running the extension. Remove settings pointing inside an older VSIX. Leave `terrane.server.path` empty to use the installed server on `PATH`, or select its absolute path. Keep a working development override; relative paths require a trusted single-folder workspace.
+
+**Verify:** Reload the window and open a `.trn` file. Go to Definition should reach an imported declaration. If the executable is missing, check the [extension host's search path](../manual/reference/records/tooling/editor-support.yaml), not just your local terminal.

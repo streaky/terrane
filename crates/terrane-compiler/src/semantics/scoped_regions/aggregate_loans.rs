@@ -659,13 +659,15 @@ pub(super) enum LenderInvalidation {
     },
 }
 
-fn collect_invalidations(
+fn collect_invalidations<'a>(
     transfers: &ownership::implicit_transfers::ImplicitTransfers<'_>,
-    node: &SyntaxNode,
+    node: &'a SyntaxNode,
     direct_lenders: Option<&BTreeSet<Span>>,
     invalidations: &mut BTreeMap<Span, Vec<LenderInvalidation>>,
+    nested: &mut Vec<&'a SyntaxNode>,
 ) {
     if is_function(node) {
+        nested.push(node);
         return;
     }
     transfers.at_node(node, &mut |span, owner| {
@@ -687,7 +689,7 @@ fn collect_invalidations(
         collect_aggregate_invalidations(transfers.package, transfers.unit, node, invalidations);
     }
     for child in &node.children {
-        collect_invalidations(transfers, child, direct_lenders, invalidations);
+        collect_invalidations(transfers, child, direct_lenders, invalidations, nested);
     }
 }
 
@@ -741,8 +743,15 @@ fn visit(
     let (package, unit) = (transfers.package, transfers.unit);
     if is_function(node) {
         let mut invalidations = BTreeMap::new();
+        let mut nested = Vec::new();
         for child in &node.children {
-            collect_invalidations(transfers, child, direct_lenders, &mut invalidations);
+            collect_invalidations(
+                transfers,
+                child,
+                direct_lenders,
+                &mut invalidations,
+                &mut nested,
+            );
         }
         if (direct_lenders.is_none() || !invalidations.is_empty())
             && let Some(conflict) =
@@ -753,9 +762,7 @@ fn visit(
                 AggregateLoanConflict::Escape { span, owner } => (span, owner, true),
             };
             let name = unit
-                .typed_bindings
-                .iter()
-                .find(|binding| binding.span == owner)
+                .binding_by_span(owner)
                 .map_or("<unknown>", |binding| binding.name.as_str());
             return Err(if escapes {
                 failure(
@@ -777,6 +784,13 @@ fn visit(
                 )
             });
         }
+        drop(invalidations);
+        // Preserve enclosing-before-nested diagnostics without traversing
+        // the whole function body a second time to rediscover nested bodies.
+        for function in nested {
+            visit(transfers, function, direct_lenders)?;
+        }
+        return Ok(());
     }
     for child in &node.children {
         visit(transfers, child, direct_lenders)?;

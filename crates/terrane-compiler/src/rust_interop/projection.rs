@@ -111,7 +111,7 @@ pub(crate) use resolution_batch::ProjectionBatch;
 pub(crate) use scoped_await::ProjectedScopedAwait;
 
 use artifacts::{
-    ProjectionCacheIdentity, PublishedProjection, fetch_remote_projection, projection_content_hash,
+    PublishedProjection, fetch_remote_projection, projection_content_hash,
     remove_legacy_projection_cache, write_cache_atomically, write_if_changed,
 };
 use cache_identity::{

@@ -1,6 +1,6 @@
 use crate::Span;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum Attachment {
     Detached,
     Left,
@@ -8,7 +8,7 @@ pub enum Attachment {
     Both,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum TokenKind {
     Identifier,
     Number,
@@ -54,7 +54,7 @@ pub struct Token {
     pub attachment: Attachment,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum TriviaKind {
     Whitespace,
     LineComment,

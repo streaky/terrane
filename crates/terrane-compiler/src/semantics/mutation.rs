@@ -1,5 +1,6 @@
 //! File-local mutation candidates, reconciled against the current semantic snapshot.
 use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,7 @@ pub(crate) enum ClosureWrites {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct MutationState {
+    pub(super) source_path: Option<PathBuf>,
     sites: MutationSites,
     index: Option<MutationIndex>,
     pub(super) shared_arguments: BTreeSet<Span>,
@@ -106,7 +108,7 @@ impl MutationSites {
         Self(sites)
     }
 
-    fn load_or_collect(root: &std::path::Path, unit: &SemanticUnit) -> Self {
+    fn load_or_collect(unit: &SemanticUnit, source_path: Option<&std::path::Path>) -> Self {
         // The same text can normalize differently after a cross-file edit.
         // Address sites only in an identical tree, including their source offsets.
         fn shape(node: &SyntaxNode, key: &mut crate::cache_io::HashWriter) {
@@ -119,32 +121,46 @@ impl MutationSites {
             }
         }
 
-        if !crate::cache_scope::enabled() {
+        let Some(source_path) = source_path else {
             return Self::collect(unit);
-        }
-        let mut slot = crate::cache_io::HashWriter::new();
-        slot.part(unit.source.path().as_os_str().as_encoded_bytes());
-        let path = root
-            .join(".trn/cache/mutation-sites")
-            .join(slot.finish_hex());
+        };
         let mut key = crate::cache_io::HashWriter::new();
         key.part(unit.source.text().as_bytes());
         shape(&unit.tree.root, &mut key);
         let key = key.finish_hex();
-        if let Some(cached) = crate::compiler::cache::load_file(&path, &key) {
-            crate::compilation_progress::note(
-                "reusing file mutation sites",
-                unit.source.path().display(),
-            );
-            return cached;
-        }
-        let sites = Self::collect(unit);
-        crate::compiler::cache::store_file(&path, &key, &sites);
-        crate::compilation_progress::note(
-            "collected file mutation sites",
-            unit.source.path().display(),
-        );
-        sites
+        crate::check_batch::source_snapshot(
+            source_path,
+            "mutation-sites.json",
+            |path| {
+                let cached: Self = crate::compiler::cache::read_entry(path, &key)?;
+                // The later semantic passes index these paths directly.
+                for site in &cached.0 {
+                    let node = site
+                        .path
+                        .iter()
+                        .try_fold(&unit.tree.root, |node, &i| node.children.get(i))?;
+                    if !candidate(node) || rust_block(node) == site.rust_borrows.is_empty() {
+                        return None;
+                    }
+                }
+                crate::compilation_progress::note(
+                    "reusing file mutation sites",
+                    unit.source.path().display(),
+                );
+                Some(cached)
+            },
+            |path| {
+                let sites = Self::collect(unit);
+                if let Some(path) = path {
+                    crate::compiler::cache::write_entry(path, &key, &sites);
+                }
+                crate::compilation_progress::note(
+                    "collected file mutation sites",
+                    unit.source.path().display(),
+                );
+                sites
+            },
+        )
     }
 }
 
@@ -152,7 +168,8 @@ pub(super) fn prepare_sites(package: &mut SemanticPackage) {
     let phase =
         crate::compilation_progress::start("preparing file mutation sites", package.root.display());
     for unit in &mut package.units {
-        unit.mutations.sites = MutationSites::load_or_collect(&package.root, unit);
+        let source_path = unit.mutations.source_path.take();
+        unit.mutations.sites = MutationSites::load_or_collect(unit, source_path.as_deref());
     }
     phase.finish();
 }
