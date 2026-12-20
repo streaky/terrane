@@ -2051,6 +2051,9 @@ mod check_batch_tests {
 
         use crate::shared_cache::{self, Kind};
 
+        if crate::private_cache::run() {
+            return;
+        }
         let scratch = crate::native_hydration::Scratch::create(&std::env::temp_dir()).unwrap();
         let library = scratch.path().join("library.trn");
         let mut text = String::from("namespace shared\r\n");
@@ -2078,7 +2081,7 @@ mod check_batch_tests {
             .join("syntax.bin");
         // Keep the original inode alive: a miss with atomic replacement is not reuse.
         let original = fs::File::open(&slot).unwrap();
-        let _editor = shared_cache::editor_scope();
+        let _editor = shared_cache::preparation_scope();
         let cached = unit(&second, Some("/shared")).unwrap();
         assert_eq!(cached.source.path(), second.path());
         assert_eq!(cached.tree.lexed, expected.tree.lexed);

@@ -14,14 +14,13 @@ impl Drop for Cleanup {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-#[test]
-fn reload_debug_options_preserve_breakpoints() {
+fn debug_package() -> (Cleanup, Package) {
     let root = std::env::temp_dir().join(format!(
         "terrane-debug-cache-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    let _cleanup = Cleanup(root.clone());
+    let cleanup = Cleanup(root.clone());
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(
         root.join("package.toml"),
@@ -34,6 +33,45 @@ fn reload_debug_options_preserve_breakpoints() {
     )
     .unwrap();
     let package = Package::load(&root).unwrap();
+    (cleanup, package)
+}
+
+#[test]
+fn shared_preparation_rechecks_each_case() {
+    let (cleanup, package) = debug_package();
+    let root = &cleanup.0;
+    let phase = terrane_compiler::shared_cache::directory(
+        terrane_compiler::shared_cache::Kind::Phase,
+        root.canonicalize().unwrap().as_os_str().as_encoded_bytes(),
+    )
+    .unwrap()
+    .join("compilation.json");
+    let before = fs::read(&phase).ok();
+    // Shared preparation must never turn a conformance case into a cached
+    // verdict or suppress semantic errors following an edit.
+    terrane_compiler::with_shared_check_batch(|| {
+        compile_package_with_options(&package, CompilerOptions::default()).unwrap();
+        fs::write(
+            root.join("src/main.trn"),
+            "namespace cache/app\nfunction main;\n    missing;\n",
+        )
+        .unwrap();
+        let changed = Package::load(root).unwrap();
+        let failure =
+            compile_package_with_options(&changed, CompilerOptions::default()).unwrap_err();
+        assert!(
+            failure
+                .located_diagnostics()
+                .any(|(_, diagnostic)| diagnostic.message.contains("missing"))
+        );
+    });
+    assert_eq!(fs::read(&phase).ok(), before);
+}
+
+#[test]
+fn reload_debug_options_preserve_breakpoints() {
+    let (cleanup, package) = debug_package();
+    let root = &cleanup.0;
     compile_package_with_options(&package, CompilerOptions::default()).unwrap();
     assert!(
         !root.join(".trn/cache").exists(),

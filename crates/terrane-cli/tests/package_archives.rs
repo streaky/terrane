@@ -1,3 +1,6 @@
+#[path = "../../../tests/support/private_cache.rs"]
+mod private_cache;
+
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{SocketAddr, TcpListener};
@@ -207,21 +210,7 @@ fn success(output: &Output) {
 fn archive_hash_install_and_execution_preserve_identity_and_failed_writes() {
     use terrane_compiler::shared_cache::{self, Kind};
 
-    const CHILD: &str = "TERRANE_TEST_ARCHIVE_CACHE";
-    if std::env::var_os(CHILD).is_none() {
-        let workspace = Workspace::new();
-        let child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                std::thread::current().name().unwrap(),
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .env("TERRANE_CACHE_DIR", workspace.0.join("cache"))
-            .output()
-            .unwrap();
-        success(&child);
-        assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+    if private_cache::run() {
         return;
     }
     let workspace = Workspace::new();

@@ -828,7 +828,7 @@ impl ToolingEngine {
         lock: Option<SourceInput>,
         options: SnapshotOptions,
     ) -> Result<SnapshotMetadata, ProtocolError> {
-        let _shared = crate::shared_cache::editor_scope();
+        let _shared = crate::shared_cache::preparation_scope();
         if options.target != "host" {
             return Err(ProtocolError::new(
                 "unsupported-target",
@@ -4056,7 +4056,7 @@ declarations = ["/app::main"]
         // genuine disk snapshot; trusting the same text from a client would
         // incorrectly persist that client's unsaved buffer.
         fs::write(&path, original.replace('1', "2")).unwrap();
-        let _scope = crate::shared_cache::editor_scope();
+        let _scope = crate::shared_cache::preparation_scope();
         let reads = SourceFile::eligibility_reads();
         assert_eq!(
             crate::shared_cache::source_path(&loaded),

@@ -15,6 +15,14 @@ thread_local! {
     static BATCH: RefCell<Option<Batch>> = const { RefCell::new(None) };
 }
 
+/// Share validated source and Rust dependency preparation with CLI and editor
+/// processes as well as the current thread's batch. This does not enable reuse
+/// of completed package analyses or generated code.
+pub fn with_shared_check_batch<T>(action: impl FnOnce() -> T) -> T {
+    let _shared = shared_cache::preparation_scope();
+    with_check_batch(action)
+}
+
 /// Reuse source and dependency preparation across checks on the calling thread.
 ///
 /// Every check still analyzes its own package and produces its own diagnostics.

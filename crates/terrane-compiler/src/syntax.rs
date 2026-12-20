@@ -774,6 +774,9 @@ pub(crate) mod snapshot {
         use crate::shared_cache::{self, Kind};
         use std::fs;
 
+        if crate::private_cache::run() {
+            return;
+        }
         let scratch = crate::native_hydration::Scratch::create(&std::env::temp_dir()).unwrap();
         let path = scratch.path().join("call.trn");
         // Switch headers contain expressions rather than Argument wrappers;

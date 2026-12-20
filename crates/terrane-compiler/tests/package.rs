@@ -20,6 +20,9 @@ use terrane_compiler::{
     with_tokio_runtime,
 };
 
+#[path = "../../../tests/support/private_cache.rs"]
+mod private_cache;
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 struct TempPackage(std::path::PathBuf);
@@ -1701,31 +1704,6 @@ fn local_library_hash_is_verified() {
     );
 }
 
-// These tests deliberately corrupt published entries. Run each with a private
-// cache, without changing the environment of other tests in this process.
-fn run_in_private_package_cache() -> bool {
-    const CHILD: &str = "TERRANE_TEST_PRIVATE_PACKAGE_CACHE";
-    if std::env::var_os(CHILD).is_some() {
-        return false;
-    }
-    let workspace = TempPackage::new();
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            std::thread::current().name().unwrap(),
-            "--nocapture",
-        ])
-        .env(CHILD, "1")
-        .env("TERRANE_CACHE_DIR", workspace.0.join("cache"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-        "{output:?}"
-    );
-    true
-}
-
 fn package_cache_source(hash: &str) -> std::path::PathBuf {
     shared_cache::directory(
         Kind::Packages,
@@ -1737,7 +1715,7 @@ fn package_cache_source(hash: &str) -> std::path::PathBuf {
 
 #[test]
 fn tagged_git_library_is_cached_and_loaded_by_hash() {
-    if run_in_private_package_cache() {
+    if private_cache::run() {
         return;
     }
     let workspace = TempPackage::new();
@@ -2253,7 +2231,7 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    if run_in_private_package_cache() {
+    if private_cache::run() {
         return;
     }
     let workspace = TempPackage::new();

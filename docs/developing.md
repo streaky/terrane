@@ -36,7 +36,9 @@ TERRANE_CONFORMANCE_FILTER=time-exact-values \
   cargo test -p terrane-compiler --test conformance every_manifest_drives_a_conformance_case
 ```
 
-The checkout's Cargo runner and coverage tool give each test binary and its children a fresh Terrane cache and home directory. They preserve the existing Cargo registry and Rust toolchains. If you override the runner or invoke a test binary directly, use `tools/isolated_test.py <binary> [arguments…]` to keep cache corruption and cleanup tests away from your normal settings and data.
+Ordinary tests, conformance checks and coverage runs use the same Terrane cache as the CLI and editor. They honor `~/.terrane/config.yaml` and `TERRANE_CACHE_DIR`; the default is `~/.terrane/cache`. Conformance workers can share saved parsing and Rust dependency preparation. They still check each program and run its assertions, even on a warm cache.
+
+Keep tests that intentionally corrupt or remove entries, exercise collection, or require a guaranteed cold start in a private cache. Use `tests/support/private_cache.rs` to run a single test in a child process, or `tests/support/cache_command.rs` when launching a command directly. Do not clear the user cache to measure a cold build.
 
 - Keep regression programs minimal and self-contained under tracked fixtures. Debug package-shaped fixtures from disposable copies, not their tracked source directories. Workspace tests do not require local applications under `projects/`.
 - Assert result classifications and failure details through structured reports rather than wording from human-readable summaries. Combine related CLI assertions when they can share one native build without losing a distinct failure case.

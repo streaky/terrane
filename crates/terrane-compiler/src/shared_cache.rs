@@ -60,23 +60,23 @@ impl Kind {
 }
 
 thread_local! {
-    static EDITOR: Cell<bool> = const { Cell::new(false) };
+    static PREPARATION: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(crate) struct EditorScope(bool);
+pub(crate) struct PreparationScope(bool);
 
-impl Drop for EditorScope {
+impl Drop for PreparationScope {
     fn drop(&mut self) {
-        EDITOR.set(self.0);
+        PREPARATION.set(self.0);
     }
 }
 
-pub(crate) fn editor_scope() -> EditorScope {
-    EditorScope(EDITOR.replace(true))
+pub(crate) fn preparation_scope() -> PreparationScope {
+    PreparationScope(PREPARATION.replace(true))
 }
 
 pub(crate) fn active() -> bool {
-    crate::cache_scope::enabled() || EDITOR.get()
+    crate::cache_scope::enabled() || PREPARATION.get()
 }
 
 /// An editor's `file://` URI is not evidence that its bytes came from disk.

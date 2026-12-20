@@ -4,6 +4,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
+#[path = "../../../tests/support/cache_command.rs"]
+mod cache_command;
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -19,7 +22,7 @@ impl Fixture {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_terrane"));
+        let mut command = cache_command::isolated(env!("CARGO_BIN_EXE_terrane"), &self.0);
         command
             .env("TERRANE_CACHE_DIR", self.0.join("store"))
             .current_dir(&self.0);

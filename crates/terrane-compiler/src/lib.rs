@@ -23,6 +23,9 @@ mod native_snapshot;
 pub mod package;
 pub mod parser;
 mod platform_support;
+#[cfg(test)]
+#[path = "../../../tests/support/private_cache.rs"]
+mod private_cache;
 pub mod profiling;
 pub mod provenance;
 pub mod rust_interop;
@@ -37,7 +40,7 @@ pub mod tooling;
 pub use platform_support::write_platform_support;
 pub mod types;
 
-pub use check_batch::with_check_batch;
+pub use check_batch::{with_check_batch, with_shared_check_batch};
 pub use compilation_progress::with_compilation_progress;
 pub use compiler::{
     Compilation, CompilationFailure, CompilerOptions, DebugBuild, RustArtifactError, compile,

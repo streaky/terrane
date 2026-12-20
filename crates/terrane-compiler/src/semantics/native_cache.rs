@@ -164,6 +164,9 @@ mod tests {
 
     #[test]
     fn changed_or_corrupt_has_no_old_selection() {
+        if crate::private_cache::run() {
+            return;
+        }
         crate::with_compilation_cache(|| {
             let root = Root::new();
             let key = query_key(&("signature", "NativePayload"));

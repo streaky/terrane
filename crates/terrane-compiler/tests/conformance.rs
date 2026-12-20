@@ -623,7 +623,7 @@ where
             // Batch dependency preparation on the worker, not the caller or an
             // individual case. Every case still compiles and checks its own inputs.
             scope.spawn(move || {
-                terrane_compiler::with_check_batch(|| {
+                terrane_compiler::with_shared_check_batch(|| {
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
                         let Some(item) = items.get(index) else {

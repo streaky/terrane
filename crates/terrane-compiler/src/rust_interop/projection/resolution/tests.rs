@@ -745,7 +745,7 @@ fn shared_replay_across_processes() {
         let mut owner = dependency("replay-owner", "replay-owner", &[]);
         owner.version = "=0.1.0".to_owned();
         let dependencies = [owner];
-        crate::with_compilation_cache(|| {
+        let replay = || {
             let projection = resolve(&case, &dependencies, None).unwrap();
             assert!(projection.item("/deps/replay-owner", "Value").is_some());
             if case.ends_with("first") {
@@ -760,6 +760,9 @@ fn shared_replay_across_processes() {
             let cache = ".trn/dependencies/projection.json";
             let original = fs::read(root.join("first").join(cache)).unwrap();
             assert_eq!(fs::read(case.join(cache)).unwrap(), original);
+            if case.ends_with("worker") {
+                return;
+            }
             let mut damaged: serde_json::Value = serde_json::from_slice(&original).unwrap();
             damaged["content_hash"] = json!("damaged");
             fs::write(case.join(cache), serde_json::to_vec(&damaged).unwrap()).unwrap();
@@ -779,14 +782,21 @@ fn shared_replay_across_processes() {
             assert!(changed.item("/deps/replay-owner", "Changed").is_some());
             assert!(changed.item("/deps/replay-owner", "Value").is_none());
             assert!(changed.removed.iter().any(|item| item.name == "Value"));
-        });
+        };
+        // The producer and a second worker have independent thread-local
+        // batches. A build must be able to consume the same artifact too.
+        if case.ends_with("second") {
+            crate::with_compilation_cache(replay);
+        } else {
+            crate::with_shared_check_batch(replay);
+        }
         return;
     }
     let root = std::mem::DropGuard::new(batch_fixture_root("shared"), |root| {
         let _ = fs::remove_dir_all(root);
     });
     publication_fixture(&root);
-    for name in ["first", "second"] {
+    for name in ["first", "worker", "second"] {
         let case = root.join(name);
         fs::create_dir_all(&case).unwrap();
         fs::copy(
@@ -794,12 +804,12 @@ fn shared_replay_across_processes() {
             case.join(DEPENDENCY_LOCK_FILE),
         )
         .unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", std::thread::current().name().unwrap()])
-            .env(CHILD, &case)
-            .env("TERRANE_CACHE_DIR", root.join("cache"))
-            .output()
-            .unwrap();
+        let output =
+            crate::private_cache::cache_command::isolated(std::env::current_exe().unwrap(), &root)
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env(CHILD, &case)
+                .output()
+                .unwrap();
         assert!(
             output.status.success() && case.join(".trn/dependencies/projection.json").is_file(),
             "{}\n{}",
