@@ -81,7 +81,10 @@ async function serverPath(searchPath = process.env.PATH ?? '') {
 
 async function activate(context) {
   const build = require('./debugger').registerDebugger(vscode, context);
-  const start = () => startTerraneServices(context, build);
+  const start = () => startTerraneServices(context, build).catch(error => {
+    const message = error instanceof Error ? error.message : String(error);
+    void vscode.window.showErrorMessage(`Terrane initialization failed: ${message}`);
+  });
   context.subscriptions.push(require('./security-wrap').registerSecurityWrap(vscode));
   require('./security-region-decorations').registerSecurityRegions(vscode, context);
   if (vscode.workspace.textDocuments.some(doc => doc.languageId === 'terrane')) {
@@ -90,7 +93,7 @@ async function activate(context) {
     const listener = vscode.workspace.onDidOpenTextDocument(doc => {
       if (doc.languageId !== 'terrane') return;
       listener.dispose();
-      return start().catch(error => vscode.window.showErrorMessage(`Terrane initialization failed: ${error.message}`));
+      return start();
     });
     context.subscriptions.push(listener);
   }
@@ -118,7 +121,13 @@ async function startTerraneServices(context, build) {
       },
     },
   );
-  await client.start();
+  try {
+    await client.start();
+  } catch {
+    // The language client already reports connection failures and handles retries.
+    // Keep the reference in case an automatic restart succeeds after this rejection.
+    return;
+  }
   context.subscriptions.push(client);
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(async () => {
     await client.restart();
@@ -126,10 +135,8 @@ async function startTerraneServices(context, build) {
 }
 
 async function deactivate() {
-  if (client) {
-    await client.stop();
-    client = undefined;
-  }
+  if (client?.isRunning()) await client.stop();
+  client = undefined;
 }
 
 module.exports = { activate, deactivate, serverPath };

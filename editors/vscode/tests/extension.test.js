@@ -65,18 +65,25 @@ test('installed server lookup skips workspace-relative and unusable entries in P
   await assert.rejects(serverPath(search), /not executable.*blocked/);
 });
 
-test('Rust-only activation preserves markers and lazy explicit debugging', async t => {
+function activationFixture(t, initialLanguage, configured = process.execPath, replacements = {}) {
   const started = [];
-  let openDocument, watching = true;
+  const messages = [];
+  let openDocument;
   const disposable = { dispose() {} };
   const vscode = {
     workspace: {
-      textDocuments: [{ languageId: 'rust' }],
-      onDidOpenTextDocument(fn) { openDocument = fn; return { dispose() { watching = false; } }; },
+      textDocuments: [{ languageId: initialLanguage }],
+      onDidOpenTextDocument(fn) { openDocument = fn; return { dispose() { openDocument = undefined; } }; },
       onDidGrantWorkspaceTrust: () => disposable,
-      getConfiguration: () => ({ get: () => process.execPath }),
+      getConfiguration: () => ({ get: () => configured }),
     },
-    window: { createOutputChannel() { assert.fail('Unexpected output channel'); } },
+    window: {
+      createOutputChannel() { assert.fail('Unexpected output channel'); },
+      showErrorMessage(message) {
+        messages.push(message);
+        return new Promise(() => {}); // Leave the notification open during activation.
+      },
+    },
     debug: {
       registerDebugConfigurationProvider(_, provider) { started.push('debug configuration'); assert.ok(provider); return disposable; },
       registerDebugAdapterDescriptorFactory(_, factory) { started.push('debug adapter'); assert.ok(factory); return disposable; },
@@ -90,15 +97,67 @@ test('Rust-only activation preserves markers and lazy explicit debugging', async
     './rust-block-decorations': { createRustBlockDecorations() { started.push('Rust blocks'); return disposable; } },
     'vscode-languageclient/node': { LanguageClient: class {
       start() { started.push('language client'); }
+      isRunning() { return true; }
       stop() {}
     } },
+    ...replacements,
   });
-  await activate({ subscriptions: [] });
-  openDocument({ languageId: 'rust' });
-  assert.deepEqual(started, ['debug configuration', 'debug adapter', 'wrap', 'markers']);
-  assert.equal(watching, true);
-  await openDocument({ languageId: 'terrane' });
-  assert.deepEqual(started.slice(4), ['build view', 'Rust blocks', 'language client']);
-  assert.equal(watching, false);
-  await deactivate();
+  return {
+    activate: () => activate({ subscriptions: [] }),
+    deactivate,
+    open: languageId => openDocument?.({ languageId }),
+    get watching() { return Boolean(openDocument); },
+    started,
+    messages,
+  };
+}
+
+test('Rust-only activation preserves markers and lazy explicit debugging', async t => {
+  const host = activationFixture(t, 'rust');
+  await host.activate();
+  host.open('rust');
+  assert.deepEqual(host.started, ['debug configuration', 'debug adapter', 'wrap', 'markers']);
+  assert.equal(host.watching, true);
+  await host.open('terrane');
+  assert.deepEqual(host.started.slice(4), ['build view', 'Rust blocks', 'language client']);
+  assert.equal(host.watching, false);
+  await host.deactivate();
+});
+
+for (const initialLanguage of ['terrane', 'rust']) {
+  test(`missing server shows guidance once when activating with ${initialLanguage} open`, async t => {
+    const host = activationFixture(t, initialLanguage, '', {
+      'node:fs/promises': {
+        constants: fs.constants,
+        async access() { throw Object.assign(new Error('Not found'), { code: 'ENOENT' }); },
+      },
+    });
+    await host.activate();
+    if (initialLanguage === 'rust') {
+      assert.deepEqual(host.messages, []);
+      await host.open('terrane');
+    }
+    assert.equal(host.watching, false);
+    assert.equal(host.messages.length, 1);
+    await host.open('terrane');
+    assert.equal(host.messages.length, 1, 'another document must not retry startup');
+    assert.match(host.messages[0], /terrane-language-server.*extension host.*PATH.*Install.*terrane\.server\.path.*reload/);
+    await host.deactivate();
+  });
+}
+
+test('a failed language client is not reported twice or stopped on deactivation', async t => {
+  const host = activationFixture(t, 'terrane', process.execPath, {
+    'vscode-languageclient/node': { LanguageClient: class {
+      async start() {
+        host.messages.push('Connection failed');
+        throw new Error('Connection failed');
+      }
+      isRunning() { return false; }
+      stop() { assert.fail('Cannot stop a failed client'); }
+    } },
+  });
+  await host.activate();
+  assert.deepEqual(host.messages, ['Connection failed']);
+  await host.deactivate();
 });

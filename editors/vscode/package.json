@@ -2,7 +2,7 @@
   "name": "terrane-language",
   "displayName": "Terrane Language",
   "description": "Terrane language support using the separately installed terrane-language-server",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "publisher": "terrane",
   "license": "UNLICENSED",
   "main": "./extension.js",
