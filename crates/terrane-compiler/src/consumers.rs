@@ -185,7 +185,7 @@ fn run(
         let executable = tool.executable_for(package, context)?;
         executable_timing.finish("ok");
         let request = time("consumer_request");
-        let mut preparation = preparation_context(package, config, &executable.path, context)?;
+        let mut preparation = preparation_context(package, config, executable.identity, context)?;
         let tool_key = reuse::tool_key(
             &preparation.tool_identity,
             &package.identity,
@@ -209,7 +209,6 @@ fn run(
         let progress =
             crate::compilation_progress::start("preparing declaration consumer", &config.name);
         let response = execute_consumer(package, config, &executable.path, &input, fallback)?;
-        drop(executable);
         if !response.diagnostics.is_empty() {
             return Err(consumer_diagnostics_failure(
                 package,
@@ -339,10 +338,9 @@ fn consumer_input(
 fn preparation_context(
     package: &Package,
     config: &crate::package::ConsumerConfig,
-    executable: &std::path::Path,
+    tool_identity: String,
     context: PreparationContext,
 ) -> Result<ConsumerPreparation, crate::CompilationFailure> {
-    use sha2::{Digest as _, Sha256};
     let fallback = fallback_span(package);
     // Validate every component before permitting consumer-owned state writes.
     let mut directory = package.root.clone();
@@ -390,32 +388,9 @@ fn preparation_context(
             format!("cannot resolve consumer state directory: {error}"),
         )
     })?;
-    let identity = (|| -> std::io::Result<_> {
-        let mut binary = std::fs::File::open(executable)?;
-        let mut hash = Sha256::new();
-        let mut buffer = [0_u8; 16 * 1024];
-        loop {
-            let count = binary.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            hash.update(&buffer[..count]);
-        }
-        Ok(hash.finalize())
-    })()
-    .map_err(|error| {
-        failure(
-            package,
-            fallback,
-            format!(
-                "cannot identify consumer executable `{}`: {error}",
-                executable.display()
-            ),
-        )
-    })?;
     Ok(ConsumerPreparation {
         state_directory: state,
-        tool_identity: format!("{identity:x}"),
+        tool_identity,
         reusable_sources: BTreeMap::new(),
     })
 }

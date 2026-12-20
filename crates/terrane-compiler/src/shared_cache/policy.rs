@@ -198,7 +198,7 @@ fn candidates(root: &Path, report: &mut Report) -> io::Result<Vec<Candidate>> {
     Ok(entries)
 }
 
-fn try_lock(file: &File) -> io::Result<bool> {
+pub(super) fn try_lock(file: &File) -> io::Result<bool> {
     match file.try_lock() {
         Ok(()) => Ok(true),
         Err(TryLockError::WouldBlock) => Ok(false),
@@ -231,18 +231,11 @@ fn collect(settings: &Settings, root: &Path, action: Maintenance) -> io::Result<
         {
             break;
         }
-        let _package_guard = if entry.kind == Kind::Packages {
-            let file = lock_file(&root.join("packages.lock"))?;
-            if !try_lock(&file)? {
-                report.busy += 1;
-                continue;
-            }
-            Some(file)
-        } else {
-            None
-        };
         let lock = lock_file(&entry.path.join(".lock"))?;
-        if !try_lock(&lock)? || lock.metadata()?.modified()? != entry.used {
+        if !try_lock(&lock)?
+            || lock.metadata()?.modified()? != entry.used
+            || (entry.kind == Kind::Packages && !super::package_idle(&entry.path)?)
+        {
             report.busy += 1;
             continue;
         }
@@ -263,16 +256,44 @@ fn collect(settings: &Settings, root: &Path, action: Maintenance) -> io::Result<
     Ok(report)
 }
 
-pub(super) fn collect_if_due(settings: &Settings, root: &Path) {
-    let marker = root.join("maintenance.lock");
-    if let Ok(lock) = lock_file(&marker)
-        && try_lock(&lock).unwrap_or(false)
-        && let Ok(meta) = lock.metadata()
-        && let Ok(last) = meta.modified()
-        && last.elapsed().is_ok_and(|age| age >= settings.interval)
-        && collect(settings, root, Maintenance::Gc).is_ok()
+// A short-lived CLI can hand the job to a collector process. Long-lived
+// embedders such as the editor do the scan on a background thread instead.
+type Launcher = fn() -> io::Result<std::process::Child>;
+static LAUNCHER: std::sync::OnceLock<Launcher> = std::sync::OnceLock::new();
+
+/// Register the command-line host's noninteractive `cache gc` launcher before
+/// opening the first cache entry. The collector may outlive that command.
+pub fn set_gc_launcher(launch: Launcher) {
+    let _ = LAUNCHER.set(launch);
+}
+
+pub(super) fn schedule_if_due(settings: &'static Settings, root: &'static Path) {
+    let Ok(lock) = lock_file(&root.join("maintenance.lock")) else {
+        return;
+    };
+    if !try_lock(&lock).unwrap_or(false)
+        || !lock
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|last| last.elapsed().is_ok_and(|age| age >= settings.interval))
     {
-        let _ = lock.set_modified(SystemTime::now());
+        return;
+    }
+    if let Some(launch) = LAUNCHER.get() {
+        if let Ok(mut child) = launch() {
+            // Coalesce simultaneous launches before the child acquires the
+            // maintenance lock. No status/output is tied to the foreground.
+            let _ = lock.set_modified(SystemTime::now());
+            let _ = std::thread::Builder::new().spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    } else {
+        let _ = std::thread::Builder::new().spawn(move || {
+            if collect(settings, root, Maintenance::Gc).is_ok() {
+                let _ = lock.set_modified(SystemTime::now());
+            }
+        });
     }
 }
 

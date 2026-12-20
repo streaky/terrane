@@ -198,15 +198,10 @@ fn run_cargo_with_fetch_root(
                     .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
             );
         }
-        let slot = crate::shared_cache::read(
-            crate::shared_cache::Kind::Native,
-            hash.finish_hex().as_bytes(),
+        Some(
+            crate::shared_cache::native_build(hash.finish_hex())
+                .map_err(io_error("prepare Rustdoc build directory"))?,
         )
-        .map_err(io_error("lock Rustdoc build directory"))?;
-        let path = slot
-            .build_directory()
-            .map_err(io_error("create Rustdoc build directory"))?;
-        Some((slot, path))
     } else {
         None
     };

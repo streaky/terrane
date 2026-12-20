@@ -156,7 +156,7 @@ pub(super) fn prepare(
         } else {
             absolute
         };
-        unit.source.set_path(absolute);
+        unit.source.set_editor_output(absolute);
         unit.relative_path = relative;
     }
     Ok(Some(expanded))
@@ -254,8 +254,8 @@ pub(super) fn synchronize_documents(
     }
     let mut missing = Vec::new();
     for unit in units {
-        let canonical = super::canonical_path(unit.source.path());
-        if let Some(document) = by_path.get_mut(&canonical).and_then(|aliases| {
+        let _ = unit.source.canonicalize_path();
+        if let Some(document) = by_path.get_mut(unit.source.path()).and_then(|aliases| {
             aliases
                 .iter_mut()
                 .find(|document| document.source.text() == unit.source.text())
@@ -277,9 +277,6 @@ pub(super) fn synchronize_documents(
             document.source = unit.source.clone();
             continue;
         }
-        if canonical != unit.source.path() {
-            unit.source.set_path(canonical);
-        }
         missing.push(&unit.source);
     }
     for source in missing {
@@ -293,7 +290,7 @@ pub(super) fn insert_document(
     previous: Option<&Snapshot>,
 ) {
     let uri = super::path_uri(source.path());
-    let document = ParsedDocument::reuse(previous, &uri, source.id(), source.text())
+    let document = ParsedDocument::reuse(previous, &uri, source)
         .unwrap_or_else(|| ParsedDocument::parse(source.clone(), uri.clone(), false));
     documents.insert(uri, document);
 }

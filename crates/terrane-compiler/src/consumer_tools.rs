@@ -1,13 +1,16 @@
 //! Resolution and host-native builds for explicitly exported declaration-consumer tools.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::package::{ConsumerConfig, ConsumerExecutable, ConsumerSelection};
+use crate::shared_cache::{self, Kind, Lease};
 use crate::{CompilationFailure, Diagnostic, Package, SourceFile, Span};
+
+mod workspace;
 
 thread_local! {
     static BUILD_ACTION_STACK: RefCell<BTreeSet<PathBuf>> = const { RefCell::new(BTreeSet::new()) };
@@ -62,7 +65,62 @@ pub(crate) enum ResolvedTool<'config> {
 /// executable and actually running it.
 pub(crate) struct Executable {
     pub(crate) path: PathBuf,
-    _slot: Option<crate::shared_cache::Entry>,
+    pub(crate) identity: String,
+    _snapshot: Option<fs::File>,
+}
+
+fn executable_identity(path: &Path) -> std::io::Result<String> {
+    binary_identity(&fs::File::open(path)?)
+}
+
+fn binary_identity(mut binary: &fs::File) -> std::io::Result<String> {
+    let mut hash = crate::cache_io::HashWriter::new();
+    std::io::copy(&mut binary, &mut hash)?;
+    Ok(hash.finish_hex())
+}
+
+impl Executable {
+    fn snapshot(built: &Path) -> Result<Self, String> {
+        use std::os::fd::AsRawFd as _;
+
+        let identity = executable_identity(built).map_err(|error| error.to_string())?;
+        // Never upgrade a live reader or wait for another invocation to exit.
+        // Concurrent publishers can only install complete copies of the same bytes.
+        let lease = shared_cache::read(Kind::ToolBinary, identity.as_bytes())
+            .map_err(|error| error.to_string())?;
+        let published = lease.path().join("terrane_consumer_tool");
+        let verified = |path: &Path| -> std::io::Result<fs::File> {
+            if !path.symlink_metadata()?.is_file() || !is_executable_file(path) {
+                return Err(std::io::Error::other("not a regular executable"));
+            }
+            let file = fs::File::open(path)?;
+            if binary_identity(&file)? != identity {
+                return Err(std::io::Error::other(
+                    "consumer tool binary digest mismatch",
+                ));
+            }
+            Ok(file)
+        };
+        let snapshot = if let Ok(file) = verified(&published) {
+            file
+        } else {
+            // Never hard-link to Cargo's mutable output.
+            let scratch = crate::native_hydration::Scratch::create(lease.path())?;
+            let staged = scratch.path().join("executable");
+            fs::copy(built, &staged).map_err(|error| error.to_string())?;
+            let file = verified(&staged).map_err(|error| error.to_string())?;
+            fs::rename(staged, published).map_err(|error| error.to_string())?;
+            file
+        };
+        // Linux resolves the descriptor at exec, before closing it on exec.
+        // Pin exactly the verified inode without holding any cache lock in use.
+        let path = PathBuf::from(format!("/proc/self/fd/{}", snapshot.as_raw_fd()));
+        Ok(Self {
+            path,
+            identity,
+            _snapshot: Some(snapshot),
+        })
+    }
 }
 
 impl ResolvedTool<'_> {
@@ -79,21 +137,43 @@ impl ResolvedTool<'_> {
         context: crate::consumers::PreparationContext,
     ) -> Result<Executable, CompilationFailure> {
         match self {
-            Self::Command(executable) => Ok(Executable {
-                path: resolve_command(owner, executable)?,
-                _slot: None,
-            }),
+            Self::Command(executable) => {
+                let path = resolve_command(owner, executable)?;
+                let identity = executable_identity(&path).map_err(|error| {
+                    failure(
+                        owner,
+                        format!(
+                            "cannot identify consumer executable `{}`: {error}",
+                            path.display()
+                        ),
+                    )
+                })?;
+                Ok(Executable {
+                    path,
+                    identity,
+                    _snapshot: None,
+                })
+            }
             Self::Buildable {
                 dependency,
                 tool,
                 manifest,
                 ..
             } => {
-                let package = load_buildable_package(owner, dependency, tool, manifest)?;
+                let mut package = load_buildable_package(owner, dependency, tool, manifest)?;
                 let _guard = BuildActionGuard::enter(manifest, owner)?;
+                let _workspace = workspace::prepare(&mut package).map_err(|error| {
+                    failure(owner, format!("cannot stage consumer tool: {error}"))
+                })?;
                 // Only the separately loaded, disk-backed tool may populate these caches.
                 crate::cache_scope::with_tool_cache(!context.persist, || {
-                    build_host_executable(owner, &package)
+                    build_host_executable(
+                        owner,
+                        &package,
+                        manifest
+                            .parent()
+                            .expect("canonical tool manifest has a parent"),
+                    )
                 })
             }
         }
@@ -124,8 +204,8 @@ pub(crate) fn resolve<'config>(
 pub(crate) fn discover_native_roots(
     owner: &Package,
     manifest: &Path,
-) -> Result<BTreeSet<PathBuf>, CompilationFailure> {
-    let mut roots = BTreeSet::new();
+) -> Result<BTreeMap<PathBuf, Option<Lease>>, CompilationFailure> {
+    let mut roots = BTreeMap::new();
     let _guard = BuildActionGuard::enter(manifest, owner)?;
     visit_native_roots(owner, &mut BTreeSet::new(), &mut roots)?;
     Ok(roots)
@@ -134,11 +214,12 @@ pub(crate) fn discover_native_roots(
 fn visit_native_roots(
     owner: &Package,
     visited: &mut BTreeSet<PathBuf>,
-    roots: &mut BTreeSet<PathBuf>,
+    roots: &mut BTreeMap<PathBuf, Option<Lease>>,
 ) -> Result<(), CompilationFailure> {
     // Loaded libraries contribute their Rust dependencies to this package's projection lock.
     if !owner.rust_dependencies.is_empty() {
-        roots.insert(owner.root.clone());
+        // Fetch runs after graph discovery; retain even nested tool sources until then.
+        roots.insert(owner.root.clone(), package_lease(owner).cloned());
     }
     for config in &owner.consumer_configs {
         let ConsumerExecutable::Buildable {
@@ -207,21 +288,29 @@ fn buildable_manifest(
     Ok((manifest, export.selection))
 }
 
+fn package_lease(package: &Package) -> Option<&Lease> {
+    package
+        .units
+        .iter()
+        .find_map(|unit| unit.source.package_lease.as_ref())
+}
+
 fn load_buildable_package(
     owner: &Package,
     dependency: &str,
     tool: &str,
     manifest: &Path,
 ) -> Result<Package, CompilationFailure> {
-    let package = Package::load(manifest).map_err(|errors| {
-        nested_failure(
-            owner,
-            format!("cannot load consumer tool `{dependency}::{tool}`:"),
-            errors
-                .iter()
-                .map(|error| (&error.source, &error.diagnostic)),
-        )
-    })?;
+    let package =
+        crate::package::load_consumer_tool(manifest, package_lease(owner)).map_err(|errors| {
+            nested_failure(
+                owner,
+                format!("cannot load consumer tool `{dependency}::{tool}`:"),
+                errors
+                    .iter()
+                    .map(|error| (&error.source, &error.diagnostic)),
+            )
+        })?;
     if package.artifact != crate::ArtifactKind::Executable {
         return Err(failure(
             owner,
@@ -316,6 +405,7 @@ fn is_executable_file(path: &Path) -> bool {
 fn build_host_executable(
     owner: &Package,
     package: &Package,
+    source_root: &Path,
 ) -> Result<Executable, CompilationFailure> {
     let pinned = package.build_toolchain == crate::BuildToolchain::Pinned;
     let mut rustc = if pinned {
@@ -355,37 +445,44 @@ fn build_host_executable(
         .find_map(|line| line.strip_prefix("host: "))
         .ok_or_else(|| failure(owner, "rustc did not report its host target".to_owned()))?;
     terrane_rust_analysis::with_cargo_target(host, || {
-        build_host_executable_for_target(owner, package, host)
+        build_host_executable_for_target(owner, package, source_root, host)
     })
 }
 
 fn build_host_executable_for_target(
     diagnostic_owner: &Package,
     package: &Package,
+    source_root: &Path,
     host: &str,
 ) -> Result<Executable, CompilationFailure> {
-    use crate::native_build::{GeneratedCrateRole, prepare_cargo_command};
-    let role = GeneratedCrateRole::ConsumerTool;
+    use crate::native_build::prepare_tool_cargo_command;
     let compilation = compile_tool(diagnostic_owner, package)?;
     // Resolve nested consumers before taking a host lock to avoid lock cycles.
-    let root = package
-        .root
-        .canonicalize()
-        .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
-    let slot = crate::shared_cache::lock(
-        crate::shared_cache::Kind::Tool,
-        root.as_os_str().as_encoded_bytes(),
-    )
-    .map_err(|error| {
-        failure(
-            diagnostic_owner,
-            format!("cannot lock consumer tool: {error}"),
-        )
-    })?;
-    let crate_root = write_host_workspace(diagnostic_owner, package, &compilation)?;
+    let slot = shared_cache::lock(Kind::Tool, source_root.as_os_str().as_encoded_bytes()).map_err(
+        |error| {
+            failure(
+                diagnostic_owner,
+                format!("cannot lock consumer tool: {error}"),
+            )
+        },
+    )?;
+    let crate_root = write_host_workspace(
+        diagnostic_owner,
+        package,
+        &compilation,
+        &slot.path().join("host"),
+    )?;
     let target = slot.path().join("target");
-    let (mut cargo, _cache_lease) = prepare_cargo_command(&crate_root, &target, &compilation, role)
-        .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
+    // Use the same local Cargo patches as projection, including their absolute
+    // manifest identities. A tool without projection needs only its original config.
+    let cwd = if package.rust_dependencies.is_empty() {
+        source_root
+    } else {
+        &package.root
+    };
+    let (mut cargo, _cache_lease) =
+        prepare_tool_cargo_command(&crate_root, &target, &compilation, cwd)
+            .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
     cargo
         .args(["build", "--quiet", "--manifest-path"])
         .arg(crate_root.join("Cargo.toml"))
@@ -442,15 +539,11 @@ fn build_host_executable_for_target(
             ),
         ));
     }
-    let path = executable.canonicalize().map_err(|error| {
+    Executable::snapshot(&executable).map_err(|error| {
         failure(
             diagnostic_owner,
-            format!("cannot locate built consumer tool: {error}"),
+            format!("cannot snapshot built consumer tool: {error}"),
         )
-    })?;
-    Ok(Executable {
-        path,
-        _slot: Some(slot),
     })
 }
 
@@ -504,6 +597,7 @@ fn write_host_workspace(
     diagnostic_owner: &Package,
     package: &Package,
     compilation: &crate::Compilation,
+    crate_root: &Path,
 ) -> Result<PathBuf, CompilationFailure> {
     use crate::native_build::{
         GeneratedCrateOptions, GeneratedCrateRole, UnsafeCodePolicy, write_generated_crate,
@@ -516,9 +610,8 @@ fn write_host_workspace(
                 failure(diagnostic_owner, message)
             }
         })?;
-    let crate_root = package.root.join(".trn/build/consumer-tool/host");
     write_generated_crate(
-        &crate_root,
+        crate_root,
         &files,
         &package.units,
         &compilation.rust_dependencies,

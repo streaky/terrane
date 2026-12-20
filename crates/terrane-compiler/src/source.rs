@@ -3,6 +3,23 @@ use std::sync::Arc;
 
 pub use terrane_lexer::Span;
 
+#[derive(Clone, Copy, Debug)]
+enum Origin {
+    Unverified,
+    Disk,
+    EditorGenerated,
+}
+
+#[cfg(test)]
+thread_local! {
+    static ELIGIBILITY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn editor_output(path: &Path) -> bool {
+    path.ancestors()
+        .any(|dir| dir.ends_with(".trn/editor-generated"))
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct SourceFile {
     id: u32,
@@ -11,7 +28,7 @@ pub struct SourceFile {
     #[serde(skip)]
     line_starts: Arc<[usize]>,
     #[serde(skip)]
-    pub(crate) from_disk: bool,
+    origin: Origin,
     /// Keep verified dependency paths available while a loaded graph is in use.
     #[serde(skip)]
     pub(crate) package_lease: Option<crate::shared_cache::Lease>,
@@ -32,21 +49,25 @@ impl<'de> serde::Deserialize<'de> for SourceFile {
 impl SourceFile {
     #[must_use]
     pub fn new(id: u32, path: PathBuf, text: String) -> Self {
+        Self::from_shared(id, path, text.into())
+    }
+
+    pub(crate) fn from_shared(id: u32, path: PathBuf, text: Arc<str>) -> Self {
         let line_starts = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(offset, _)| offset + 1))
             .collect::<Vec<_>>();
         Self {
             id,
             path,
-            text: text.into(),
-            from_disk: false,
+            text,
+            origin: Origin::Unverified,
             line_starts: line_starts.into(),
             package_lease: None,
         }
     }
     pub(crate) fn loaded(id: u32, path: PathBuf, text: String) -> Self {
         Self {
-            from_disk: true,
+            origin: Origin::Disk,
             ..Self::new(id, path, text)
         }
     }
@@ -59,9 +80,52 @@ impl SourceFile {
         self.id = id;
         self
     }
-    pub(crate) fn set_path(&mut self, path: PathBuf) {
-        self.from_disk = false;
+
+    /// Resolve an existing source's filesystem identity without rebuilding its text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the filesystem error if the path cannot be resolved.
+    pub fn canonicalize_path(&mut self) -> std::io::Result<()> {
+        let path = self.path.canonicalize()?;
+        if path != self.path && editor_output(&self.path) {
+            self.origin = Origin::EditorGenerated;
+        }
         self.path = path;
+        Ok(())
+    }
+
+    pub(crate) fn set_editor_output(&mut self, path: PathBuf) {
+        self.origin = Origin::EditorGenerated;
+        self.path = path;
+    }
+
+    // A retained editor snapshot also owns these sources for later edit
+    // previews. Identical bytes alone do not identify their provenance.
+    pub(crate) fn origin_tag(&self) -> u8 {
+        self.origin as u8
+    }
+
+    #[cfg(test)]
+    pub(crate) fn eligibility_reads() -> usize {
+        ELIGIBILITY_READS.with(std::cell::Cell::get)
+    }
+
+    pub(crate) fn allows_persistence(&self, canonical: &Path) -> bool {
+        // Another session can reopen published output through an ordinary file
+        // URI (even a symlink), with no retained editor snapshot or origin tag.
+        if editor_output(canonical) || (self.path != canonical && editor_output(&self.path)) {
+            return false;
+        }
+        match self.origin {
+            Origin::Disk => true,
+            Origin::Unverified if canonical.is_file() => {
+                #[cfg(test)]
+                ELIGIBILITY_READS.with(|reads| reads.set(reads.get() + 1));
+                std::fs::read(canonical).is_ok_and(|bytes| bytes == self.text.as_bytes())
+            }
+            Origin::EditorGenerated | Origin::Unverified => false,
+        }
     }
 
     #[must_use]

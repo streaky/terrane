@@ -410,8 +410,8 @@ impl Package {
                     .collect::<String>()
             },
         )?;
-        for root in roots {
-            crate::native_hydration::hydrate_locked_crates(&root)?;
+        for (root, lease) in roots {
+            crate::native_hydration::hydrate_locked_crates(&root, lease.as_ref())?;
         }
         Ok(())
     }
@@ -543,7 +543,7 @@ impl Package {
             dependency_manifests: vec![manifest_path.to_path_buf()],
             library_source_ids: BTreeSet::new(),
         };
-        compose_package_dependencies(manifest_path, &mut package)?;
+        compose_package_dependencies(manifest_path, &mut package, None)?;
         let mut overlays = external_units
             .into_iter()
             .map(|unit| (unit.source.path().to_path_buf(), unit.source))
@@ -612,7 +612,19 @@ fn load_package_graph_from_parsed(
     manifest: ParsedManifest,
 ) -> Result<Package, Vec<PackageLoadError>> {
     let mut package = load_package_unit_from_parsed(manifest_path, manifest)?;
-    compose_package_dependencies(manifest_path, &mut package)?;
+    compose_package_dependencies(manifest_path, &mut package, None)?;
+    Ok(package)
+}
+
+/// The tool manifest is canonical. Retain the exporting tree's pin and
+/// boundary even when the tool has no remote dependencies of its own.
+pub(crate) fn load_consumer_tool(
+    manifest: &Path,
+    parent: Option<&shared_cache::Lease>,
+) -> Result<Package, Vec<PackageLoadError>> {
+    let mut package = load_package_unit(manifest)?;
+    let origin = parent.and_then(|lease| lease.for_source(manifest));
+    compose_package_dependencies(manifest, &mut package, origin)?;
     Ok(package)
 }
 
@@ -650,6 +662,7 @@ fn load_package_unit_from_parsed(
 fn compose_package_dependencies(
     manifest_path: &Path,
     package: &mut Package,
+    mut lease: Option<shared_cache::Lease>,
 ) -> Result<(), Vec<PackageLoadError>> {
     let root_key = package
         .root
@@ -658,18 +671,21 @@ fn compose_package_dependencies(
     let mut loaded = BTreeSet::from([root_key.clone()]);
     let mut identities = BTreeMap::from([(package.identity.clone(), root_key.clone())]);
     let mut stack = vec![(root_key, package.identity.clone())];
-    let mut lease = None;
+    let boundary = lease
+        .as_ref()
+        .and_then(|lease| lease.source_root(manifest_path))
+        .map(Path::to_owned);
     compose_dependencies(
         manifest_path,
         package,
-        None,
+        boundary.as_deref(),
         &mut lease,
         &mut loaded,
         &mut identities,
         &mut stack,
     )?;
     if let Some(lease) = lease {
-        // A single shared GC lease follows the graph and its source snapshots.
+        // Share the graph's pins with its source snapshots, including overlays.
         for unit in &mut package.units {
             unit.source.package_lease = Some(lease.clone());
         }
@@ -953,22 +969,24 @@ fn with_content_addressed_package_cache(
     let digest = hash
         .strip_prefix("sha256:")
         .expect("validated dependency hash");
-    if lease.is_none() {
-        *lease = Some(
-            shared_cache::lease()
-                .map_err(|error| format!("cannot retain shared package sources: {error}"))?,
-        );
-    }
     let key = digest.as_bytes();
     let valid = |path: &Path| {
         fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
             && hash_source_tree(path, TreeMode::Cached).is_ok_and(|actual| actual == hash)
     };
+    let retain =
+        |lease: &mut Option<shared_cache::Lease>, entry: &shared_cache::Entry, path: PathBuf| {
+            lease
+                .get_or_insert_with(shared_cache::Lease::default)
+                .retain(entry, &path)
+                .map_err(|error| format!("cannot retain shared package sources: {error}"))?;
+            Ok(path)
+        };
     let entry = shared_cache::read(Kind::Packages, key)
         .map_err(|error| format!("cannot read shared package cache: {error}"))?;
     let destination = entry.path().join("source");
     if valid(&destination) {
-        return Ok(destination);
+        return retain(lease, &entry, destination);
     }
     // Never upgrade a reader in place: competing misses must release their
     // shared locks before waiting for a publisher, then check its result.
@@ -976,7 +994,15 @@ fn with_content_addressed_package_cache(
     let entry = shared_cache::lock(Kind::Packages, key)
         .map_err(|error| format!("cannot lock shared package cache: {error}"))?;
     if valid(&destination) {
-        return Ok(destination);
+        return retain(lease, &entry, destination);
+    }
+    if !entry
+        .can_repair_package()
+        .map_err(|error| format!("cannot check package lease: {error}"))?
+    {
+        return Err(format!(
+            "cached package `{hash}` is damaged and still in use"
+        ));
     }
     remove_package_cache_path(&destination)?;
     let staging = entry.path().join("stage");
@@ -999,7 +1025,7 @@ fn with_content_addressed_package_cache(
     let cleanup = remove_package_cache_path(&staging);
     result?;
     cleanup?;
-    Ok(destination)
+    retain(lease, &entry, destination)
 }
 
 fn remove_package_cache_path(path: &Path) -> Result<(), String> {

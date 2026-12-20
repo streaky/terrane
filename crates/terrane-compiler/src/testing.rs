@@ -240,7 +240,7 @@ fn test_units(
             overlay.with_id(source_id)
         } else {
             match fs::read_to_string(&source_path) {
-                Ok(text) => SourceFile::new(source_id, source_path, text),
+                Ok(text) => SourceFile::loaded(source_id, source_path, text),
                 Err(error) => {
                     errors.push(test_load_error(
                         source_path,

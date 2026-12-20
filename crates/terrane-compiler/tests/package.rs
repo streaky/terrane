@@ -1791,6 +1791,15 @@ fn tagged_git_library_is_cached_and_loaded_by_hash() {
     assert!(!cached.join("src/.trn").exists());
     assert!(!workspace.0.join("app/.trn/packages").exists());
 
+    // The failed digest has an idle slot. A live graph for another digest
+    // must not pin it, and the current tree must remain usable offline.
+    let idle = package_cache_source(bogus);
+    assert!(idle.parent().unwrap().is_dir());
+    let report = shared_cache::maintain(shared_cache::Maintenance::Clean).unwrap();
+    assert_eq!(report.busy, 1);
+    assert!(!idle.parent().unwrap().exists());
+    assert!(cached.is_dir());
+
     fs::remove_dir_all(&repository).unwrap();
     workspace.write("other/package.toml", &manifest(&hash));
     workspace.write(
@@ -1799,6 +1808,16 @@ fn tagged_git_library_is_cached_and_loaded_by_hash() {
     );
     let other = Package::load(workspace.0.join("other")).unwrap();
     assert_eq!(other.dependency_roots["acme/lib"], cached);
+    drop(package);
+    assert_eq!(
+        shared_cache::maintain(shared_cache::Maintenance::Clean)
+            .unwrap()
+            .busy,
+        1
+    );
+    drop(other);
+    shared_cache::maintain(shared_cache::Maintenance::Clean).unwrap();
+    assert!(!cached.exists());
 }
 
 #[test]
@@ -2425,6 +2444,12 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
     let second = Package::load(&tar_app).unwrap();
     assert_eq!(second.dependency_roots["acme/lib"], cache);
     assert_eq!(requests.load(Ordering::Relaxed), before_second_app);
+    // A publisher must not remove a path in use by either graph, or wait
+    // forever for the caller to release its own snapshot.
+    fs::create_dir_all(cache.join("src/.trn")).unwrap();
+    let error = Package::load(&tar_app).unwrap_err().remove(0);
+    assert!(error.diagnostic.message.contains("still in use"));
+    assert!(cache.join("src/.trn").exists());
     drop(second);
     drop(composed);
 

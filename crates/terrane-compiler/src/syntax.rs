@@ -493,6 +493,8 @@ pub(crate) mod snapshot {
     use super::{Documentation, LexedSource, Span, SyntaxKind, SyntaxNode, SyntaxTree, TokenKind};
     use crate::SourceFile;
 
+    mod structure;
+
     // Don't spend another file lock, read and write on tiny inputs. Limit both
     // individual entries and recursion independently of the shared cache GC.
     const MIN_SOURCE: usize = 8 * 1024;
@@ -641,7 +643,8 @@ pub(crate) mod snapshot {
     fn decode_node(
         source: &SourceFile,
         bytes: &mut &[u8],
-        tokens: usize,
+        tokens: &[Token],
+        parent: Option<SyntaxKind>,
         depth: usize,
         remaining_nodes: &mut usize,
     ) -> Option<SyntaxNode> {
@@ -649,7 +652,9 @@ pub(crate) mod snapshot {
             return None;
         }
         let record: Node<'_> = take(bytes)?;
-        if record.tokens.start > record.tokens.end || record.tokens.end > tokens {
+        // The parser stops before EOF. Empty lists use the following token's
+        // start, so even their start index must be addressable.
+        if record.tokens.start > record.tokens.end || record.tokens.end >= tokens.len() {
             return None;
         }
         let mut children = |count| {
@@ -662,6 +667,7 @@ pub(crate) mod snapshot {
                     source,
                     bytes,
                     tokens,
+                    Some(record.kind),
                     depth + 1,
                     remaining_nodes,
                 )?);
@@ -684,7 +690,7 @@ pub(crate) mod snapshot {
         }
         node.is_unsafe_call = record.unsafe_call;
         node.name_override = record.name_override.map(str::to_owned);
-        Some(node)
+        structure::valid(&node, parent, tokens).then_some(node)
     }
 
     fn decode(source: &SourceFile, mut bytes: &[u8]) -> Option<SyntaxTree> {
@@ -705,9 +711,18 @@ pub(crate) mod snapshot {
             ))
         };
         let mut tokens = Vec::with_capacity(token_count);
-        for _ in 0..token_count {
+        let mut previous_end = 0;
+        for index in 0..token_count {
             let (kind, range, attachment): (TokenKind, Range<usize>, Attachment) =
                 take(&mut bytes)?;
+            if range.start < previous_end
+                || kind == TokenKind::DocumentationRecovery
+                || (kind == TokenKind::Eof) != (index + 1 == token_count)
+                || kind == TokenKind::Eof && range != (text.len()..text.len())
+            {
+                return None;
+            }
+            previous_end = range.end;
             let (span, text) = lexeme(range)?;
             tokens.push(Token {
                 kind,
@@ -716,7 +731,7 @@ pub(crate) mod snapshot {
                 attachment,
             });
         }
-        if tokens.last()?.kind != TokenKind::Eof {
+        if tokens.is_empty() {
             return None;
         }
         let mut trivia = Vec::with_capacity(trivia_count);
@@ -728,8 +743,11 @@ pub(crate) mod snapshot {
         // Every node needs at least the kind, four range endpoints, three
         // counts and three option/flag bytes.
         let mut remaining_nodes = bytes.len() / 11;
-        let root = decode_node(source, &mut bytes, token_count, 0, &mut remaining_nodes)?;
-        if !bytes.is_empty() || root.kind != SyntaxKind::CompilationUnit {
+        let root = decode_node(source, &mut bytes, &tokens, None, 0, &mut remaining_nodes)?;
+        if !bytes.is_empty()
+            || root.kind != SyntaxKind::CompilationUnit
+            || root.token_range != (0..token_count - 1)
+        {
             return None;
         }
         let mut offset = 0;
@@ -749,5 +767,50 @@ pub(crate) mod snapshot {
             },
             root,
         })
+    }
+
+    #[test]
+    fn malformed_call_is_reparsed_and_replaced() {
+        use crate::shared_cache::{self, Kind};
+        use std::fs;
+
+        let scratch = crate::native_hydration::Scratch::create(&std::env::temp_dir()).unwrap();
+        let path = scratch.path().join("call.trn");
+        // Switch headers contain expressions rather than Argument wrappers;
+        // structured initialization shares tokens with its synthetic binding.
+        // Both must remain eligible for the repaired warm hit.
+        let text = format!(
+            "# {}\nprint; 42\nswitch 1\n    case 1, 2\n        instance item; {{ value = 5 }}\n",
+            "x".repeat(MIN_SOURCE)
+        );
+        fs::write(&path, &text).unwrap();
+        let source = SourceFile::new(1, path.clone(), text);
+        let fresh = || {
+            let parsed = crate::parser::parse(&source, crate::lexer::lex(&source)?);
+            if parsed.diagnostics.is_empty() {
+                Ok(parsed.tree)
+            } else {
+                Err(parsed.diagnostics)
+            }
+        };
+        let expected = parse(&source, Some(&path), fresh).unwrap();
+        let slot = path.as_os_str().as_encoded_bytes();
+        {
+            let writer = shared_cache::lock(Kind::Source, slot).unwrap();
+            let file = writer.path().join("syntax.bin");
+            let original = fs::read(&file).unwrap();
+            let key = std::str::from_utf8(&original[..64]).unwrap();
+            let mut broken = expected.clone();
+            let call = &mut broken.root.children[0];
+            assert_eq!(call.kind, SyntaxKind::CallExpression);
+            assert_eq!(call.children.pop().unwrap().kind, SyntaxKind::ArgumentList);
+            // Use the real encoder: counts, ranges, framing and checksum all
+            // agree, but semantic call checking cannot index the arguments.
+            fs::write(&file, encode(key, &broken).unwrap()).unwrap();
+        }
+        let recovered = parse(&source, Some(&path), fresh).unwrap();
+        assert_eq!(recovered.root, expected.root);
+        let warm = parse(&source, Some(&path), || Err("expected repaired entry")).unwrap();
+        assert_eq!(warm.root, expected.root);
     }
 }

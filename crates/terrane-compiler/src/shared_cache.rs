@@ -3,6 +3,7 @@
 mod policy;
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
@@ -12,7 +13,7 @@ use std::time::{Duration, SystemTime};
 
 use sha2::{Digest as _, Sha256};
 
-pub use policy::{Maintenance, Report, maintain};
+pub use policy::{Maintenance, Report, maintain, set_gc_launcher};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -23,12 +24,13 @@ pub enum Kind {
     Native,
     Phase,
     Tool,
+    ToolBinary,
     Reconciliation,
     Rustdoc,
 }
 
 impl Kind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Packages,
         Self::Projection,
         Self::Sysroot,
@@ -36,6 +38,7 @@ impl Kind {
         Self::Native,
         Self::Phase,
         Self::Tool,
+        Self::ToolBinary,
         Self::Reconciliation,
         Self::Rustdoc,
     ];
@@ -49,6 +52,7 @@ impl Kind {
             Self::Native => "native",
             Self::Phase => "phases",
             Self::Tool => "tools",
+            Self::ToolBinary => "tool-binaries",
             Self::Reconciliation => "reconciliation",
             Self::Rustdoc => "rustdoc",
         }
@@ -82,25 +86,47 @@ pub(crate) fn source_path(source: &crate::SourceFile) -> Option<PathBuf> {
         return None;
     }
     let path = source.path().canonicalize().ok()?;
-    if !source.from_disk && (!path.is_file() || fs::read(&path).ok()? != source.text().as_bytes()) {
+    if !source.allows_persistence(&path) {
         return None;
     }
     Some(path)
 }
 
-/// Keep normalized source trees reachable while their graph is in use. This
-/// lock excludes collection of package trees, not other readers or producers.
-#[derive(Clone, Debug)]
-pub(crate) struct Lease {
-    _file: Arc<File>,
+/// One shared pin per verified tree in the graph. A publisher takes the slot
+/// lock first, so pinning a verified hit cannot race repair or collection.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Lease(Arc<BTreeMap<PathBuf, Arc<File>>>);
+
+impl Lease {
+    pub(crate) fn source_root(&self, path: &Path) -> Option<&Path> {
+        path.ancestors()
+            .find_map(|parent| self.0.get_key_value(parent).map(|(root, _)| root.as_path()))
+    }
+
+    pub(crate) fn for_source(&self, path: &Path) -> Option<Self> {
+        let root = self.source_root(path)?;
+        let pin = self.0.get(root)?;
+        Some(Self(Arc::new(BTreeMap::from([(
+            root.to_owned(),
+            Arc::clone(pin),
+        )]))))
+    }
+
+    pub(crate) fn retain(&mut self, entry: &Entry, source: &Path) -> io::Result<()> {
+        let root = source.canonicalize()?;
+        if !self.0.contains_key(&root) {
+            let pin = lock_file(&entry.path.join(".live"))?;
+            pin.lock_shared()?;
+            Arc::make_mut(&mut self.0).insert(root, Arc::new(pin));
+        }
+        Ok(())
+    }
 }
 
-pub(crate) fn lease() -> io::Result<Lease> {
-    let file = lock_file(&root()?.join("packages.lock"))?;
-    file.lock_shared()?;
-    Ok(Lease {
-        _file: Arc::new(file),
-    })
+/// Never remove a corrupt tree out from under a live graph. Do not block
+/// waiting for a lease which may belong to the caller's previous snapshot.
+fn package_idle(path: &Path) -> io::Result<bool> {
+    policy::try_lock(&lock_file(&path.join(".live"))?)
 }
 
 #[derive(Debug)]
@@ -110,6 +136,10 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub(crate) fn can_repair_package(&self) -> io::Result<bool> {
+        package_idle(&self.path)
+    }
+
     pub(crate) fn build_directory(&self) -> io::Result<PathBuf> {
         let path = self.path.join("build");
         private_directory(&path)?;
@@ -201,7 +231,7 @@ fn root() -> io::Result<&'static Path> {
     let root = settings.directory.join("terrane-v1");
     private_directory(&root)?;
     let root = ROOT.get_or_init(|| root);
-    policy::collect_if_due(settings, root);
+    policy::schedule_if_due(settings, root);
     Ok(root)
 }
 
@@ -210,7 +240,7 @@ fn root() -> io::Result<&'static Path> {
 /// # Errors
 /// Returns configuration, storage and filesystem locking errors.
 pub fn read(kind: Kind, key: &[u8]) -> io::Result<Entry> {
-    acquire(kind, key, false)
+    acquire(kind, key, Access::Read)
 }
 
 /// Wait for exclusive access to this key only. Recheck freshness after waiting.
@@ -218,10 +248,43 @@ pub fn read(kind: Kind, key: &[u8]) -> io::Result<Entry> {
 /// # Errors
 /// Returns configuration, storage and filesystem locking errors.
 pub fn lock(kind: Kind, key: &[u8]) -> io::Result<Entry> {
-    acquire(kind, key, true)
+    acquire(kind, key, Access::Write)
 }
 
-fn acquire(kind: Kind, key: &[u8], exclusive: bool) -> io::Result<Entry> {
+/// Prefer the warmest lane. Cargo holds its own build-directory lock through
+/// linking, so concurrent builds need separate directories even when their
+/// dependency inputs agree. Only create overflow lanes under contention.
+pub(crate) fn native_build(mut key: String) -> io::Result<(Entry, PathBuf)> {
+    const LANES: u8 = 8;
+    let primary = key.len();
+    for lane in 0..LANES {
+        if lane != 0 {
+            key.truncate(primary);
+            key.push(':');
+            key.push(char::from(b'0' + lane));
+        }
+        match acquire(Kind::Native, key.as_bytes(), Access::TryWrite) {
+            Ok(slot) => {
+                let directory = slot.build_directory()?;
+                return Ok((slot, directory));
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let slot = lock(Kind::Native, &key.as_bytes()[..primary])?;
+    let directory = slot.build_directory()?;
+    Ok((slot, directory))
+}
+
+#[derive(Clone, Copy)]
+enum Access {
+    Read,
+    Write,
+    TryWrite,
+}
+
+fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
     let parent = root()?.join(kind.name());
     let path = directory(kind, key)?;
     let marker = path.join(".lock");
@@ -239,10 +302,10 @@ fn acquire(kind: Kind, key: &[u8], exclusive: bool) -> io::Result<Entry> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             result => result?,
         };
-        if exclusive {
-            guard.lock()?;
-        } else {
-            guard.lock_shared()?;
+        match access {
+            Access::Read => guard.lock_shared()?,
+            Access::Write => guard.lock()?,
+            Access::TryWrite => guard.try_lock()?,
         }
         // A collector may have retired this slot while we waited on the old
         // inode. Never write to a replacement directory under the old lock.

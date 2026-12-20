@@ -176,6 +176,50 @@ fn warm_compilation_tracks_content_and_source_membership_and_recovers_corruption
     assert_eq!(package.output(), "two\n");
 }
 
+#[cfg(unix)]
+#[test]
+fn alternating_package_aliases_reuse_only_their_own_diagnostics() {
+    let package = Package::new();
+    let links = Package::new();
+    let alias = links.0.join("alias");
+    std::os::unix::fs::symlink(&package.0, &alias).unwrap();
+    let build = |root: &std::path::Path, hit: bool, expected: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .arg("build")
+            .arg(root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(
+            stderr.contains("reusing unchanged compilation"),
+            hit,
+            "{stderr}"
+        );
+        let path = format!("{}:", root.join("src/main.trn").display());
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains(&path) && line.contains("warning[W4006]")),
+            "{stderr}"
+        );
+        let artifact = String::from_utf8(output.stdout).unwrap();
+        let run = Command::new(artifact.trim()).output().unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run.stdout, expected.as_bytes());
+    };
+    for value in ["one", "two"] {
+        package.source(&format!(
+            "namespace app\nfrom /core/output import print\nfunction main;\n  _used = '{value}'\n  print; _used\n"
+        ));
+        let expected = format!("{value}\n");
+        for hit in [false, true] {
+            build(&package.0, hit, &expected);
+            build(&alias, hit, &expected);
+        }
+    }
+}
+
 #[test]
 fn changed_imported_contract_rechecks_unchanged_caller() {
     let package = Package::new();

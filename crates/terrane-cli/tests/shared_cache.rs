@@ -144,6 +144,38 @@ fn configured_location_overrides_and_safe_collection() {
 }
 
 #[test]
+fn due_collection_finishes_after_a_short_lived_invocation() {
+    let fixture = Fixture::new();
+    let first = fixture.app("old", 1);
+    fixture.invoke("rust", &first);
+    let old = fixture.phases().pop().unwrap();
+    for marker in [
+        old.join(".lock"),
+        fixture.0.join("store/terrane-v1/maintenance.lock"),
+    ] {
+        File::open(marker)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+    }
+    fixture.invoke("rust", &fixture.app("new", 2));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while old.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expired phase was never collected"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        fixture
+            .phases()
+            .iter()
+            .any(|path| path.join("compilation.json").is_file())
+    );
+}
+
+#[test]
 fn competing_compilers_wait_then_reuse_one_result() {
     let fixture = Fixture::new();
     let root = fixture.app("same", 101);
@@ -189,4 +221,24 @@ fn applications_with_equal_role_names_cannot_swap_binaries() {
             .count(),
         1
     );
+}
+
+#[test]
+fn native_builds_bypass_a_busy_directory_then_reuse_it() {
+    let fixture = Fixture::new();
+    let build = |name| {
+        let app = fixture.app(name, 0);
+        fs::write(
+            app.join("src/main.trn"),
+            "namespace app\nfunction main;\n    rust\n        println!(\"{}\", env!(\"CARGO_BUILD_BUILD_DIR\"));\nmain\n",
+        ).unwrap();
+        PathBuf::from(fixture.invoke("run", &app).trim())
+    };
+    let first = build("first");
+    let marker = File::open(first.parent().unwrap().join(".lock")).unwrap();
+    marker.lock_shared().unwrap();
+    let other = build("other");
+    assert_ne!(first, other, "Cargo would block behind the active build");
+    drop(marker);
+    assert_eq!(build("later"), first);
 }

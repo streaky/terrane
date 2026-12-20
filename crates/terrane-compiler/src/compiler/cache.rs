@@ -198,7 +198,12 @@ struct Envelope<T> {
 
 /// Hold one canonical package slot through the final freshness comparison and
 /// publication. No phase guard may be held while invoking dependency tools.
-pub(super) struct Phases(Option<crate::shared_cache::Entry>);
+pub(super) struct Phases(Option<PhaseSlot>);
+
+struct PhaseSlot {
+    canonical: crate::shared_cache::Entry,
+    alias: Option<crate::shared_cache::Entry>,
+}
 
 impl Phases {
     pub(super) fn acquire(package: &Package) -> Self {
@@ -210,11 +215,29 @@ impl Phases {
                     &package.root
                 };
                 let path = source.canonicalize().ok()?;
-                crate::shared_cache::lock(
-                    crate::shared_cache::Kind::Phase,
-                    path.as_os_str().as_encoded_bytes(),
-                )
-                .ok()
+                let kind = crate::shared_cache::Kind::Phase;
+                let canonical =
+                    crate::shared_cache::lock(kind, path.as_os_str().as_encoded_bytes()).ok()?;
+                // Package paths survive in diagnostics and debug data, and the
+                // spelled root selects Cargo config ancestors. Keep the exact
+                // input key, but let each spelling age out independently.
+                let alias = if source.as_os_str() == path.as_os_str() {
+                    None
+                } else {
+                    // Always lock canonical first. NUL separates alias keys
+                    // from every possible filesystem path (canonical key).
+                    let mut key = path.into_os_string().into_encoded_bytes();
+                    key.push(0);
+                    key.extend_from_slice(source.as_os_str().as_encoded_bytes());
+                    if source.is_relative() {
+                        key.push(0);
+                        key.extend_from_slice(
+                            std::env::current_dir().ok()?.as_os_str().as_encoded_bytes(),
+                        );
+                    }
+                    Some(crate::shared_cache::lock(kind, &key).ok()?)
+                };
+                Some(PhaseSlot { canonical, alias })
             })
             .flatten();
         Self(entry)
@@ -222,7 +245,9 @@ impl Phases {
 
     fn path(&self, kind: &str, editor_tool: bool) -> Option<PathBuf> {
         let prefix = if editor_tool { "editor-tool-" } else { "" };
-        Some(self.0.as_ref()?.path().join(format!("{prefix}{kind}.json")))
+        let slot = self.0.as_ref()?;
+        let entry = slot.alias.as_ref().unwrap_or(&slot.canonical);
+        Some(entry.path().join(format!("{prefix}{kind}.json")))
     }
 
     pub(super) fn load<T: serde::de::DeserializeOwned>(&self, kind: &str, key: &str) -> Option<T> {

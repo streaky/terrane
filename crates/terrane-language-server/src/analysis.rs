@@ -73,7 +73,7 @@ impl ConsumerExecution {
 
 pub(super) fn snapshot(
     uri: &Uri,
-    text: &str,
+    text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
     tooling: &Mutex<ToolingEngine>,
     execution: &ConsumerExecution,
@@ -100,7 +100,7 @@ pub(super) fn snapshot(
     } = snapshot_inputs(uri, text, overlays);
     let trusted = execution.allows(manifest.as_ref());
     let mut tooling = tooling.lock().expect("tooling engine lock");
-    let metadata = match tooling.open_snapshot(
+    let metadata = match tooling.open_editor_snapshot(
         sources,
         manifest,
         None,
@@ -138,7 +138,7 @@ pub(super) fn snapshot(
 
 pub(super) fn generated_rust(
     uri: &Uri,
-    text: &str,
+    text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
     tooling: &Mutex<ToolingEngine>,
     execution: &ConsumerExecution,
@@ -154,7 +154,7 @@ pub(super) fn generated_rust(
     let trusted = execution.allows(manifest.as_ref());
     let mut tooling = tooling.lock().expect("tooling engine lock");
     let metadata = tooling
-        .open_snapshot(
+        .open_editor_snapshot(
             sources,
             manifest,
             None,

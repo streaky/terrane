@@ -151,6 +151,15 @@ fn main() -> ExitCode {
     if let Some(code) = development_provenance::check_before_dispatch() {
         return code;
     }
+    terrane_compiler::shared_cache::set_gc_launcher(|| {
+        use std::process::Stdio;
+        Command::new("/proc/self/exe")
+            .args(["cache", "gc"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    });
     match run(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
         Ok(code) => code,
         Err(failure) => {

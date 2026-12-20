@@ -47,7 +47,7 @@ security:
       detail: Opts this development checkout into workspace-scoped consumer execution.
     - path: crates/terrane-language-server/src/lib.rs
       role: dependency
-      detail: Resolves canonical manifests, receives folder changes and shares snapshots between matching open documents.
+      detail: Resolves canonical manifests and shares fresh snapshots only within the owning manifest and source tier. The nested_overlays_keep_their_consumer_owner test queues overlapping packages with execution granted only to the nested one and checks refresh after closing an overlay.
     - path: crates/terrane-compiler/src/tooling.rs
       role: dependency
       detail: Carries the permission into snapshot preparation and edit previews.

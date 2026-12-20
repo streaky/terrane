@@ -317,6 +317,138 @@ declarations = ["/consumer-app::main"]
     (fixture, leaf_manifest)
 }
 
+#[test]
+fn git_consumer_and_nested_tools_rebuild_offline_without_changing_sources() {
+    let (fixture, _) = transitive_fixture();
+    let repository = fixture.0.join("provider");
+    let provider = fs::read_to_string(repository.join("package.toml")).unwrap();
+    fixture.write(
+        "provider/package.toml",
+        &format!("{provider}escape = 'escape/package.toml'\n"),
+    );
+    fixture.write("provider/escape/package.toml",
+        "package = 'escape'\n[namespaces]\nescape = 'src'\n[terrane-dependencies.example.outside]\npath = '../..'\n");
+    fixture.write(
+        "provider/escape/src/main.trn",
+        "namespace escape\nfunction main;\n    return\n",
+    );
+    for args in [
+        &["init", "--quiet"][..],
+        &["add", "--force", "."],
+        &[
+            "-c",
+            "user.name=Terrane Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "provider",
+        ],
+        &["tag", "v1.0.0"],
+    ] {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let hash = terrane_compiler::source_tree_hash(&repository).unwrap();
+    let manifest = fs::read_to_string(fixture.0.join("app/package.toml")).unwrap();
+    let manifest = manifest.replace(
+        "path = \"../provider\"",
+        &format!(
+            "git = {:?}\ntag = \"v1.0.0\"\nhash = {hash:?}",
+            repository.to_string_lossy()
+        ),
+    );
+    fixture.write("app/package.toml", &manifest);
+    let cached = {
+        let app = fixture.caller();
+        compile_package(&app).unwrap();
+        app.dependency_roots["example/provider"].clone()
+    };
+    let check_source = || {
+        assert_eq!(terrane_compiler::source_tree_hash(&cached).unwrap(), hash);
+        for root in ["", "consumer", "leaf"] {
+            assert!(!cached.join(root).join(".trn").exists(), "{root}");
+        }
+    };
+    check_source();
+    fs::rename(repository, fixture.0.join("offline")).unwrap();
+    let generated = fixture.0.join("app/.trn/generated/generate/answer.trn");
+    fs::remove_file(&generated).unwrap();
+    compile_package(&fixture.caller()).expect("verified provider available offline");
+    assert!(fs::read_to_string(generated).unwrap().contains("return 41"));
+    check_source();
+
+    // Resolving an exported executable must not reset the provider's trust boundary.
+    fixture.write(
+        "app/package.toml",
+        &manifest.replace("::generate", "::escape"),
+    );
+    let failure = Package::fetch(&fixture.0.join("app")).unwrap_err();
+    assert!(
+        failure.contains("escapes the verified package tree"),
+        "{failure}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_host_tool_runs_concurrently_with_provider_cargo_config() {
+    let (fixture, app_source) = editor_fixture();
+    fixture.write("other/src/main.trn", app_source);
+    fixture.write(
+        "other/package.toml",
+        &fs::read_to_string(fixture.0.join("app/package.toml")).unwrap(),
+    );
+    fixture.write(
+        "provider/consumer/.cargo/config.toml",
+        "[env]\nTERRANE_TEST_RENDEZVOUS = { value = '../gate.sock', force = true }\n",
+    );
+    fixture.write("provider/consumer/package.toml",
+        "package = 'editor-tool'\n[namespaces]\neditor-tool = 'src'\n[rust-modules]\ngate = 'gate.rs'\n");
+    fixture.write(
+        "provider/consumer/src/main.trn",
+        "namespace editor-tool\nfunction main;\n    rust\n        crate::gate::meet();\n",
+    );
+    // Whichever process arrives first cannot finish until the other starts.
+    // A timeout turns a regressed producer lock into a failure, not a hung suite.
+    fixture.write("provider/consumer/gate.rs", r##"
+pub fn meet() {
+    use std::os::unix::net::UnixDatagram;
+    let path = env!("TERRANE_TEST_RENDEZVOUS");
+    match UnixDatagram::bind(path) {
+        Ok(socket) => {
+            socket.set_read_timeout(Some(std::time::Duration::from_secs(15))).unwrap();
+            assert_eq!(socket.recv(&mut [0]).unwrap(), 1);
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+            UnixDatagram::unbound().unwrap().send_to(b"x", path).unwrap();
+        }
+        Err(error) => panic!("{error}"),
+    }
+    println!("{}", r#"{"format":1,"generated_sources":[{"identity":"answer","source":"namespace generated/result\npublic function answer int;\n    return 42\n"}],"diagnostics":[]}"#);
+}
+"##);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            compile_package(&fixture.caller()).unwrap();
+        });
+        compile_package(&Package::load(fixture.0.join("other")).unwrap()).unwrap();
+    });
+    assert!(!fixture.0.join("provider/consumer/.trn/build").exists());
+    for app in ["app", "other"] {
+        let generated = fixture
+            .0
+            .join(app)
+            .join(".trn/generated/generate/answer.trn");
+        assert!(fs::read_to_string(generated).unwrap().contains("return 42"));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn editor_and_build_reuse_nested_tools_across_environments() {
