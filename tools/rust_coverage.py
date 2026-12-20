@@ -16,6 +16,12 @@ import subprocess
 import sys
 import time
 
+if __package__:
+    from .isolated_test import run_test
+else:
+    from isolated_test import run_test
+
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -298,7 +304,7 @@ def main():
             start = time.monotonic()
             print(f"Running {name}", flush=True)
             with (work / "output.txt").open("w") as log:
-                result = subprocess.run(command, env=run_env, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)
+                result = run_test(command, env=run_env, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)
             seconds = time.monotonic() - start
             failed |= result.returncode != 0
             record = {"name": name, "path": relative if args.per_test else "aggregate", "log": relative + "/output.txt", "status": "passed" if result.returncode == 0 else "failed", "returncode": result.returncode, "seconds": seconds, "functions": None}

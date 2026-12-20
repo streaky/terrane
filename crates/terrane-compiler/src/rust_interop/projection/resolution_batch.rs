@@ -80,9 +80,22 @@ fn can_share_generated_with_env(
     let Ok(config) = serde_json::from_slice::<Value>(&local.configuration) else {
         return false;
     };
-    if ["source", "paths", "env", "target"]
-        .iter()
-        .any(|key| config.get(key).is_some())
+    // A target runner only launches finished programs (including our test
+    // harnesses). It cannot affect Rustdoc generation. Keep the whole config
+    // in the identity and veto all other target overrides as before.
+    let target_overrides = config.get("target").is_some_and(|targets| {
+        targets.as_object().is_none_or(|targets| {
+            targets.values().any(|settings| {
+                settings
+                    .as_object()
+                    .is_none_or(|table| table.keys().any(|key| key != "runner"))
+            })
+        })
+    });
+    if target_overrides
+        || ["source", "paths", "env"]
+            .iter()
+            .any(|key| config.get(key).is_some())
         || [
             "rustc",
             "rustc-wrapper",
@@ -238,6 +251,7 @@ mod tests {
             json!({"paths": ["overrides"]}),
             json!({"env": {"GENERATED_API": "enabled"}}),
             json!({"target": {"x86_64-unknown-linux-gnu": {"rustflags": ["--cfg=feature_a"]}}}),
+            json!({"target": {"cfg(unix)": {"runner": "launch", "linker": "custom-ld"}}}),
             json!({"build": {"rustflags": ["--cfg=feature_a"]}}),
             json!({"build": {"rustdocflags": ["--cfg=feature_a"]}}),
             json!({"build": {"rustc": "custom-rustc"}}),

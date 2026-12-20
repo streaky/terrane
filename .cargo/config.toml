@@ -1,3 +1,8 @@
 [term.progress]
 when = "always"
 width = 80
+
+# Give each workspace test binary and its subprocesses a disposable Terrane
+# cache. The runner passes ordinary cargo run targets through unchanged.
+[target.'cfg(target_os = "linux")']
+runner = "tools/isolated_test.py"

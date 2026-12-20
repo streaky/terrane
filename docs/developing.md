@@ -36,6 +36,8 @@ TERRANE_CONFORMANCE_FILTER=time-exact-values \
   cargo test -p terrane-compiler --test conformance every_manifest_drives_a_conformance_case
 ```
 
+The checkout's Cargo runner and coverage tool give each test binary and its children a fresh Terrane cache and home directory. They preserve the existing Cargo registry and Rust toolchains. If you override the runner or invoke a test binary directly, use `tools/isolated_test.py <binary> [arguments…]` to keep cache corruption and cleanup tests away from your normal settings and data.
+
 - Keep regression programs minimal and self-contained under tracked fixtures. Debug package-shaped fixtures from disposable copies, not their tracked source directories. Workspace tests do not require local applications under `projects/`.
 - Assert result classifications and failure details through structured reports rather than wording from human-readable summaries. Combine related CLI assertions when they can share one native build without losing a distinct failure case.
 - Preserve native type and runtime boundaries with small local Rust witnesses. For example, `projected-generated-api-reexport` exercises a build-script-generated hidden owner and separate facade without pulling Godot into normal conformance. Real-crate compatibility evidence belongs in dedicated [native surveys](../tests/native-survey/) or application checks, not in claims about what those local fixtures prove. Small real Rustdoc inputs support focused cache-key tests without replacing real-sysroot coverage.
