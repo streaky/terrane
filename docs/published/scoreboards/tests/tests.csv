@@ -4162,3 +4162,4 @@ id,target,kind,name,active
 4185,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::snapshot_reuse_respects_disk_and_overlay_origins,1
 4186,unittests src/lib.rs [terrane_language_server],libtest,tests::nested_overlays_keep_their_consumer_owner,1
 4187,tests/compilation_cache.rs [compilation_cache],libtest,shared_preparation_rechecks_each_case,1
+4188,tests/shared_cache.rs [shared_cache],libtest,failed_background_collection_stays_due_until_success,1
