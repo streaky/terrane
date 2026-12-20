@@ -8,6 +8,22 @@ async fn main() {
             "terrane/generatedRust",
             terrane_language_server::Backend::generated_rust,
         )
+        .custom_method(
+            "terrane/analysisStatus",
+            terrane_language_server::Backend::analysis_status,
+        )
+        .custom_method(
+            "terrane/batchQuery",
+            terrane_language_server::Backend::batch_query,
+        )
+        .custom_method(
+            "terrane/explainOwnership",
+            terrane_language_server::Backend::explain_ownership,
+        )
+        .custom_method(
+            "terrane/changeImpact",
+            terrane_language_server::Backend::change_impact,
+        )
         .finish();
     Server::new(stdin(), stdout(), socket).serve(service).await;
 }

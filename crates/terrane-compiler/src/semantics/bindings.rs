@@ -1346,15 +1346,54 @@ pub(crate) fn descriptor_binding_is_materialized(
         })
 }
 
+/// The first proof that an owned read cannot take its backing storage.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReadReuse {
+    LaterRead(Span),
+    Completion(Span),
+    EarlierLoan(Span),
+    Loop(Span),
+    Capture(Span),
+}
+
+fn read_where(events: &[BindingEvent], predicate: impl Fn(Span) -> bool) -> Option<Span> {
+    events.iter().find_map(|event| match event {
+        BindingEvent::Read { span, .. } if predicate(*span) => Some(*span),
+        _ => None,
+    })
+}
+
+impl SemanticPackage {
+    /// An absent event means the read was not tracked, not a proven last use.
+    pub(crate) fn ownership_binding<'a>(
+        &self,
+        unit: &'a SemanticUnit,
+        value: &SyntaxNode,
+    ) -> Option<&'a TypedBinding> {
+        (value.kind == SyntaxKind::Name).then_some(())?;
+        let identity = unit.flow_binding_ids.get(&span_key(value.span))?;
+        let binding = unit.binding_by_span(*identity)?;
+        binding.scope?;
+        let events = self.binding_events.get(&span_key(*identity))?;
+        read_where(events, |read| read == value.span)?;
+        Some(binding)
+    }
+}
+
 fn binding_read_crosses_completion_capture(
     package: &SemanticPackage,
     declaration: Span,
     read: Span,
     later: &[BindingEvent],
-) -> bool {
-    fn visit(node: &SyntaxNode, declaration: Span, read: Span, later: &[BindingEvent]) -> bool {
+) -> Option<ReadReuse> {
+    fn visit(
+        node: &SyntaxNode,
+        declaration: Span,
+        read: Span,
+        later: &[BindingEvent],
+    ) -> Option<ReadReuse> {
         if node.span.start > read.start || read.end > node.span.end {
-            return false;
+            return None;
         }
         if node.kind == SyntaxKind::TryStatement
             && declaration.start < node.span.start
@@ -1365,25 +1404,24 @@ fn binding_read_crosses_completion_capture(
                 ) && child.span.start <= read.start
                     && read.end <= child.span.end
             })
-            && later.iter().any(|event| {
-                matches!(event, BindingEvent::Read { span, .. }
-                    if span.start < clause.span.start || clause.span.end < span.end)
+            && let Some(witness) = read_where(later, |span| {
+                span.start < clause.span.start || clause.span.end < span.end
             })
         {
             // Rebinding inside a lowered closure does not return ownership of
             // a moved capture to its outer storage. Preserve that storage when
             // another completion clause or a later statement still reads it.
-            return true;
+            return Some(ReadReuse::Completion(witness));
         }
         node.children
             .iter()
-            .any(|child| visit(child, declaration, read, later))
+            .find_map(|child| visit(child, declaration, read, later))
     }
     package
         .units
         .iter()
         .find(|unit| unit.source.id() == read.file)
-        .is_some_and(|unit| visit(&unit.tree.root, declaration, read, later))
+        .and_then(|unit| visit(&unit.tree.root, declaration, read, later))
 }
 fn binding_read_return_span(package: &SemanticPackage, read: Span) -> Option<Span> {
     fn visit(node: &SyntaxNode, read: Span, return_span: Option<Span>) -> Option<Span> {
@@ -1409,129 +1447,122 @@ fn binding_read_return_span(package: &SemanticPackage, read: Span) -> Option<Spa
         .and_then(|unit| visit(&unit.tree.root, read, None))
 }
 
-fn binding_read_loops_again(
-    package: &SemanticPackage,
-    read: Span,
-    loops: &[Span],
-    declaration: Span,
-) -> bool {
-    loops.last().is_some_and(|loop_span| {
-        declaration.file != loop_span.file
-            || declaration.start < loop_span.start
-            || loop_span.end < declaration.end
-    }) && binding_read_return_span(package, read).is_none()
-}
-
 pub(crate) fn binding_return_requires_preservation(
     package: &SemanticPackage,
     declaration: Span,
     read: Span,
 ) -> bool {
+    return_preservation(package, declaration, read).is_some()
+}
+
+fn return_preservation(
+    package: &SemanticPackage,
+    declaration: Span,
+    read: Span,
+) -> Option<ReadReuse> {
     fn visit(
         unit: &SemanticUnit,
         node: &SyntaxNode,
         declaration: Span,
         read: Span,
         events: &[BindingEvent],
-        mut preserve: bool,
-    ) -> bool {
+        mut preserve: Option<ReadReuse>,
+    ) -> Option<ReadReuse> {
         if node.span.start > read.start || read.end > node.span.end {
-            return false;
+            return None;
         }
         if matches!(
             node.kind,
             SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
         ) {
-            preserve = node.kind == SyntaxKind::AnonymousFunction
+            preserve = (node.kind == SyntaxKind::AnonymousFunction
                 && !(node.span.start <= declaration.start && declaration.end <= node.span.end)
                 && unit.functions.iter().any(|function| {
                     function.span == node.span
                         && function.written_invocation_mode != InvocationMode::Consuming
-                });
+                }))
+            .then_some(ReadReuse::Capture(node.span));
         }
-        if node.kind == SyntaxKind::TryStatement {
-            preserve |= node.children.iter().any(|clause| {
-                clause.kind == SyntaxKind::FinallyClause
-                    && !(clause.span.start <= read.start && read.end <= clause.span.end)
-                    && events.iter().any(|event| {
-                        matches!(event, BindingEvent::Read { span, .. }
-                            if clause.span.start <= span.start && span.end <= clause.span.end)
-                    })
-            });
-            preserve |= declaration.start < node.span.start
-                && node.children.iter().any(|clause| {
-                    matches!(
-                        clause.kind,
-                        SyntaxKind::Block | SyntaxKind::CatchClause | SyntaxKind::FinallyClause
-                    ) && clause.span.start <= read.start
-                        && read.end <= clause.span.end
-                        && events.iter().any(|event| {
-                            matches!(event, BindingEvent::Read { span, .. }
-                                if read.end <= span.start && clause.span.end < span.end)
+        if node.kind == SyntaxKind::TryStatement && preserve.is_none() {
+            preserve = node
+                .children
+                .iter()
+                .find_map(|clause| {
+                    if clause.kind == SyntaxKind::FinallyClause
+                        && !(clause.span.start <= read.start && read.end <= clause.span.end)
+                    {
+                        read_where(events, |span| {
+                            clause.span.start <= span.start && span.end <= clause.span.end
                         })
-                });
+                    } else if declaration.start < node.span.start
+                        && matches!(
+                            clause.kind,
+                            SyntaxKind::Block | SyntaxKind::CatchClause | SyntaxKind::FinallyClause
+                        )
+                        && clause.span.start <= read.start
+                        && read.end <= clause.span.end
+                    {
+                        read_where(events, |span| {
+                            read.end <= span.start && clause.span.end < span.end
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .map(ReadReuse::Completion);
         }
         if node.kind == SyntaxKind::Name && node.span == read {
             return preserve;
         }
         node.children
             .iter()
-            .any(|child| visit(unit, child, declaration, read, events, preserve))
+            .find_map(|child| visit(unit, child, declaration, read, events, preserve))
     }
-    let Some(events) = package.binding_events.get(&span_key(declaration)) else {
-        return false;
-    };
+    let events = package.binding_events.get(&span_key(declaration))?;
     if let Some(return_span) = binding_read_return_span(package, read)
-        && events.iter().any(|event| {
-            matches!(event, BindingEvent::Read { span, .. }
-                if read.end <= span.start && span.end <= return_span.end)
+        && let Some(witness) = read_where(events, |span| {
+            read.end <= span.start && span.end <= return_span.end
         })
     {
-        return true;
+        return Some(ReadReuse::LaterRead(witness));
     }
     package
         .units
         .iter()
         .find(|unit| unit.source.id() == read.file)
-        .is_some_and(|unit| visit(unit, &unit.tree.root, declaration, read, events, false))
+        .and_then(|unit| visit(unit, &unit.tree.root, declaration, read, events, None))
 }
 
-fn binding_read_borrows_earlier_argument(package: &SemanticPackage, read: Span) -> bool {
+fn earlier_argument_loan(package: &SemanticPackage, read: Span) -> Option<Span> {
     fn visit(
         package: &SemanticPackage,
         unit: &SemanticUnit,
         node: &SyntaxNode,
         read: Span,
-    ) -> bool {
+    ) -> Option<Span> {
         if node.span.start > read.start || read.end > node.span.end {
-            return false;
+            return None;
         }
         if node.kind == SyntaxKind::CallExpression
             && let Some(arguments) = node.children.get(1)
-            && arguments.children.iter().any(|argument| {
+            && let Some(loan) = arguments.children.iter().find_map(|argument| {
                 let value = argument.children.last().unwrap_or(argument);
-                let mut place = value;
-                while place.kind == SyntaxKind::GroupExpression
-                    && let [inner] = place.children.as_slice()
-                {
-                    place = inner;
-                }
-                place.span == read
-                    && super::ownership::call_argument_borrow_authority(package, unit, node, value)
-                        .is_some()
+                (super::ungrouped_expression(value).span == read).then_some(())?;
+                super::ownership::call_argument_borrow_authority(package, unit, node, value)
+                    .map(|(_, span)| span)
             })
         {
-            return true;
+            return Some(loan);
         }
         node.children
             .iter()
-            .any(|child| visit(package, unit, child, read))
+            .find_map(|child| visit(package, unit, child, read))
     }
     package
         .units
         .iter()
         .find(|unit| unit.source.id() == read.file)
-        .is_some_and(|unit| visit(package, unit, &unit.tree.root, read))
+        .and_then(|unit| visit(package, unit, &unit.tree.root, read))
 }
 
 pub(crate) fn binding_read_value_is_reused(
@@ -1539,13 +1570,19 @@ pub(crate) fn binding_read_value_is_reused(
     declaration_span: Span,
     read_span: Span,
 ) -> bool {
-    if binding_read_borrows_earlier_argument(package, read_span) {
-        return true;
+    binding_read_reuse(package, declaration_span, read_span).is_some()
+}
+
+pub(super) fn binding_read_reuse(
+    package: &SemanticPackage,
+    declaration_span: Span,
+    read_span: Span,
+) -> Option<ReadReuse> {
+    if let Some(loan) = earlier_argument_loan(package, read_span) {
+        return Some(ReadReuse::EarlierLoan(loan));
     }
-    let Some(events) = package.binding_events.get(&span_key(declaration_span)) else {
-        return false;
-    };
-    let Some((read, read_loops, read_regions)) =
+    let events = package.binding_events.get(&span_key(declaration_span))?;
+    let (read, read_loops, read_regions) =
         events.iter().enumerate().find_map(|(index, event)| {
             let BindingEvent::Read {
                 span,
@@ -1556,23 +1593,20 @@ pub(crate) fn binding_read_value_is_reused(
                 return None;
             };
             (*span == read_span).then_some((index, loops, regions))
-        })
-    else {
-        return false;
-    };
+        })?;
     if binding_read_return_span(package, read_span).is_some() {
-        return binding_return_requires_preservation(package, declaration_span, read_span);
+        return return_preservation(package, declaration_span, read_span);
     }
     let mut intervening_stores: Vec<&[ControlRegion]> = Vec::new();
     for event in &events[read + 1..] {
         match event {
-            BindingEvent::Read { regions, .. }
+            BindingEvent::Read { span, regions, .. }
                 if !regions_conflict(read_regions, regions)
                     && !intervening_stores
                         .iter()
                         .any(|intervening| later_store_replaces(regions, intervening)) =>
             {
-                return true;
+                return Some(ReadReuse::LaterRead(*span));
             }
             BindingEvent::Write { regions, .. } => {
                 if later_store_replaces(read_regions, regions) {
@@ -1588,7 +1622,11 @@ pub(crate) fn binding_read_value_is_reused(
             BindingEvent::Read { .. } => {}
         }
     }
-    binding_read_loops_again(package, read_span, read_loops, declaration_span)
+    let loop_span = *read_loops.last()?;
+    (declaration_span.file != loop_span.file
+        || declaration_span.start < loop_span.start
+        || loop_span.end < declaration_span.end)
+        .then_some(ReadReuse::Loop(loop_span))
 }
 
 /// A snapshot capture reads the reaching store at closure creation. A Rust

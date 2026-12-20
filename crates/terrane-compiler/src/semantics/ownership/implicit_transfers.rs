@@ -8,17 +8,19 @@ pub(in crate::semantics) struct ImplicitTransfers<'a> {
     availability_slots: BTreeSet<Span>,
 }
 
+fn availability_bindings(unit: &SemanticUnit) -> impl Iterator<Item = Span> {
+    unit.flow_availability
+        .iter()
+        .filter_map(|(key, availability)| {
+            (*availability == FlowAvailability::MayBeUnassigned)
+                .then(|| unit.flow_binding_ids.get(key).copied())
+                .flatten()
+        })
+}
+
 impl<'a> ImplicitTransfers<'a> {
     pub(in crate::semantics) fn new(package: &'a SemanticPackage, unit: &'a SemanticUnit) -> Self {
-        let availability_slots = unit
-            .flow_availability
-            .iter()
-            .filter_map(|(key, availability)| {
-                (*availability == FlowAvailability::MayBeUnassigned)
-                    .then(|| unit.flow_binding_ids.get(key).copied())
-                    .flatten()
-            })
-            .collect();
+        let availability_slots = availability_bindings(unit).collect();
         Self {
             package,
             unit,
@@ -36,6 +38,29 @@ impl<'a> ImplicitTransfers<'a> {
         self.unit.binding_by_span(*identity)
     }
 
+    fn decision(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        value: &SyntaxNode,
+        binding: &TypedBinding,
+        destination: Option<&ValueType>,
+        in_slot: impl FnOnce() -> bool,
+    ) -> Option<DestinationRead> {
+        let Some(destination) = destination else {
+            return Some(DestinationRead::Consuming);
+        };
+        let actual = unit.inferred_value_type(value)?;
+        Some(destination_read(
+            package,
+            unit,
+            value,
+            binding,
+            &actual,
+            destination,
+            unit.completion_capture_slots.contains(&binding.span) || in_slot(),
+        ))
+    }
+
     pub(in crate::semantics) fn at_node(
         &self,
         node: &SyntaxNode,
@@ -46,27 +71,48 @@ impl<'a> ImplicitTransfers<'a> {
             let Some(binding) = self.binding_at(value) else {
                 return;
             };
-            let Some(destination) = destination else {
-                record(value.span, binding.span);
-                return;
-            };
-            let Some(actual) = self.unit.inferred_value_type(value) else {
-                return;
-            };
-            if destination_read_transfers(
-                self.package,
-                self.unit,
-                value,
-                binding,
-                &actual,
-                destination,
+            if Self::decision(self.package, self.unit, value, binding, destination, || {
                 self.availability_slots.contains(&binding.span)
-                    || self.unit.completion_capture_slots.contains(&binding.span),
-            ) {
+            })
+            .is_some_and(DestinationRead::transfers)
+            {
                 record(value.span, binding.span);
             }
         });
     }
+}
+
+/// Query just the selected operand. In particular, an absent operand is not
+/// evidence of a borrow: observations and native adaptations have other paths.
+pub(crate) fn ownership_read(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    value: &SyntaxNode,
+    binding: &TypedBinding,
+) -> Option<DestinationRead> {
+    let mut read = None;
+    owned_operands(package, unit, node, &mut |operand, destination| {
+        if ungrouped_expression(operand).span == value.span {
+            read = ImplicitTransfers::decision(package, unit, value, binding, destination, || {
+                availability_bindings(unit).any(|slot| slot == binding.span)
+            });
+        }
+    });
+    if read.is_none()
+        && node.kind == SyntaxKind::CallExpression
+        && let [callee, arguments] = node.children.as_slice()
+        && let Some(mut loans) = super::argument_loans(package, unit, node, callee, arguments)
+    {
+        return loans.find_map(|(operand, loan)| {
+            (ungrouped_expression(operand).span == value.span).then_some(())?;
+            Some(match loan? {
+                ReferenceAuthority::ReadOnly => DestinationRead::Borrow,
+                ReferenceAuthority::Exclusive => DestinationRead::BorrowMut,
+            })
+        });
+    }
+    read
 }
 
 /// Visit a consuming receiver/callee (`None`) or a value supplied to an
@@ -300,6 +346,33 @@ pub(in crate::semantics) fn slot_read_transfers(
     application_is_resource_owning(package, ty) || !value_type_is_cloneable(package, unit, ty)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum DestinationRead {
+    Consuming,
+    LastUse,
+    RequiredTransfer,
+    Preserve(ReadReuse),
+    Slot,
+    Separate,
+    Copy,
+    Borrow,
+    BorrowMut,
+    Shared,
+    ThroughReference,
+    SharedStorage,
+    AdaptiveInteger,
+    Other,
+}
+
+impl DestinationRead {
+    fn transfers(self) -> bool {
+        matches!(
+            self,
+            Self::Consuming | Self::LastUse | Self::RequiredTransfer
+        )
+    }
+}
+
 pub(crate) fn destination_read_transfers(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -309,50 +382,123 @@ pub(crate) fn destination_read_transfers(
     destination: &ValueType,
     availability_slot: bool,
 ) -> bool {
-    if destination.is_reference()
-        || actual.is_reference()
-        || binding.scope.is_none()
-        || binding.name == "this"
-        || package.binding_uses_shared_storage(unit, binding)
-        || matches!(actual, ValueType::Scalar(ScalarType::Int))
-        || copies(package, actual)
-    {
-        return false;
+    destination_read(
+        package,
+        unit,
+        value,
+        binding,
+        actual,
+        destination,
+        availability_slot,
+    )
+    .transfers()
+}
+
+fn destination_read(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    value: &SyntaxNode,
+    binding: &TypedBinding,
+    actual: &ValueType,
+    destination: &ValueType,
+    availability_slot: bool,
+) -> DestinationRead {
+    match destination {
+        ValueType::Reference(_) => return DestinationRead::Borrow,
+        ValueType::MutableReference(_) => return DestinationRead::BorrowMut,
+        ValueType::SharedReference(_) => return DestinationRead::Shared,
+        _ => {}
+    }
+    if actual.is_reference() {
+        return DestinationRead::ThroughReference;
+    }
+    if binding.scope.is_none() || binding.name == "this" {
+        return DestinationRead::Other;
+    }
+    if package.binding_uses_shared_storage(unit, binding) {
+        return DestinationRead::SharedStorage;
+    }
+    if matches!(actual, ValueType::Scalar(ScalarType::Int)) {
+        return DestinationRead::AdaptiveInteger;
+    }
+    if copies(package, actual) {
+        return DestinationRead::Copy;
     }
     let storage = unit
         .flow_binding_types
         .get(&binding.span)
         .unwrap_or(&binding.value_type);
     if availability_slot && actual == storage {
-        return slot_read_transfers(package, unit, storage);
+        return if slot_read_transfers(package, unit, storage) {
+            DestinationRead::RequiredTransfer
+        } else {
+            DestinationRead::Slot
+        };
     }
     let resource = application_is_resource_owning(package, storage);
     if matches!(actual, ValueType::Object(identity)
         if !resource && object_requires_separation(package, unit, identity))
     {
-        return false;
+        return DestinationRead::Separate;
     }
-    resource
-        || !(super::super::bindings::binding_read_value_is_reused(
-            package,
-            binding.span,
-            value.span,
-        ) || reusable_capture_read(unit, value))
+    if resource {
+        return DestinationRead::RequiredTransfer;
+    }
+    binding_read_reuse(package, binding.span, value.span)
+        .or_else(|| reusable_capture(unit, value).map(ReadReuse::Capture))
+        .map_or(DestinationRead::LastUse, DestinationRead::Preserve)
 }
 
 pub(crate) fn reusable_capture_read(unit: &SemanticUnit, value: &SyntaxNode) -> bool {
-    value.kind == SyntaxKind::Name
-        && unit
-            .functions_containing(value.span)
-            .filter(|contract| contract.is_anonymous)
-            .min_by_key(|contract| contract.span.end - contract.span.start)
-            .is_some_and(|contract| {
-                contract.written_invocation_mode != InvocationMode::Consuming
-                    && contract
-                        .captures
-                        .iter()
-                        .any(|capture| capture == node_text(&unit.source, value))
-            })
+    reusable_capture(unit, value).is_some()
+}
+
+fn reusable_capture(unit: &SemanticUnit, value: &SyntaxNode) -> Option<Span> {
+    (value.kind == SyntaxKind::Name).then_some(())?;
+    unit.functions_containing(value.span)
+        .filter(|contract| contract.is_anonymous)
+        .min_by_key(|contract| contract.span.end - contract.span.start)
+        .filter(|contract| {
+            contract.written_invocation_mode != InvocationMode::Consuming
+                && contract
+                    .captures
+                    .iter()
+                    .any(|capture| capture == node_text(&unit.source, value))
+        })
+        .map(|contract| contract.span)
+}
+
+/// The lowering branch for a preserved name after special carriers, slots,
+/// conversions, resource transfers and object separation have been handled.
+pub(crate) fn clone_preserved_name(
+    destination: &ValueType,
+    preserve: impl FnOnce() -> bool,
+) -> bool {
+    matches!(
+        destination,
+        ValueType::Scalar(ScalarType::String | ScalarType::Bytes)
+            | ValueType::List(_)
+            | ValueType::Map(_, _)
+            | ValueType::StringList
+            | ValueType::TextRangeList
+            | ValueType::Set(_)
+            | ValueType::Tuple(_, _)
+            | ValueType::Range
+            | ValueType::Entry(_, _)
+            | ValueType::UnorderedMap(_, _)
+            | ValueType::UnorderedSet(_)
+            | ValueType::Object(_)
+    ) && preserve()
+}
+
+pub(crate) fn clones_shared_handle(
+    package: &SemanticPackage,
+    expected: &ElementType,
+    actual: &ValueType,
+) -> bool {
+    matches!(actual, ValueType::SharedReference(actual)
+        if super::super::reference_target_types_equal(
+            package, expected.value_type_ref(), actual.value_type_ref()))
 }
 
 // These representations snapshot a value even at its final source read.

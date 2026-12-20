@@ -1075,14 +1075,7 @@ impl<'facts> Emitter<'facts> {
                 return self.expression(node);
             }
             let existing_storage = self.value_type(node).is_some_and(|actual| {
-                let ValueType::SharedReference(actual) = actual else {
-                    return false;
-                };
-                crate::semantics::reference_target_types_equal(
-                    self.package,
-                    expected.value_type_ref(),
-                    actual.value_type_ref(),
-                )
+                crate::semantics::clones_shared_handle(self.package, expected, &actual)
             });
             return if existing_storage {
                 format!("({}).clone()", self.expression(node))
@@ -1393,23 +1386,14 @@ impl<'facts> Emitter<'facts> {
                 }
             }
 
-            ValueType::Scalar(ScalarType::String | ScalarType::Bytes)
-            | ValueType::List(_)
-            | ValueType::Map(_, _)
-            | ValueType::StringList
-            | ValueType::TextRangeList
-            | ValueType::Set(_)
-            | ValueType::Tuple(_, _)
-            | ValueType::Range
-            | ValueType::Entry(_, _)
-            | ValueType::UnorderedMap(_, _)
-            | ValueType::UnorderedSet(_)
-            | ValueType::Object(_)
-                if self.text(node) == "this"
-                    || node.kind == SyntaxKind::Name
-                        && !self.is_async_mutable_capture(node)
-                        && (self.binding_value_is_reused(node)
-                            || self.non_consuming_capture_read(node)) =>
+            ref destination
+                if crate::semantics::clone_preserved_name(destination, || {
+                    self.text(node) == "this"
+                        || node.kind == SyntaxKind::Name
+                            && !self.is_async_mutable_capture(node)
+                            && (self.binding_value_is_reused(node)
+                                || self.non_consuming_capture_read(node))
+                }) =>
             {
                 format!("({}).clone()", self.expression(node))
             }

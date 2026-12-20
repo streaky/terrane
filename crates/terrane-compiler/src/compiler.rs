@@ -1328,6 +1328,26 @@ fn discover_cases(
     tier: TestTier,
     options: CompilerOptions,
 ) -> Result<TestDiscoverySnapshot, CompilationFailure> {
+    let cases = discover_checked_cases(semantic, tier)?;
+    semantic.mark_functions_referenced(cases.iter().map(|case| case.source_span));
+    let sources = semantic
+        .units
+        .iter()
+        .map(|unit| unit.source.clone())
+        .collect();
+    let warnings = collect_warnings(semantic, options);
+    Ok(TestDiscoverySnapshot {
+        cases,
+        warnings,
+        sources,
+    })
+}
+
+/// Discover cases in an already checked view without changing its reference facts.
+pub(crate) fn discover_checked_cases(
+    semantic: &semantics::SemanticPackage,
+    tier: TestTier,
+) -> Result<Vec<TestCase>, CompilationFailure> {
     let role = match tier {
         TestTier::Unit => crate::SourceRole::UnitTest,
         TestTier::Integration => crate::SourceRole::IntegrationTest,
@@ -1389,7 +1409,6 @@ fn discover_cases(
     for (selector, case) in cases.iter_mut().enumerate() {
         case.selector = selector;
     }
-    semantic.mark_functions_referenced(cases.iter().map(|case| case.source_span));
     if !diagnostics.is_empty() {
         let fallback = &semantic.units[0].source;
         return Err(CompilationFailure::from_diagnostic_sources(
@@ -1407,17 +1426,7 @@ fn discover_cases(
             },
         ));
     }
-    let sources = semantic
-        .units
-        .iter()
-        .map(|unit| unit.source.clone())
-        .collect();
-    let warnings = collect_warnings(semantic, options);
-    Ok(TestDiscoverySnapshot {
-        cases,
-        warnings,
-        sources,
-    })
+    Ok(cases)
 }
 
 /// Lowers one discovered test tier or reuses its exact cached runner compilation.

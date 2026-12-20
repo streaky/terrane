@@ -187,7 +187,7 @@ fn attach_tests(package: &mut Package, units: Vec<SourceUnit>) {
     package.units.extend(units);
 }
 
-fn test_units(
+pub(crate) fn test_units(
     package: &Package,
     selected: Option<TestTier>,
     overlays: &mut BTreeMap<PathBuf, SourceFile>,

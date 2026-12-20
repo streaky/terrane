@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,15 +15,23 @@ use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxTree};
 use crate::{Diagnostic, SourceFile, Span};
 use terrane_lexer::tokens::{Token, TokenKind, TriviaKind};
 
+mod batch;
 mod call_arguments;
+mod calls;
 mod consumer_preparation;
 mod diagnostic_origins;
 mod import_rename;
+mod navigation;
+mod ownership;
 mod projected_interfaces;
 mod rename;
 
 pub use crate::rust_interop::projection::NativeInterfaceInventory;
+pub use batch::{BatchAnswer, BatchDiagnostics, BatchItem, BatchResult, MAX_BATCH_ITEMS};
 pub use call_arguments::{CallArgumentContext, ParameterInlayHint};
+pub use calls::{CallGroup, CallItem, ChangeImpact, ImpactedCaller, ImpactedTest};
+pub use navigation::{AnalysisScope, AnalysisState, AnalysisStatus, ImpactReport, TierImpact};
+pub use ownership::{OwnershipEvidence, OwnershipExplanation};
 pub use projected_interfaces::ProjectedSymbol;
 pub const SCHEMA_VERSION: &str = "1.0";
 const DEFAULT_MAX_SNAPSHOTS: usize = 32;
@@ -368,6 +377,14 @@ pub struct RequestEnvelope {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SymbolPosition {
+    pub snapshot_id: String,
+    pub uri: String,
+    pub offset: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "kebab-case")]
 #[serde(deny_unknown_fields)]
 pub enum Request {
@@ -382,6 +399,27 @@ pub enum Request {
     },
     CloseSnapshot {
         snapshot_id: String,
+    },
+    AnalysisStatus {
+        snapshot_id: String,
+    },
+    BatchQuery {
+        snapshot_id: String,
+        #[serde(default)]
+        items: Vec<BatchItem>,
+        #[serde(default)]
+        diagnostics: Vec<String>,
+        limit: Option<usize>,
+    },
+    PrepareCallHierarchy(SymbolPosition),
+    IncomingCalls(SymbolPosition),
+    OutgoingCalls(SymbolPosition),
+    ExplainOwnership(SymbolPosition),
+    ChangeImpact {
+        snapshot_id: String,
+        uri: String,
+        offset: usize,
+        include_tests: Option<bool>,
     },
     Syntax {
         snapshot_id: String,
@@ -472,7 +510,8 @@ pub struct ProtocolError {
 }
 
 impl ProtocolError {
-    fn new(code: &str, message: impl Into<String>) -> Self {
+    #[must_use]
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
         Self {
             code: code.to_owned(),
             message: message.into(),
@@ -560,11 +599,39 @@ struct GeneratedSnapshot {
     files: Vec<crate::rust_ir::RenderedFile>,
 }
 
-#[derive(Clone, Debug)]
+/// Only one worker builds a cold index. Cancellation leaves the cell empty
+/// for another waiter; hot reads never acquire the construction lock.
+#[derive(Debug, Default)]
+struct QueryIndex<T> {
+    ready: std::sync::OnceLock<T>,
+    building: std::sync::Mutex<()>,
+}
+
+impl<T> QueryIndex<T> {
+    fn get_or_build(
+        &self,
+        build: impl FnOnce() -> Result<T, ProtocolError>,
+    ) -> Result<&T, ProtocolError> {
+        if let Some(index) = self.ready.get() {
+            return Ok(index);
+        }
+        let _guard = self.building.lock().expect("snapshot index builder");
+        if let Some(index) = self.ready.get() {
+            return Ok(index);
+        }
+        let index = build()?;
+        Ok(self.ready.get_or_init(|| index))
+    }
+}
+
+#[derive(Debug)]
 struct Snapshot {
     metadata: SnapshotMetadata,
     documents: BTreeMap<String, ParsedDocument>,
     package: Package,
+    manifest: Option<SourceInput>,
+    reference_index: QueryIndex<batch::ReferenceIndex>,
+    call_graph: QueryIndex<calls::CallGraph>,
     semantic: Option<crate::SemanticPackage>,
     // Available even when checking the caller fails after projection succeeded.
     projection: Option<std::sync::Arc<crate::rust_interop::projection::Projection>>,
@@ -597,7 +664,7 @@ struct Continuation {
 
 #[derive(Debug)]
 pub struct ToolingEngine {
-    snapshots: HashMap<String, Snapshot>,
+    snapshots: HashMap<String, Arc<Snapshot>>,
     snapshot_order: VecDeque<String>,
     retained_bytes: usize,
     max_snapshots: usize,
@@ -686,95 +753,97 @@ impl ToolingEngine {
     }
 
     fn dispatch(&mut self, request: Request) -> Result<serde_json::Value, ProtocolError> {
+        use navigation::project;
         match request {
             Request::OpenSnapshot {
                 sources,
                 manifest,
                 lock,
                 options,
-            } => serde_json::to_value(self.open_snapshot(sources, manifest, lock, options)?)
-                .map_err(serialization_error),
+            } => project(self.open_snapshot(sources, manifest, lock, options)),
             Request::CloseSnapshot { snapshot_id } => {
                 self.close_snapshot(&snapshot_id)?;
                 Ok(serde_json::json!({ "closed": true }))
             }
+            Request::AnalysisStatus { snapshot_id } => project(self.analysis_status(&snapshot_id)),
+            Request::BatchQuery {
+                snapshot_id,
+                items,
+                diagnostics,
+                limit,
+            } => project(self.batch_query(&snapshot_id, &items, &diagnostics, limit)),
+            Request::PrepareCallHierarchy(p) => {
+                project(self.call_item(&p.snapshot_id, &p.uri, p.offset))
+            }
+            Request::IncomingCalls(p) => {
+                project(self.incoming_calls(&p.snapshot_id, &p.uri, p.offset))
+            }
+            Request::OutgoingCalls(p) => {
+                project(self.outgoing_calls(&p.snapshot_id, &p.uri, p.offset))
+            }
+            Request::ExplainOwnership(p) => {
+                project(self.explain_ownership(&p.snapshot_id, &p.uri, p.offset))
+            }
+            Request::ChangeImpact {
+                snapshot_id,
+                uri,
+                offset,
+                include_tests,
+            } => self.query_impact(&snapshot_id, &uri, offset, include_tests.unwrap_or(true)),
             Request::Syntax {
                 snapshot_id,
                 uri,
                 node_id,
-            } => serde_json::to_value(self.syntax(&snapshot_id, &uri, node_id)?)
-                .map_err(serialization_error),
+            } => project(self.syntax(&snapshot_id, &uri, node_id)),
             Request::Locate {
                 snapshot_id,
                 uri,
                 offset,
-            } => serde_json::to_value(self.locate(&snapshot_id, &uri, offset)?)
-                .map_err(serialization_error),
+            } => project(self.locate(&snapshot_id, &uri, offset)),
             Request::SignatureHelp {
                 snapshot_id,
                 uri,
                 offset,
-            } => serde_json::to_value(self.signature_help(&snapshot_id, &uri, offset)?)
-                .map_err(serialization_error),
+            } => project(self.signature_help(&snapshot_id, &uri, offset)),
             Request::Definition {
                 snapshot_id,
                 uri,
                 offset,
-            } => serde_json::to_value(self.definition(&snapshot_id, &uri, offset)?)
-                .map_err(serialization_error),
+            } => project(self.definition(&snapshot_id, &uri, offset)),
             Request::References {
                 snapshot_id,
                 uri,
                 offset,
-            } => serde_json::to_value(self.references(&snapshot_id, &uri, offset)?)
-                .map_err(serialization_error),
+            } => project(self.references(&snapshot_id, &uri, offset)),
             Request::Implementations {
                 snapshot_id,
                 uri,
                 offset,
-            } => serde_json::to_value(self.implementations(&snapshot_id, &uri, offset)?)
-                .map_err(serialization_error),
+            } => project(self.implementations(&snapshot_id, &uri, offset)),
             Request::Find {
                 snapshot_id,
                 selector,
                 page_size,
                 continuation,
-            } => serde_json::to_value(self.find(
-                &snapshot_id,
-                &selector,
-                page_size,
-                continuation.as_deref(),
-            )?)
-            .map_err(serialization_error),
+            } => project(self.find(&snapshot_id, &selector, page_size, continuation.as_deref())),
             Request::GeneratedRust {
                 snapshot_id,
                 uri,
                 node_id,
                 build_id,
-            } => {
-                serde_json::to_value(self.generated_rust(&snapshot_id, &uri, node_id, &build_id)?)
-                    .map_err(serialization_error)
-            }
+            } => project(self.generated_rust(&snapshot_id, &uri, node_id, &build_id)),
             Request::ProposeEdits {
                 snapshot_id,
                 replacements,
-            } => serde_json::to_value(self.propose_edits(&snapshot_id, replacements)?)
-                .map_err(serialization_error),
+            } => project(self.propose_edits(&snapshot_id, replacements)),
             Request::ProposeRename {
                 snapshot_id,
                 uri,
                 offset,
                 new_name,
-            } => {
-                serde_json::to_value(self.propose_rename(&snapshot_id, &uri, offset, &new_name)?)
-                    .map_err(serialization_error)
-            }
-            Request::ApplyEdits { proposal_id } => {
-                serde_json::to_value(self.apply_edits(&proposal_id)?).map_err(serialization_error)
-            }
-            Request::Format { snapshot_id, uri } => {
-                serde_json::to_value(self.format(&snapshot_id, &uri)?).map_err(serialization_error)
-            }
+            } => project(self.propose_rename(&snapshot_id, &uri, offset, &new_name)),
+            Request::ApplyEdits { proposal_id } => project(self.apply_edits(&proposal_id)),
+            Request::Format { snapshot_id, uri } => project(self.format(&snapshot_id, &uri)),
             Request::Cancel { request_id } => {
                 self.cancel(request_id);
                 Ok(serde_json::json!({ "canceled": true }))
@@ -817,16 +886,32 @@ impl ToolingEngine {
     /// # Errors
     ///
     /// Returns the same input and preparation errors as [`Self::open_snapshot`].
+    pub fn open_editor_snapshot(
+        &mut self,
+        sources: Vec<EditorSource>,
+        manifest: Option<SourceInput>,
+        lock: Option<SourceInput>,
+        options: SnapshotOptions,
+    ) -> Result<SnapshotMetadata, ProtocolError> {
+        self.open_editor_snapshot_with_progress(sources, manifest, lock, options, |_| {})
+    }
+
+    /// Reports the active phase on the preparation worker, without waiting for the engine lock.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::open_editor_snapshot`].
     #[expect(
         clippy::too_many_lines,
         reason = "snapshot construction keeps hashing, parsing, semantic analysis, and retention ordered"
     )]
-    pub fn open_editor_snapshot(
+    pub fn open_editor_snapshot_with_progress(
         &mut self,
         mut sources: Vec<EditorSource>,
         manifest: Option<SourceInput>,
         lock: Option<SourceInput>,
         options: SnapshotOptions,
+        mut progress: impl FnMut(&'static str),
     ) -> Result<SnapshotMetadata, ProtocolError> {
         let _shared = crate::shared_cache::preparation_scope();
         if options.target != "host" {
@@ -878,8 +963,9 @@ impl ToolingEngine {
             .snapshot_order
             .iter()
             .rev()
-            .filter_map(|id| self.snapshots.get(id))
+            .filter_map(|id| self.snapshots.get(id).map(Arc::as_ref))
             .find(|snapshot| snapshot.documents.contains_key(&sources[0].uri));
+        progress("parsing");
         let mut documents = BTreeMap::new();
         let mut units = Vec::with_capacity(sources.len());
         let mut syntax_invalid = false;
@@ -915,14 +1001,21 @@ impl ToolingEngine {
         let analyze_authored = options.semantic && (!units.is_empty() || manifest.is_some());
         let mut authored_package =
             snapshot_package(snapshot_id.clone(), units, &options, manifest.as_ref())?;
-        consumer_preparation::synchronize_documents(
-            &mut authored_package.units,
-            &mut documents,
-            previous,
-        );
+        if manifest.is_some() {
+            // Only composition can add dependencies or reassign file IDs. A
+            // standalone URI may have no filesystem spelling at all.
+            consumer_preparation::synchronize_documents(
+                &mut authored_package.units,
+                &mut documents,
+                previous,
+            );
+        }
         let mut analysis_blocker = None;
         let mut preparation_failed = false;
         let expanded = if analyze_authored && !syntax_invalid {
+            if !authored_package.consumer_configs.is_empty() {
+                progress("preparing-consumers");
+            }
             match consumer_preparation::prepare(
                 &authored_package,
                 options.allow_consumer_execution,
@@ -964,6 +1057,7 @@ impl ToolingEngine {
         let native = analyze_authored && !package.rust_dependencies.is_empty();
         let mut projection_inputs = None;
         let mut source_inputs = None;
+        progress("checking-inputs");
         if manifest.is_some() {
             snapshot_id = consumer_preparation::snapshot_identity(&snapshot_id, &documents)?;
             if native
@@ -991,6 +1085,7 @@ impl ToolingEngine {
         let mut projection = None;
         let mut observed_inputs = None;
         let (semantic, semantic_invalid) = if analyze_authored && !recovering {
+            progress("analyzing");
             let mut observe = |local: &str| {
                 observed_inputs = projected_interfaces::projection_inputs(package, local);
             };
@@ -1069,7 +1164,7 @@ impl ToolingEngine {
                 .values()
                 .map(|document| document.identity.clone())
                 .collect(),
-            manifest_hash: manifest.map_or(Availability::Unresolved, |input| {
+            manifest_hash: manifest.as_ref().map_or(Availability::Unresolved, |input| {
                 Availability::Known(hash_text(&input.text))
             }),
             lock_hash: lock.map_or(Availability::Unresolved, |input| {
@@ -1123,10 +1218,13 @@ impl ToolingEngine {
         self.snapshot_order.push_back(snapshot_id.clone());
         self.snapshots.insert(
             snapshot_id,
-            Snapshot {
+            Arc::new(Snapshot {
                 metadata: metadata.clone(),
                 documents,
                 package: authored_package,
+                manifest,
+                reference_index: QueryIndex::default(),
+                call_graph: QueryIndex::default(),
                 semantic,
                 projection,
                 projection_inputs,
@@ -1136,7 +1234,7 @@ impl ToolingEngine {
                 generated,
                 allow_consumer_execution: options.allow_consumer_execution,
                 bytes,
-            },
+            }),
         );
         self.evict();
         Ok(metadata)
@@ -1149,6 +1247,25 @@ impl ToolingEngine {
     /// Returns a stale-snapshot error when the snapshot is no longer retained.
     pub fn metadata(&self, snapshot_id: &str) -> Result<SnapshotMetadata, ProtocolError> {
         Ok(self.snapshot(snapshot_id)?.metadata.clone())
+    }
+
+    /// Pins a single immutable snapshot for concurrent read-only queries. Source
+    /// bytes, semantic facts and lazy indexes are shared, not cloned. Mutating
+    /// editor operations and generated-output lifetime stay with the owner.
+    ///
+    /// # Errors
+    /// Returns an expiry error when the owner already retired this snapshot.
+    pub fn query_view(&self, snapshot_id: &str) -> Result<Arc<Self>, ProtocolError> {
+        let snapshot = self
+            .snapshots
+            .get(snapshot_id)
+            .ok_or_else(expired_snapshot)?;
+        let mut view = Self::new(1, usize::MAX);
+        view.snapshots
+            .insert(snapshot_id.to_owned(), Arc::clone(snapshot));
+        view.snapshot_order.push_back(snapshot_id.to_owned());
+        view.retained_bytes = snapshot.bytes;
+        Ok(Arc::new(view))
     }
 
     /// Public native declarations and omissions retained independently of caller checking.
@@ -1221,18 +1338,7 @@ impl ToolingEngine {
     ) -> Result<Vec<DiagnosticProjection>, ProtocolError> {
         let snapshot = self.snapshot(snapshot_id)?;
         let document = snapshot.document(uri)?;
-        let mut diagnostics = document
-            .diagnostics
-            .iter()
-            .map(project_diagnostic)
-            .collect::<Vec<_>>();
-        if snapshot.semantic_invalid
-            && !document.diagnostics.iter().any(is_error)
-            && let Some(blocker) = &snapshot.analysis_blocker
-        {
-            diagnostics.push(blocker.clone());
-        }
-        Ok(diagnostics)
+        Ok(batch::diagnostics_for(snapshot, document).collect())
     }
 
     /// # Errors
@@ -1385,70 +1491,7 @@ impl ToolingEngine {
         uri: &str,
         offset: usize,
     ) -> Result<Availability<Vec<Location>>, ProtocolError> {
-        let snapshot = self.snapshot(snapshot_id)?;
-        let document = snapshot.document(uri)?;
-        let Some(target) = target_at(snapshot, document, offset) else {
-            return Ok(semantic_fact_unavailable(snapshot));
-        };
-        let Some(semantic) = &snapshot.semantic else {
-            return Ok(semantic_fact_unavailable(snapshot));
-        };
-        // Canonical symbols can be imported under different spellings. Limit
-        // expensive resolution to those spellings and the declaration name;
-        // semantic resolution still checks every candidate for shadowing.
-        let mut spellings = BTreeSet::from([target.name.as_str()]);
-        for (spelling, _) in semantic
-            .namespaces
-            .values()
-            .flat_map(|namespace| &namespace.symbols)
-            .chain(semantic.units.iter().flat_map(|unit| {
-                unit.scopes
-                    .iter()
-                    .flat_map(|scope| &scope.symbols)
-                    .flat_map(|(spelling, symbols)| {
-                        symbols.iter().map(move |symbol| (spelling, symbol))
-                    })
-            }))
-            .filter(|(_, symbol)| symbol.identity == target.identity)
-        {
-            spellings.insert(spelling.strip_prefix("unsafe::").unwrap_or(spelling));
-        }
-        let mut locations = Vec::new();
-        for unit in semantic
-            .units
-            .iter()
-            .filter(|unit| !unit.source_path.starts_with("<terrane>"))
-        {
-            let Some(document) = snapshot
-                .documents
-                .values()
-                .find(|document| document.source.id() == unit.source.id())
-            else {
-                continue;
-            };
-            walk_nodes(&document.tree.root, None, &mut |node, _field, _id| {
-                if node.kind == SyntaxKind::Name
-                    && node.name_override.is_none()
-                    && spellings.contains(node_text(&document.source, node))
-                    && resolve_semantic_target(snapshot, document, node).is_some_and(|candidate| {
-                        candidate.identity == target.identity
-                            && match (&target.function, &candidate.function) {
-                                (Some(target), Some(candidate)) => target.span == candidate.span,
-                                _ => true,
-                            }
-                    })
-                    && let Some(location) = location_for_span(snapshot, node.span)
-                {
-                    locations.push(location);
-                }
-            });
-        }
-        if let Some(declaration) = declaration_location(snapshot, &target) {
-            locations.push(declaration);
-        }
-        locations.sort();
-        locations.dedup();
-        Ok(Availability::Known(locations))
+        self.reference_locations(snapshot_id, uri, offset, true, || false)
     }
 
     /// Returns concrete implementations or descendants of the semantic target.
@@ -1913,7 +1956,10 @@ impl ToolingEngine {
     }
 
     fn snapshot(&self, snapshot_id: &str) -> Result<&Snapshot, ProtocolError> {
-        self.snapshots.get(snapshot_id).ok_or_else(expired_snapshot)
+        self.snapshots
+            .get(snapshot_id)
+            .map(Arc::as_ref)
+            .ok_or_else(expired_snapshot)
     }
 
     fn evict(&mut self) {
@@ -2180,6 +2226,14 @@ fn walk_nodes(
 }
 
 fn smallest_node_at(node: &SyntaxNode, offset: usize, id: u64) -> Option<(&SyntaxNode, u64, u64)> {
+    node_at::<true>(node, offset, id)
+}
+
+fn node_at<const WITH_ID: bool>(
+    node: &SyntaxNode,
+    offset: usize,
+    id: u64,
+) -> Option<(&SyntaxNode, u64, u64)> {
     if (offset < node.span.start || offset > node.span.end)
         && !node
             .annotations()
@@ -2192,10 +2246,12 @@ fn smallest_node_at(node: &SyntaxNode, offset: usize, id: u64) -> Option<(&Synta
     }
     let mut next = id.saturating_add(1);
     for child in node.syntax_children() {
-        if let Some(found) = smallest_node_at(child, offset, next) {
+        if let Some(found) = node_at::<WITH_ID>(child, offset, next) {
             return Some(found);
         }
-        next = next.saturating_add(node_count(child));
+        if WITH_ID {
+            next = next.saturating_add(node_count(child));
+        }
     }
     Some((node, id, next))
 }
@@ -2453,13 +2509,17 @@ fn semantic_target_and_type(
 }
 
 fn is_member_selector(parent: &SyntaxNode, name: &SyntaxNode) -> bool {
+    is_member_span(parent, name.span)
+}
+
+fn is_member_span(parent: &SyntaxNode, span: Span) -> bool {
     matches!(
         parent.kind,
         SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression
     ) && parent
         .children
         .last()
-        .is_some_and(|child| child.span == name.span)
+        .is_some_and(|child| child.span == span)
 }
 
 fn resolve_semantic_target(
@@ -2467,20 +2527,28 @@ fn resolve_semantic_target(
     document: &ParsedDocument,
     name_node: &SyntaxNode,
 ) -> Option<SemanticTarget> {
+    resolve_name_span(snapshot, document, name_node.span)
+}
+
+fn resolve_name_span(
+    snapshot: &Snapshot,
+    document: &ParsedDocument,
+    span: Span,
+) -> Option<SemanticTarget> {
     let semantic = snapshot.semantic.as_ref()?;
     let unit = semantic
         .units
         .iter()
         .find(|unit| unit.source.id() == document.source.id())?;
-    let name = node_text(&document.source, name_node);
-    let parent = parent_node(&document.tree.root, name_node);
+    let name = document.source.text().get(span.start..span.end)?;
+    let parent = parent_of(&document.tree.root, span, SyntaxKind::Name);
     if let Some(import) = parent.filter(|node| node.kind == SyntaxKind::ObjectImport) {
         return import_rename::export_target(semantic, unit, document, import);
     }
-    if let Some(parent) = parent.filter(|parent| is_member_selector(parent, name_node)) {
+    if let Some(parent) = parent.filter(|parent| is_member_span(parent, span)) {
         return member_target(semantic, unit, parent, name);
     }
-    if let Some(slot) = unit.associated_type_at(name_node.span.start, name) {
+    if let Some(slot) = unit.associated_type_at(span.start, name) {
         return Some(SemanticTarget {
             name: slot.name.clone(),
             identity: format!(
@@ -2498,7 +2566,7 @@ fn resolve_semantic_target(
             descriptor: None,
         });
     }
-    if let Some(parameter) = unit.type_parameter_at(name_node.span.start, name) {
+    if let Some(parameter) = unit.type_parameter_at(span.start, name) {
         return Some(SemanticTarget {
             name: parameter.name.clone(),
             identity: format!(
@@ -2515,29 +2583,29 @@ fn resolve_semantic_target(
     for enumeration in &unit.source_enums {
         if enumeration.variants.iter().any(|variant| {
             variant.name == name
-                && declaration_name_span(snapshot, variant.span, name) == Some(name_node.span)
+                && declaration_name_span(snapshot, variant.span, name) == Some(span)
         }) {
             let descriptor = all_descriptors(semantic)
                 .find(|descriptor| descriptor.identity.base() == enumeration.identity.base())?;
             return enum_variant_target(semantic, descriptor, &enumeration.identity, name);
         }
     }
-    for function in all_functions(semantic) {
+    for function in &unit.functions {
         if function.name == name
-            && function.span.file == name_node.span.file
-            && function.span.start <= name_node.span.start
-            && name_node.span.end <= function.span.end
-            && declaration_name_span(snapshot, function.span, name) == Some(name_node.span)
+            && function.span.file == span.file
+            && function.span.start <= span.start
+            && span.end <= function.span.end
+            && declaration_name_span(snapshot, function.span, name) == Some(span)
         {
             return Some(function_target(semantic, function));
         }
     }
-    for descriptor in all_descriptors(semantic) {
+    for descriptor in &unit.descriptors {
         if descriptor.name == name
-            && descriptor.span.file == name_node.span.file
-            && descriptor.span.start <= name_node.span.start
-            && name_node.span.end <= descriptor.span.end
-            && declaration_name_span(snapshot, descriptor.span, name) == Some(name_node.span)
+            && descriptor.span.file == span.file
+            && descriptor.span.start <= span.start
+            && span.end <= descriptor.span.end
+            && declaration_name_span(snapshot, descriptor.span, name) == Some(span)
         {
             return Some(descriptor_target(descriptor));
         }
@@ -2548,16 +2616,14 @@ fn resolve_semantic_target(
         .filter_map(|scope| scope.symbols.get(name))
         .flatten()
         .find(|symbol| {
-            symbol.declaration_span.is_some_and(|span| {
-                span.file == name_node.span.file
-                    && span.start <= name_node.span.start
-                    && name_node.span.end <= span.end
+            symbol.declaration_span.is_some_and(|decl| {
+                decl.file == span.file && decl.start <= span.start && span.end <= decl.end
             })
         })
     {
         return Some(symbol_target(semantic, unit, symbol));
     }
-    let symbol = semantic.resolve_name_at(unit, name_node.span.start, name)?;
+    let symbol = semantic.resolve_name_at(unit, span.start, name)?;
     Some(symbol_target(semantic, unit, symbol))
 }
 
@@ -2783,11 +2849,11 @@ fn resolved_member_field_target(
     resolve(semantic, descriptor, name, is_static, &mut BTreeSet::new())
 }
 
-fn function_target(
+fn function_identity(
     semantic: &crate::SemanticPackage,
     function: &crate::FunctionContract,
-) -> SemanticTarget {
-    let identity = function.owner_identity.as_ref().map_or_else(
+) -> String {
+    function.owner_identity.as_ref().map_or_else(
         || {
             semantic
                 .units
@@ -2824,10 +2890,16 @@ fn function_target(
                 )
         },
         |owner| format!("{}::{}", owner.qualified(), function.name),
-    );
+    )
+}
+
+fn function_target(
+    semantic: &crate::SemanticPackage,
+    function: &crate::FunctionContract,
+) -> SemanticTarget {
     SemanticTarget {
         name: function.name.clone(),
-        identity,
+        identity: function_identity(semantic, function),
         declaration_span: Some(function.span),
         descriptor_identity: function
             .owner_identity
@@ -2988,13 +3060,17 @@ fn unwrapped_value_type(value_type: &crate::ValueType) -> &crate::ValueType {
 }
 
 fn parent_node<'a>(root: &'a SyntaxNode, target: &SyntaxNode) -> Option<&'a SyntaxNode> {
+    parent_of(root, target.span, target.kind)
+}
+
+fn parent_of(root: &SyntaxNode, span: Span, kind: SyntaxKind) -> Option<&SyntaxNode> {
     for child in &root.children {
-        if child.span == target.span && child.kind == target.kind {
+        if child.span == span && child.kind == kind {
             return Some(root);
         }
-        if child.span.start <= target.span.start
-            && target.span.end <= child.span.end
-            && let Some(parent) = parent_node(child, target)
+        if child.span.start <= span.start
+            && span.end <= child.span.end
+            && let Some(parent) = parent_of(child, span, kind)
         {
             return Some(parent);
         }
@@ -3032,7 +3108,7 @@ fn target_at(
     document: &ParsedDocument,
     offset: usize,
 ) -> Option<SemanticTarget> {
-    let (node, _, _) = smallest_node_at(&document.tree.root, offset, 0)?;
+    let (node, _, _) = node_at::<false>(&document.tree.root, offset, 0)?;
     let name_node = if node.kind == SyntaxKind::Name {
         node
     } else {
@@ -3101,22 +3177,25 @@ fn declaration_location(snapshot: &Snapshot, target: &SemanticTarget) -> Option<
 }
 
 fn declaration_name_span(snapshot: &Snapshot, declaration: Span, name: &str) -> Option<Span> {
+    fn find(source: &SourceFile, node: &SyntaxNode, declaration: Span, name: &str) -> Option<Span> {
+        if node.span.end < declaration.start || node.span.start > declaration.end {
+            return None;
+        }
+        if node.kind == SyntaxKind::Name
+            && declaration.start <= node.span.start
+            && node.span.end <= declaration.end
+            && node_text(source, node) == name
+        {
+            return Some(node.span);
+        }
+        node.syntax_children()
+            .find_map(|child| find(source, child, declaration, name))
+    }
     let document = snapshot
         .documents
         .values()
         .find(|document| document.source.id() == declaration.file)?;
-    let mut name_span = None;
-    walk_nodes(&document.tree.root, None, &mut |node, _field, _id| {
-        if name_span.is_none()
-            && node.kind == SyntaxKind::Name
-            && declaration.start <= node.span.start
-            && node.span.end <= declaration.end
-            && node_text(&document.source, node) == name
-        {
-            name_span = Some(node.span);
-        }
-    });
-    name_span
+    find(&document.source, &document.tree.root, declaration, name)
 }
 
 fn location_for_span(snapshot: &Snapshot, span: Span) -> Option<Location> {
@@ -3791,9 +3870,21 @@ fn spans_overlap(left: Span, right: Span) -> bool {
 fn request_context(request: &Request) -> (Option<String>, Option<String>) {
     match request {
         Request::CloseSnapshot { snapshot_id }
+        | Request::AnalysisStatus { snapshot_id }
+        | Request::BatchQuery { snapshot_id, .. }
         | Request::Find { snapshot_id, .. }
         | Request::ProposeEdits { snapshot_id, .. } => (Some(snapshot_id.clone()), None),
+        Request::PrepareCallHierarchy(position)
+        | Request::IncomingCalls(position)
+        | Request::OutgoingCalls(position)
+        | Request::ExplainOwnership(position) => (
+            Some(position.snapshot_id.clone()),
+            Some(position.uri.clone()),
+        ),
         Request::Syntax {
+            snapshot_id, uri, ..
+        }
+        | Request::ChangeImpact {
             snapshot_id, uri, ..
         }
         | Request::Locate {
@@ -4278,7 +4369,7 @@ declarations = ["/app::main"]
             "namespace caller\n",
             SnapshotOptions::default(),
         );
-        let caller = engine.snapshots.get_mut(&caller.snapshot_id).unwrap();
+        let caller = Arc::get_mut(engine.snapshots.get_mut(&caller.snapshot_id).unwrap()).unwrap();
         // The consumer's source ID collides with the caller's first source ID,
         // but it is not an authored document in this snapshot.
         assert_eq!(
@@ -4324,7 +4415,7 @@ declarations = ["/app::main"]
             )
             .unwrap()
             .snapshot_id;
-        let snapshot = engine.snapshots.get_mut(&snapshot_id).unwrap();
+        let snapshot = Arc::get_mut(engine.snapshots.get_mut(&snapshot_id).unwrap()).unwrap();
         let caller = snapshot.documents[caller_uri].source.clone();
         let model = snapshot.documents[model_uri].source.clone();
         let external_path = PathBuf::from("/workspace/tool/model.trn");

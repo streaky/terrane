@@ -64,8 +64,8 @@ mod objects;
 pub(crate) use objects::collection_uses_unique_storage;
 mod ownership;
 pub(crate) use ownership::implicit_transfers::{
-    borrowed_text_parameter, destination_read_transfers, object_requires_separation,
-    reusable_capture_read,
+    DestinationRead, borrowed_text_parameter, clone_preserved_name, clones_shared_handle,
+    destination_read_transfers, object_requires_separation, ownership_read, reusable_capture_read,
 };
 mod receiver_bounds;
 mod reference_validation;
@@ -125,7 +125,7 @@ pub(crate) use analysis::{
 };
 pub use analysis::{analyze, dependency_projection_demands};
 pub(crate) use bindings::{
-    BindingStorage, binding_read_value_is_reused, binding_reads_confined,
+    BindingStorage, ReadReuse, binding_read_value_is_reused, binding_reads_confined,
     binding_requires_mutable_storage, binding_storage_is_replaced, binding_storage_is_written_in,
     binding_store_value_is_read, binding_stores_are_independent, binding_uses_confined,
     callback_contract, descriptor_binding_is_materialized, projected_function_for_call,

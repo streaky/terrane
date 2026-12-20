@@ -12,10 +12,9 @@ path = "src/main.rs"
 [dependencies]
 terrane-compiler = { path = "../terrane-compiler" }
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1.48", features = ["io-std", "macros", "rt-multi-thread", "sync"] }
-tower-lsp-server = "0.23"
-[dev-dependencies]
 serde_json = "1"
+tokio = { version = "1.48", features = ["io-std", "macros", "rt-multi-thread", "sync", "time"] }
+tower-lsp-server = "0.23"
 
 
 [lints]

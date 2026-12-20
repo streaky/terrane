@@ -76,6 +76,21 @@ impl SemanticUnit {
         })
     }
 
+    /// A possible callback invocation, not a declaration selection. Use the same
+    /// erased signature and assignment rules as validation, never the callee spelling.
+    pub(crate) fn indirect_call_accepts(&self, call: &SyntaxNode, actual: &ValueType) -> bool {
+        if self.checked_calls.get().is_none_or(|calls| {
+            calls.selected.contains_key(&call.span) || calls.native.contains_key(&call.span)
+        }) {
+            return false;
+        }
+        matches!(
+            indirect_signature(self, &call.children[0], &self.typed_bindings),
+            Ok(Some(expected @ (ValueType::Function(..) | ValueType::AsyncFunction(..))))
+                if super::types::value_types_compatible(&self.descriptors, &expected, actual)
+        )
+    }
+
     pub(crate) fn borrows_temporary(&self, span: Span) -> bool {
         self.checked_calls
             .get()
