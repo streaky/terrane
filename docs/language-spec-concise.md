@@ -1483,6 +1483,7 @@ import_alias_removal: rename an existing alias to its original exported spelling
 export_rename: initiating at exporting declaration updates selective import source tokens and unaliased uses by canonical identity; preserve explicit alias spellings and uses; remove alias clause if new export spelling equals it; import source tokens resolve canonically for navigation/references
 format: compiler lossless tree; terrane fmt [--check] and LSP formatting; canonical parser-proven assignment/infix spacing, safe trailing whitespace, idempotence, comments/multiline/newline style and malformed-region preservation
 lsp: shared snapshot IDs for diagnostics, semantic hover, definitions, references, rename, symbols and formatting; versioned workspace edits; negotiated UTF-8/UTF-16/UTF-32 boundary
+vscode_server: install terrane-language-server on the extension host; empty terrane.server.path searches absolute PATH directories; explicit relative paths require a trusted single-folder workspace
 reference: docs/tooling-schema.md
 ```
 

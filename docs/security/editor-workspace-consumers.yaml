@@ -24,9 +24,11 @@ security:
   threats:
     - A client can add an unrelated checkout to navigate a document. Its package must not gain permission to run a command merely from that notification.
     - A symlink inside the initial workspace or a shared directory-name prefix must not authorize an external manifest.
+    - An untrusted folder must not select a server through its settings or a relative search path before the server can enforce consumer permissions.
   assumptions:
     - The client and its initialization settings are trusted. The user trusts the complete contents of the initial roots, including nested checkouts, and all tools, dependencies and inputs selected by those packages.
     - The filesystem remains stable during discovery, preparation and execution.
+    - The extension host's absolute PATH directories and the user's explicit executable settings are trusted. VS Code withholds restricted workspace settings in untrusted folders.
   limitations:
     - This checks the package requesting execution, not the executable or its effects. Consumers are not sandboxed. This is not protection against concurrent path replacement.
     - Boolean true explicitly grants session-wide permission. Workspace mode retains its initial grant until the server exits, even when a folder is removed.
@@ -45,6 +47,15 @@ security:
     - path: .omp/lsp.json
       role: dependency
       detail: Opts this development checkout into workspace-scoped consumer execution.
+    - path: editors/vscode/package.json
+      role: dependency
+      detail: Restricts server and debugger path settings in untrusted workspaces.
+    - path: editors/vscode/extension.js
+      role: dependency
+      detail: Looks for the installed server in absolute PATH directories, requires trust for folder-relative overrides and passes workspace trust to the server.
+    - path: editors/vscode/tests/extension.test.js
+      role: evidence
+      detail: Exercises executable selection and refusal of untrusted relative paths, not VS Code's own settings filtering.
     - path: crates/terrane-language-server/src/lib.rs
       role: dependency
       detail: Resolves canonical manifests and shares fresh snapshots only within the owning manifest and source tier. The nested_overlays_keep_their_consumer_owner test queues overlapping packages with execution granted only to the nested one and checks refresh after closing an overlay.

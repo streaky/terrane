@@ -1,6 +1,6 @@
 'use strict';
 
-const fs = require('fs');
+const fs = require('node:fs/promises');
 const path = require('path');
 const vscode = require('vscode');
 
@@ -44,7 +44,17 @@ function startDecorations(context) {
 
 let client;
 
-function serverPath(context) {
+async function isExecutable(file) {
+  try {
+    await fs.access(file, fs.constants.X_OK);
+    return (await fs.stat(file)).isFile();
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP'].includes(error.code)) return false;
+    throw error;
+  }
+}
+
+async function serverPath(searchPath = process.env.PATH ?? '') {
   const folders = vscode.workspace.workspaceFolders;
   const folder = folders?.length === 1 ? folders[0] : undefined;
   const configured = vscode.workspace
@@ -52,14 +62,21 @@ function serverPath(context) {
     .get('server.path', '')
     .trim();
   if (configured) {
-    if (path.isAbsolute(configured)) return path.normalize(configured);
-    if (folder) return path.resolve(folder.uri.fsPath, configured);
-    throw new Error('Use an absolute terrane.server.path outside a single-folder workspace.');
+    if (!path.isAbsolute(configured) && (!folder || !vscode.workspace.isTrusted)) {
+      throw new Error('Use an absolute terrane.server.path outside a trusted single-folder workspace.');
+    }
+    const file = path.isAbsolute(configured) ? path.normalize(configured) : path.resolve(folder.uri.fsPath, configured);
+    if (await isExecutable(file)) return file;
+    throw new Error(`Terrane language server is missing or not executable at ${file}. Check terrane.server.path.`);
   }
-  const executable = process.platform === 'win32'
-    ? 'terrane-language-server.exe'
-    : 'terrane-language-server';
-  return context.asAbsolutePath(path.join('server', executable));
+
+  // The language client starts in the workspace. Never search it implicitly.
+  for (const directory of searchPath.split(path.delimiter)) {
+    if (!path.isAbsolute(directory)) continue;
+    const file = path.join(directory, 'terrane-language-server');
+    if (await isExecutable(file)) return file;
+  }
+  throw new Error('Cannot find terrane-language-server on the VS Code extension host’s PATH. Install it on that host or set terrane.server.path, then reload the window.');
 }
 
 async function activate(context) {
@@ -73,7 +90,7 @@ async function activate(context) {
     const listener = vscode.workspace.onDidOpenTextDocument(doc => {
       if (doc.languageId !== 'terrane') return;
       listener.dispose();
-      start().catch(error => vscode.window.showErrorMessage(`Terrane initialization failed: ${error.message}`));
+      return start().catch(error => vscode.window.showErrorMessage(`Terrane initialization failed: ${error.message}`));
     });
     context.subscriptions.push(listener);
   }
@@ -82,12 +99,7 @@ async function activate(context) {
 async function startTerraneServices(context, build) {
   require('./build-view').registerBuildView(vscode, context, build);
   startDecorations(context);
-  const command = serverPath(context);
-  if (!fs.existsSync(command)) {
-    const message = `Terrane language server not found at ${command}. Configure terrane.server.path or package the server binary.`;
-    vscode.window.showErrorMessage(message);
-    throw new Error(message);
-  }
+  const command = await serverPath();
   const { LanguageClient } = require('vscode-languageclient/node');
   client = new LanguageClient(
     'terraneLanguageServer',

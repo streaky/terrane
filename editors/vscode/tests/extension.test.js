@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const Module = require('node:module');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -18,25 +20,49 @@ function loadExtension(t, vscode, replacements = {}) {
   return require(entry);
 }
 
-test('server path resolves against the single workspace folder', t => {
-  const folder = { uri: { fsPath: '/workspace/terrane' } };
-  const workspace = { workspaceFolders: [folder] };
+test('server overrides are explicit and relative only in a trusted single folder', async t => {
+  const folder = { uri: { fsPath: path.dirname(process.execPath) } };
+  const workspace = { workspaceFolders: [folder], isTrusted: true };
   const scopes = [];
-  let configured = 'target/release/terrane-language-server';
+  let configured = `./${path.basename(process.execPath)}`;
   workspace.getConfiguration = (_, scope) => {
     scopes.push(scope);
     return { get: () => configured };
   };
   const { serverPath } = loadExtension(t, { workspace });
-  const context = { asAbsolutePath: relative => path.join('/extension', relative) };
-  assert.equal(serverPath(context), '/workspace/terrane/target/release/terrane-language-server');
+  assert.equal(await serverPath(), process.execPath);
+  workspace.isTrusted = false;
+  await assert.rejects(serverPath(), /absolute terrane\.server\.path/);
+  workspace.isTrusted = true;
   workspace.workspaceFolders.push({ uri: { fsPath: '/another' } });
-  assert.throws(() => serverPath(context), /absolute terrane\.server\.path/);
-  configured = '/custom/server';
-  assert.equal(serverPath(context), '/custom/server');
-  configured = '';
-  assert.equal(serverPath(context), '/extension/server/terrane-language-server');
-  assert.deepEqual(scopes, [folder.uri, undefined, undefined, undefined]);
+  await assert.rejects(serverPath(), /absolute terrane\.server\.path/);
+  configured = process.execPath;
+  assert.equal(await serverPath(), process.execPath);
+  assert.deepEqual(scopes, [folder.uri, folder.uri, undefined, undefined]);
+});
+
+test('installed server lookup skips workspace-relative and unusable entries in PATH order', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'terrane server-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const [other, directory, blocked, installed] = ['other', 'dir', 'blocked', 'installed'].map(name => {
+    const bin = path.join(root, name);
+    fs.mkdirSync(bin);
+    return bin;
+  });
+  const server = bin => path.join(bin, 'terrane-language-server');
+  fs.symlinkSync(process.execPath, server(other));
+  fs.mkdirSync(server(directory));
+  fs.writeFileSync(server(blocked), '', { mode: 0o600 });
+  fs.symlinkSync(process.execPath, server(installed));
+  let configured = '';
+  const workspace = { getConfiguration: () => ({ get: () => configured }) };
+  const { serverPath } = loadExtension(t, { workspace });
+  const unusable = ['', '.', path.relative(process.cwd(), other), directory, blocked];
+  await assert.rejects(serverPath(unusable.join(path.delimiter)), /terrane-language-server.*PATH.*terrane\.server\.path/);
+  const search = [...unusable, installed, other].join(path.delimiter);
+  assert.equal(await serverPath(search), server(installed));
+  configured = server(blocked);
+  await assert.rejects(serverPath(search), /not executable.*blocked/);
 });
 
 test('Rust-only activation preserves markers and lazy explicit debugging', async t => {
@@ -71,7 +97,7 @@ test('Rust-only activation preserves markers and lazy explicit debugging', async
   openDocument({ languageId: 'rust' });
   assert.deepEqual(started, ['debug configuration', 'debug adapter', 'wrap', 'markers']);
   assert.equal(watching, true);
-  openDocument({ languageId: 'terrane' });
+  await openDocument({ languageId: 'terrane' });
   assert.deepEqual(started.slice(4), ['build view', 'Rust blocks', 'language client']);
   assert.equal(watching, false);
   await deactivate();
