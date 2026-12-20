@@ -151,11 +151,13 @@ fn main() -> ExitCode {
     if let Some(code) = development_provenance::check_before_dispatch() {
         return code;
     }
-    terrane_compiler::shared_cache::set_gc_launcher(|| {
+    terrane_compiler::shared_cache::set_gc_launcher(|pending| {
         use std::process::Stdio;
         Command::new("/proc/self/exe")
-            .args(["cache", "gc"])
-            .stdin(Stdio::null())
+            .args(["cache", "gc", "--if-due"])
+            // The collector doesn't read stdin. Inherit the launch reservation
+            // until it exits, even if the launching command exits first.
+            .stdin(pending)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -1969,17 +1971,18 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
 
 fn run_cache(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     use terrane_compiler::shared_cache::{Maintenance, maintain};
-    let [command] = arguments else {
-        return Err(CliFailure::usage());
-    };
-    let action = match command.to_str() {
-        Some("info") => Maintenance::Info,
-        Some("gc") => Maintenance::Gc,
-        Some("clean") => Maintenance::Clean,
+    let action = match arguments {
+        [command] if command == "info" => Maintenance::Info,
+        [command] if command == "gc" => Maintenance::Gc,
+        [command] if command == "clean" => Maintenance::Clean,
+        [command, flag] if command == "gc" && flag == "--if-due" => Maintenance::GcIfDue,
         _ => return Err(CliFailure::usage()),
     };
     let report = maintain(action)
         .map_err(|error| CliFailure::backend(format!("cannot access Terrane cache: {error}")))?;
+    if action == Maintenance::GcIfDue {
+        return Ok(ExitCode::SUCCESS);
+    }
     println!("cache: {}", report.directory.display());
     for (kind, (entries, bytes)) in report.usage {
         println!("{kind}: {entries} entries, {bytes} bytes");
@@ -2012,7 +2015,8 @@ fn usage() -> String {
      [--tier <tier>] [--jobs <count>] [--timeout <duration>] [--argument <value>] [--fail-fast] \
      [--show-output] [--report <json-file>] [<package-or-manifest>]\n\
      terrane fetch <package-or-manifest>\n\
-     terrane cache <info|gc|clean>\n\
+     terrane cache <info|clean>\n\
+     terrane cache gc [--if-due]\n\
      terrane declaration-interface <package-or-source> --output <interface.json>\n\
      terrane reference-snapshot <package-or-source> --scope <namespace|all> --output <snapshot.json>\n\
      terrane <file-or-manifest> [program arguments]\n\

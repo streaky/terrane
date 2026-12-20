@@ -116,6 +116,8 @@ fn quantity(text: &str, units: &[(&str, u64)]) -> Result<u64, String> {
 pub enum Maintenance {
     Info,
     Gc,
+    /// Recheck the interval under the maintenance lock before a scheduled scan.
+    GcIfDue,
     Clean,
 }
 
@@ -208,11 +210,19 @@ pub(super) fn try_lock(file: &File) -> io::Result<bool> {
 
 /// Collect only recognized slots. Neither cache fills nor package leases wait
 /// behind a full disk scan. A busy or recently re-used candidate is skipped.
-fn collect(settings: &Settings, root: &Path, action: Maintenance) -> io::Result<Report> {
+fn collect(
+    settings: &Settings,
+    root: &Path,
+    action: Maintenance,
+    marker: &File,
+) -> io::Result<Report> {
     let mut report = Report {
         directory: settings.directory.clone(),
         ..Report::default()
     };
+    if action == Maintenance::GcIfDue && !due(marker, settings.interval)? {
+        return Ok(report);
+    }
     let mut entries = candidates(root, &mut report)?;
     if action == Maintenance::Info {
         return Ok(report);
@@ -225,7 +235,7 @@ fn collect(settings: &Settings, root: &Path, action: Maintenance) -> io::Result<
         fs::remove_dir_all(&trash)?;
     }
     for entry in entries {
-        if action == Maintenance::Gc
+        if matches!(action, Maintenance::Gc | Maintenance::GcIfDue)
             && total <= settings.max_bytes
             && entry.used.elapsed().unwrap_or_default() < settings.max_age
         {
@@ -253,16 +263,25 @@ fn collect(settings: &Settings, root: &Path, action: Maintenance) -> io::Result<
         report.removed += 1;
         report.freed += entry.bytes;
     }
+    marker.set_modified(SystemTime::now())?;
     Ok(report)
+}
+
+fn due(marker: &File, interval: Duration) -> io::Result<bool> {
+    Ok(marker
+        .metadata()?
+        .modified()?
+        .elapsed()
+        .is_ok_and(|age| age >= interval))
 }
 
 // A short-lived CLI can hand the job to a collector process. Long-lived
 // embedders such as the editor do the scan on a background thread instead.
-type Launcher = fn() -> io::Result<std::process::Child>;
+type Launcher = fn(File) -> io::Result<std::process::Child>;
 static LAUNCHER: std::sync::OnceLock<Launcher> = std::sync::OnceLock::new();
 
-/// Register the command-line host's noninteractive `cache gc` launcher before
-/// opening the first cache entry. The collector may outlive that command.
+/// Register the CLI's scheduled collector before opening the first cache entry.
+/// The child must inherit the pending-job lock and run [`Maintenance::GcIfDue`].
 pub fn set_gc_launcher(launch: Launcher) {
     let _ = LAUNCHER.set(launch);
 }
@@ -271,28 +290,26 @@ pub(super) fn schedule_if_due(settings: &'static Settings, root: &'static Path) 
     let Ok(lock) = lock_file(&root.join("maintenance.lock")) else {
         return;
     };
-    if !try_lock(&lock).unwrap_or(false)
-        || !lock
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .is_ok_and(|last| last.elapsed().is_ok_and(|age| age >= settings.interval))
-    {
+    if !try_lock(&lock).unwrap_or(false) || !due(&lock, settings.interval).unwrap_or(false) {
         return;
     }
     if let Some(launch) = LAUNCHER.get() {
-        if let Ok(mut child) = launch() {
-            // Coalesce simultaneous launches before the child acquires the
-            // maintenance lock. No status/output is tied to the foreground.
-            let _ = lock.set_modified(SystemTime::now());
+        // Bridge the gap between spawning and the child locking maintenance.
+        // Exit (including a crash) releases this reservation without recording
+        // a successful collection. The foreground never waits for a scan.
+        let Ok(pending) = lock_file(&root.join("maintenance.pending")) else {
+            return;
+        };
+        if try_lock(&pending).unwrap_or(false)
+            && let Ok(mut child) = launch(pending)
+        {
             let _ = std::thread::Builder::new().spawn(move || {
                 let _ = child.wait();
             });
         }
     } else {
         let _ = std::thread::Builder::new().spawn(move || {
-            if collect(settings, root, Maintenance::Gc).is_ok() {
-                let _ = lock.set_modified(SystemTime::now());
-            }
+            let _ = collect(settings, root, Maintenance::Gc, &lock);
         });
     }
 }
@@ -313,9 +330,5 @@ pub fn maintain(action: Maintenance) -> io::Result<Report> {
     check_directory(&root)?;
     let marker = lock_file(&root.join("maintenance.lock"))?;
     marker.lock()?;
-    let report = collect(settings, &root, action)?;
-    if action != Maintenance::Info {
-        marker.set_modified(SystemTime::now())?;
-    }
-    Ok(report)
+    collect(settings, &root, action, &marker)
 }

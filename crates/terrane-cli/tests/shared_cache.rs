@@ -179,6 +179,68 @@ fn due_collection_finishes_after_a_short_lived_invocation() {
 }
 
 #[test]
+fn failed_background_collection_stays_due_until_success() {
+    let fixture = Fixture::new();
+    let old = fixture.app("old", 1);
+    fixture.invoke("rust", &old);
+    let expired = fixture.phases().pop().unwrap();
+    let root = fixture.0.join("store/terrane-v1");
+    let marker = File::open(root.join("maintenance.lock")).unwrap();
+    marker.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    File::open(expired.join(".lock"))
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+
+    // A non-directory at the retirement path makes the collector fail before
+    // deleting anything. Wait for the actual child via its inherited lock.
+    let obstruction = root.join(".retired");
+    fs::write(&obstruction, "keep").unwrap();
+    let app = fixture.app("current", 2);
+    fixture.invoke("rust", &app);
+    let pending = File::open(root.join("maintenance.pending")).unwrap();
+    pending.lock().unwrap();
+    assert_eq!(
+        marker.metadata().unwrap().modified().unwrap(),
+        SystemTime::UNIX_EPOCH
+    );
+    assert!(expired.exists());
+    fs::remove_file(&obstruction).unwrap();
+
+    // A second short-lived command must not race a still-pending job.
+    fixture.invoke("rust", &app);
+    assert!(expired.exists());
+    assert_eq!(
+        marker.metadata().unwrap().modified().unwrap(),
+        SystemTime::UNIX_EPOCH
+    );
+    pending.unlock().unwrap();
+
+    fixture.invoke("rust", &app);
+    pending.lock().unwrap();
+    assert!(!expired.exists());
+    assert!(marker.metadata().unwrap().modified().unwrap() > SystemTime::UNIX_EPOCH);
+
+    // An automatic job arriving after a successful collection must not
+    // rescan. An explicit request still runs regardless of the interval.
+    let current = fixture.phases().pop().unwrap();
+    File::open(current.join(".lock"))
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    success(
+        fixture
+            .command()
+            .args(["cache", "gc", "--if-due"])
+            .output()
+            .unwrap(),
+    );
+    assert!(current.exists());
+    success(fixture.command().args(["cache", "gc"]).output().unwrap());
+    assert!(!current.exists());
+}
+
+#[test]
 fn competing_compilers_wait_then_reuse_one_result() {
     let fixture = Fixture::new();
     let root = fixture.app("same", 101);
