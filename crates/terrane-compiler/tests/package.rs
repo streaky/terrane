@@ -14,6 +14,7 @@ use terrane_compiler::{
         write_generated_crate,
     },
     rust_ir::RenderedFile,
+    shared_cache::{self, Kind},
     source_tree_hash,
     testing::{TestPackage, TestTier},
     with_tokio_runtime,
@@ -245,7 +246,7 @@ fn unchanged_caller_mutability_tracks_an_edited_callee() {
 
 #[test]
 fn mutation_cache_rekeys_an_unchanged_file_after_throw_rewrite_changes() {
-    use sha2::{Digest, Sha256};
+    use terrane_compiler::shared_cache::{Kind, directory};
 
     let fixture = TempPackage::new();
     fixture.write(
@@ -267,14 +268,10 @@ fn mutation_cache_rekeys_an_unchanged_file_after_throw_rewrite_changes() {
         .iter()
         .find(|unit| unit.relative_path.ends_with("main.trn"))
         .unwrap();
-    let source_path = caller.source.path().as_os_str().as_encoded_bytes();
-    let mut slot = Sha256::new();
-    slot.update((source_path.len() as u64).to_le_bytes());
-    slot.update(source_path);
-    let slot = fixture
-        .0
-        .join(".trn/cache/mutation-sites")
-        .join(format!("{:x}", slot.finalize()));
+    let source_path = caller.source.path().canonicalize().unwrap();
+    let slot = directory(Kind::Source, source_path.as_os_str().as_encoded_bytes())
+        .unwrap()
+        .join("mutation-sites.json");
     let key = || {
         let snapshot: serde_json::Value =
             serde_json::from_slice(&fs::read(&slot).unwrap()).unwrap();
@@ -1104,8 +1101,9 @@ fn standalone_test_tier_preserves_authored_rust_at_runtime() {
     )
     .unwrap();
     let target = crate_dir.join("target");
-    let built = prepare_cargo_command(&crate_dir, &target, &compilation, role)
-        .unwrap()
+    let (mut cargo, _lease) =
+        prepare_cargo_command(&crate_dir, &target, &compilation, role).unwrap();
+    let built = cargo
         .args(["build", "--offline", "--quiet"])
         .output()
         .unwrap();
@@ -1703,8 +1701,45 @@ fn local_library_hash_is_verified() {
     );
 }
 
+// These tests deliberately corrupt published entries. Run each with a private
+// cache, without changing the environment of other tests in this process.
+fn run_in_private_package_cache() -> bool {
+    const CHILD: &str = "TERRANE_TEST_PRIVATE_PACKAGE_CACHE";
+    if std::env::var_os(CHILD).is_some() {
+        return false;
+    }
+    let workspace = TempPackage::new();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            std::thread::current().name().unwrap(),
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .env("TERRANE_CACHE_DIR", workspace.0.join("cache"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{output:?}"
+    );
+    true
+}
+
+fn package_cache_source(hash: &str) -> std::path::PathBuf {
+    shared_cache::directory(
+        Kind::Packages,
+        hash.strip_prefix("sha256:").unwrap().as_bytes(),
+    )
+    .unwrap()
+    .join("source")
+}
+
 #[test]
 fn tagged_git_library_is_cached_and_loaded_by_hash() {
+    if run_in_private_package_cache() {
+        return;
+    }
     let workspace = TempPackage::new();
     workspace.write(
         "repository/package.toml",
@@ -1714,12 +1749,13 @@ fn tagged_git_library_is_cached_and_loaded_by_hash() {
         "repository/src/library.trn",
         "namespace acme/lib\nconstant answer = 42\n",
     );
+    workspace.write("repository/src/.trn/generated.trn", "unverified metadata");
     let repository = workspace.0.join("repository");
     for args in [
         vec!["init"],
         vec!["config", "user.email", "terrane@example.invalid"],
         vec!["config", "user.name", "Terrane Test"],
-        vec!["add", "."],
+        vec!["add", "--force", "."],
         vec!["commit", "-m", "library"],
         vec!["tag", "v1.0.0"],
     ] {
@@ -1731,44 +1767,38 @@ fn tagged_git_library_is_cached_and_loaded_by_hash() {
         assert!(status.success());
     }
     let hash = source_tree_hash(&repository).unwrap();
-    workspace.write(
-        "app/package.toml",
-        &format!(
+    let manifest = |hash: &str| {
+        format!(
             "package = \"example.app\"\n[namespaces]\napp = \"src\"\n[terrane-dependencies.acme.lib]\ngit = {:?}\ntag = \"v1.0.0\"\nhash = \"{hash}\"\n",
             repository.to_string_lossy()
-        ),
-    );
+        )
+    };
     workspace.write(
         "app/src/main.trn",
         "namespace app\nfunction main;\n  none\n",
     );
     let bogus = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-    workspace.write(
-        "app/package.toml",
-        &format!(
-            "package = \"example.app\"\n[namespaces]\napp = \"src\"\n[terrane-dependencies.acme.lib]\ngit = {:?}\ntag = \"v1.0.0\"\nhash = \"{bogus}\"\n",
-            repository.to_string_lossy()
-        ),
-    );
+    workspace.write("app/package.toml", &manifest(bogus));
     assert!(Package::load(workspace.0.join("app")).is_err());
-    assert!(
-        !workspace
-            .0
-            .join("app/.trn/packages")
-            .join(bogus.trim_start_matches("sha256:"))
-            .exists()
-    );
-    workspace.write(
-        "app/package.toml",
-        &format!(
-            "package = \"example.app\"\n[namespaces]\napp = \"src\"\n[terrane-dependencies.acme.lib]\ngit = {:?}\ntag = \"v1.0.0\"\nhash = \"{hash}\"\n",
-            repository.to_string_lossy()
-        ),
-    );
+    assert!(!package_cache_source(bogus).exists());
+    workspace.write("app/package.toml", &manifest(&hash));
 
     let package = Package::load(workspace.0.join("app")).unwrap();
     assert_eq!(package.units.len(), 2);
-    assert!(workspace.0.join("app/.trn/packages").is_dir());
+    let cached = package_cache_source(&hash);
+    assert_eq!(package.dependency_roots["acme/lib"], cached);
+    assert!(!cached.join(".git").exists());
+    assert!(!cached.join("src/.trn").exists());
+    assert!(!workspace.0.join("app/.trn/packages").exists());
+
+    fs::remove_dir_all(&repository).unwrap();
+    workspace.write("other/package.toml", &manifest(&hash));
+    workspace.write(
+        "other/src/main.trn",
+        "namespace app\nfunction main;\n  none\n",
+    );
+    let other = Package::load(workspace.0.join("other")).unwrap();
+    assert_eq!(other.dependency_roots["acme/lib"], cached);
 }
 
 #[test]
@@ -2204,6 +2234,9 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    if run_in_private_package_cache() {
+        return;
+    }
     let workspace = TempPackage::new();
     let library_root = workspace.0.join("library");
     fs::create_dir_all(library_root.join("src")).unwrap();
@@ -2317,13 +2350,18 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
         app_manifest(&zip_url, "acme.lib", &expected_hash),
     )
     .unwrap();
-    let cache = app
-        .join(".trn/packages")
-        .join(expected_hash.trim_start_matches("sha256:"));
-    fs::create_dir_all(cache.parent().unwrap()).unwrap();
-    fs::write(&cache, "invalid cache destination").unwrap();
+    let cache = package_cache_source(&expected_hash);
+    {
+        let slot = shared_cache::lock(
+            Kind::Packages,
+            expected_hash.strip_prefix("sha256:").unwrap().as_bytes(),
+        )
+        .unwrap();
+        fs::write(slot.path().join("source"), "invalid cache destination").unwrap();
+    }
     assert_eq!(Package::load(&app).unwrap().units.len(), 2);
     fs::remove_dir_all(&cache).unwrap();
+    let requests_before_race = requests.load(Ordering::Relaxed);
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
     let workers = (0..2)
         .map(|_| {
@@ -2339,6 +2377,7 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
     for worker in workers {
         assert_eq!(worker.join().unwrap().units.len(), 2);
     }
+    assert_eq!(requests.load(Ordering::Relaxed), requests_before_race + 1);
     let composed = Package::load(&app).unwrap();
     assert!(composed.library_source_ids.iter().any(|id| {
         composed
@@ -2346,9 +2385,7 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
             .iter()
             .any(|unit| unit.source.id() == *id && unit.source.text().contains("answer = 42"))
     }));
-    let cache = app
-        .join(".trn/packages")
-        .join(expected_hash.trim_start_matches("sha256:"));
+    assert_eq!(composed.dependency_roots["acme/lib"], cache);
     assert_eq!(source_tree_hash(&cache).unwrap(), expected_hash);
 
     fs::write(
@@ -2365,18 +2402,10 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
     )
     .unwrap();
     assert!(Package::load(&app).is_err());
+    let failed_source = package_cache_source(invalid_hash);
+    assert!(!failed_source.exists());
     assert!(
-        !app.join(".trn/packages")
-            .join(invalid_hash.trim_start_matches("sha256:"))
-            .exists()
-    );
-    let cache_root = app.join(".trn/packages");
-    assert!(
-        fs::read_dir(&cache_root).unwrap().all(|entry| !entry
-            .unwrap()
-            .file_name()
-            .to_string_lossy()
-            .starts_with(".0000000000000000000000000000000000000000000000000000000000000000-")),
+        !failed_source.parent().unwrap().join("stage").exists(),
         "hash mismatch must clean archive staging"
     );
 
@@ -2392,32 +2421,46 @@ fn zip_and_tar_gz_archive_dependencies_verify_hash_identity_and_cache_offline() 
         app_manifest(&tar_url, "acme.lib", &expected_hash),
     )
     .unwrap();
-    assert!(
-        Package::load(&tar_app).is_ok(),
-        "tar.gz resolver cache miss must load"
-    );
-    let tar_cache = tar_app
-        .join(".trn/packages")
-        .join(expected_hash.trim_start_matches("sha256:"));
-    assert_eq!(source_tree_hash(&tar_cache).unwrap(), expected_hash);
+    let before_second_app = requests.load(Ordering::Relaxed);
+    let second = Package::load(&tar_app).unwrap();
+    assert_eq!(second.dependency_roots["acme/lib"], cache);
+    assert_eq!(requests.load(Ordering::Relaxed), before_second_app);
+    drop(second);
+    drop(composed);
 
-    fs::write(tar_cache.join("src/library.trn"), "corrupted\n").unwrap();
+    // Even an otherwise correctly hashed tree cannot contain unchecked paths.
+    fs::create_dir_all(cache.join("src/.trn")).unwrap();
+    fs::write(cache.join("src/.trn/extra.trn"), "not authenticated").unwrap();
+    Package::load(&tar_app).unwrap();
+    assert!(!cache.join("src/.trn").exists());
+    std::os::unix::fs::symlink(&library_root, cache.join("external")).unwrap();
+    Package::load(&tar_app).unwrap();
+    assert!(!cache.join("external").exists());
+    assert_eq!(source_tree_hash(&library_root).unwrap(), expected_hash);
+
+    fs::write(cache.join("src/library.trn"), "corrupted\n").unwrap();
     let requests_before_revalidation = requests.load(Ordering::Relaxed);
     assert!(
         Package::load(&tar_app).is_ok(),
         "corrupt cached archive must be re-fetched"
     );
-    assert_eq!(source_tree_hash(&tar_cache).unwrap(), expected_hash);
+    assert_eq!(source_tree_hash(&cache).unwrap(), expected_hash);
     assert!(requests.load(Ordering::Relaxed) > requests_before_revalidation);
 
     stopped.store(true, Ordering::Relaxed);
     server.join().unwrap();
     let request_count_after_shutdown = requests.load(Ordering::Relaxed);
     assert!(request_count_after_shutdown > 0);
-    assert!(
-        Package::load(&tar_app).is_ok(),
-        "verified archive cache must work offline"
+    workspace.write(
+        "offline/src/main.trn",
+        "namespace app\nfunction main;\n  none\n",
     );
+    workspace.write(
+        "offline/package.toml",
+        &app_manifest(&zip_url, "\"acme/lib\"", &expected_hash),
+    );
+    let offline = Package::load(workspace.0.join("offline")).unwrap();
+    assert_eq!(offline.dependency_roots["acme/lib"], cache);
     assert_eq!(
         requests.load(Ordering::Relaxed),
         request_count_after_shutdown

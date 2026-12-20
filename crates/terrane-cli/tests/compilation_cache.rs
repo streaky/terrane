@@ -47,8 +47,20 @@ impl Package {
     fn source(&self, text: &str) {
         fs::write(self.0.join("src/main.trn"), text).unwrap();
     }
+    fn snapshots(&self) -> PathBuf {
+        use terrane_compiler::shared_cache::{Kind, directory};
+        directory(
+            Kind::Phase,
+            self.0
+                .canonicalize()
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes(),
+        )
+        .unwrap()
+    }
     fn cache_stamp(&self, name: &str) -> std::time::SystemTime {
-        fs::metadata(self.0.join(format!(".trn/cache/{name}.json")))
+        fs::metadata(self.snapshots().join(format!("{name}.json")))
             .unwrap()
             .modified()
             .unwrap()
@@ -56,7 +68,7 @@ impl Package {
     fn mark_cache(&self, name: &str) -> std::time::SystemTime {
         fs::OpenOptions::new()
             .write(true)
-            .open(self.0.join(format!(".trn/cache/{name}.json")))
+            .open(self.snapshots().join(format!("{name}.json")))
             .unwrap()
             .set_modified(std::time::UNIX_EPOCH)
             .unwrap();
@@ -154,7 +166,7 @@ fn warm_compilation_tracks_content_and_source_membership_and_recovers_corruption
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("missing-binding"));
     fs::remove_file(package.0.join("src/extra.trn")).unwrap();
     assert_eq!(package.output(), "two\n");
-    let cache = package.0.join(".trn/cache/compilation.json");
+    let cache = package.snapshots().join("compilation.json");
     assert!(cache.is_file());
     fs::write(&cache, "{ invalid cache").unwrap();
     assert_eq!(package.output(), "two\n");
@@ -270,7 +282,7 @@ function main;
         let mut cold_diagnostics = None;
         for _ in 0..2 {
             // Force semantic reanalysis while retaining the projection on the second pass.
-            let snapshots = package.0.join(".trn/cache");
+            let snapshots = package.snapshots();
             if snapshots.exists() {
                 fs::remove_dir_all(snapshots).unwrap();
             }
@@ -334,7 +346,7 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
             fs::remove_file(projection).unwrap();
         }
         for _ in 0..2 {
-            let snapshots = package.0.join(".trn/cache");
+            let snapshots = package.snapshots();
             if snapshots.exists() {
                 fs::remove_dir_all(snapshots).unwrap();
             }
@@ -372,7 +384,7 @@ fn native_borrowed_literals_survive_projection_cache_reloads() {
     );
     let expected = fs::read_to_string(package.0.join("stdout.txt")).unwrap();
     for _ in 0..2 {
-        let snapshots = package.0.join(".trn/cache");
+        let snapshots = package.snapshots();
         if snapshots.exists() {
             fs::remove_dir_all(snapshots).unwrap();
         }
@@ -701,7 +713,7 @@ fn rejected_consumers_reuse_metadata_but_still_refresh_output() {
     let rejected = package.build();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("error[S2061]: input rejected"));
-    let cache = package.0.join(".trn/cache/declarations.json");
+    let cache = package.snapshots().join("declarations.json");
     assert!(
         cache.is_file(),
         "successful declaration analysis survives consumer rejection"
@@ -755,7 +767,7 @@ fn rejected_consumer_input_mutations_do_not_publish_metadata() {
         "changed compiler input"
     );
     assert!(
-        !package.0.join(".trn/cache/declarations.json").exists(),
+        !package.snapshots().join("declarations.json").exists(),
         "consumer mutation invalidates the bracketed compiler inputs"
     );
 }

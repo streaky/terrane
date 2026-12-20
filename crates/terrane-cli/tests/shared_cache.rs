@@ -1,0 +1,192 @@
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "terrane-shared-cache-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_terrane"));
+        command
+            .env("TERRANE_CACHE_DIR", self.0.join("store"))
+            .current_dir(&self.0);
+        command
+    }
+
+    fn app(&self, name: &str, number: u32) -> PathBuf {
+        let root = self.0.join(name);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(
+            root.join("package.toml"),
+            "package = 'app'\n[namespaces]\napp = 'src'\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("src/main.trn"),
+            format!("namespace app\nfunction main;\n    print; {number}\nmain\n"),
+        )
+        .unwrap();
+        root
+    }
+
+    fn invoke(&self, command: &str, path: &Path) -> String {
+        success(self.command().arg(command).arg(path).output().unwrap())
+    }
+
+    fn phases(&self) -> Vec<PathBuf> {
+        fs::read_dir(self.0.join("store/terrane-v1/phases"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn success(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn configured_location_overrides_and_safe_collection() {
+    let fixture = Fixture::new();
+    let home = fixture.0.join("home");
+    let config = home.join(".terrane/config.yaml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let info = || {
+        fixture
+            .command()
+            .env("HOME", &home)
+            .env_remove("TERRANE_CACHE_DIR")
+            .args(["cache", "info"])
+            .output()
+            .unwrap()
+    };
+    assert!(success(info()).contains(home.join(".terrane/cache").to_str().unwrap()));
+    let root = fixture.0.join("store");
+    fs::write(
+        &config,
+        format!(
+            "cache:\n  directory: '{}'\n  max-age: 1d\n  max-size: 1MiB\n  gc-interval: 1h\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    assert!(success(info()).contains(root.to_str().unwrap()));
+    let other = fixture.0.join("elsewhere");
+    assert!(
+        success(
+            fixture
+                .command()
+                .env("HOME", &home)
+                .env("TERRANE_CACHE_DIR", &other)
+                .args(["cache", "info"])
+                .output()
+                .unwrap()
+        )
+        .contains(other.to_str().unwrap())
+    );
+    let first = fixture.app("a", 7);
+    fixture.invoke("rust", &first);
+    let slots = fixture.phases();
+    let [phase] = slots.as_slice() else {
+        panic!("expected a single phase slot: {slots:?}")
+    };
+    let marker = File::open(phase.join(".lock")).unwrap();
+    marker.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    marker.lock_shared().unwrap();
+    let sentinel = root.join("untouched");
+    fs::write(&sentinel, "safe").unwrap();
+    let gc = |mode| {
+        success(
+            fixture
+                .command()
+                .env("HOME", &home)
+                .args(["cache", mode])
+                .output()
+                .unwrap(),
+        )
+    };
+    gc("gc");
+    assert!(phase.join("compilation.json").exists());
+    gc("clean");
+    assert!(phase.join("compilation.json").exists());
+    drop(marker);
+    gc("gc");
+    assert!(!phase.exists());
+    assert_eq!(fs::read_to_string(sentinel).unwrap(), "safe");
+    fs::write(config, "cache:\n  directory: relative\n").unwrap();
+    let rejected = info();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("absolute"));
+}
+
+#[test]
+fn competing_compilers_wait_then_reuse_one_result() {
+    let fixture = Fixture::new();
+    let root = fixture.app("same", 101);
+    let builders = (0..4)
+        .map(|_| {
+            fixture
+                .command()
+                .arg("build")
+                .arg(&root)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let mut reused = 0;
+    for builder in builders {
+        let output = builder.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        reused += usize::from(stderr.contains("reusing unchanged compilation"));
+        let program = success(output);
+        assert_eq!(
+            success(Command::new(program.trim()).output().unwrap()).trim(),
+            "101"
+        );
+    }
+    assert_eq!(reused, 3);
+    assert_eq!(fixture.phases().len(), 1);
+}
+
+#[test]
+fn applications_with_equal_role_names_cannot_swap_binaries() {
+    let fixture = Fixture::new();
+    let a = fixture.app("first", 123);
+    let b = fixture.app("second", 321);
+    for (root, n) in [(&a, "123"), (&b, "321"), (&a, "123")] {
+        assert_eq!(fixture.invoke("run", root).trim(), n);
+    }
+    assert_eq!(fixture.phases().len(), 2);
+    assert_eq!(
+        fs::read_dir(fixture.0.join("store/terrane-v1/native"))
+            .unwrap()
+            .count(),
+        1
+    );
+}

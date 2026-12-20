@@ -1,11 +1,13 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
 use crate::compilation_progress::{timing_enabled, write_timing_record};
 use crate::rust_interop::projection::ProjectionBatch;
 use crate::semantics::source_call_interface::SourceCallCache;
+use crate::shared_cache::{self, Kind};
 use crate::syntax::{SyntaxNode, SyntaxTree};
 use crate::{SourceFile, Span};
 
@@ -244,6 +246,27 @@ pub(crate) fn prepare_source<E>(
         }
     });
     Ok(prepared)
+}
+
+/// A source entry holds independent snapshots for parsing and normalized sites.
+/// Never upgrade while holding a shared lock: another reader may be rebuilding.
+pub(crate) fn source_snapshot<T>(
+    canonical: &Path,
+    name: &str,
+    load: impl Fn(&Path) -> Option<T>,
+    produce: impl FnOnce(Option<&Path>) -> T,
+) -> T {
+    let slot = canonical.as_os_str().as_encoded_bytes();
+    if let Ok(reader) = shared_cache::read(Kind::Source, slot)
+        && let Some(hit) = load(&reader.path().join(name))
+    {
+        return hit;
+    }
+    let Ok(writer) = shared_cache::lock(Kind::Source, slot) else {
+        return produce(None);
+    };
+    let path = writer.path().join(name);
+    load(&path).unwrap_or_else(|| produce(Some(&path)))
 }
 
 #[cfg(test)]

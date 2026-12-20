@@ -182,10 +182,10 @@ fn run(
             prepare_declarations(package, declarations, config, selection, fallback)?;
         selection_timing.finish("ok");
         let executable_timing = time("consumer_tool_executable");
-        let executable = tool.executable_for(package)?;
+        let executable = tool.executable_for(package, context)?;
         executable_timing.finish("ok");
         let request = time("consumer_request");
-        let mut preparation = preparation_context(package, config, &executable, context)?;
+        let mut preparation = preparation_context(package, config, &executable.path, context)?;
         let tool_key = reuse::tool_key(
             &preparation.tool_identity,
             &package.identity,
@@ -208,7 +208,8 @@ fn run(
         request.finish("ok");
         let progress =
             crate::compilation_progress::start("preparing declaration consumer", &config.name);
-        let response = execute_consumer(package, config, &executable, &input, fallback)?;
+        let response = execute_consumer(package, config, &executable.path, &input, fallback)?;
+        drop(executable);
         if !response.diagnostics.is_empty() {
             return Err(consumer_diagnostics_failure(
                 package,
@@ -343,11 +344,6 @@ fn preparation_context(
 ) -> Result<ConsumerPreparation, crate::CompilationFailure> {
     use sha2::{Digest as _, Sha256};
     let fallback = fallback_span(package);
-    let state = package
-        .root
-        .join(".trn/consumer-state")
-        .join(if context.persist { "build" } else { "editor" })
-        .join(&config.name);
     // Validate every component before permitting consumer-owned state writes.
     let mut directory = package.root.clone();
     for component in [
@@ -387,7 +383,7 @@ fn preparation_context(
             }
         }
     }
-    let state = std::fs::canonicalize(state).map_err(|error| {
+    let state = std::fs::canonicalize(directory).map_err(|error| {
         failure(
             package,
             fallback,
@@ -1052,6 +1048,8 @@ fn add_generated_sources(
         None
     };
     let mut expected = std::collections::BTreeSet::new();
+    let mut next_id = None;
+    package.units.reserve(sources.len());
     for (identity, text) in sources {
         let Some((consumer, source_identity)) = identity.split_once("::") else {
             return Err(failure(
@@ -1098,7 +1096,8 @@ fn add_generated_sources(
             })?;
             expected.insert(relative_path.clone());
         }
-        let id = package.next_source_id();
+        let id = next_id.unwrap_or_else(|| package.next_source_id());
+        next_id = Some(id.saturating_add(1));
         package.units.push(crate::SourceUnit {
             relative_path,
             source: SourceFile::new(id, absolute_path, text),

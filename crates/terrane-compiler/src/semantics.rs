@@ -119,11 +119,11 @@ mod prelude {
     pub(super) use super::types::*;
 }
 
-pub use analysis::{analyze, dependency_projection_demands};
 pub(crate) use analysis::{
-    analyze_declarations, analyze_declarations_observing_projection, analyze_observing_projection,
-    analyze_retaining_projection,
+    ProjectionReport, analyze_declarations, analyze_declarations_observing_projection,
+    analyze_observing_projection, analyze_retaining_projection,
 };
+pub use analysis::{analyze, dependency_projection_demands};
 pub(crate) use bindings::{
     BindingStorage, binding_read_value_is_reused, binding_reads_confined,
     binding_requires_mutable_storage, binding_storage_is_replaced, binding_storage_is_written_in,

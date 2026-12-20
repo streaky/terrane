@@ -51,6 +51,9 @@ impl Inputs {
 }
 
 pub(super) fn current(package: &Package) -> Option<Inputs> {
+    if !crate::cache_scope::enabled() {
+        return None;
+    }
     capture(package, None)
 }
 
@@ -59,10 +62,9 @@ pub(super) fn after_projection(package: &Package, sources: &str) -> Option<Input
     capture(package, Some(sources)).filter(Inputs::is_resolved)
 }
 
-fn capture(package: &Package, expected_sources: Option<&str>) -> Option<Inputs> {
-    if !crate::cache_scope::enabled() {
-        return None;
-    }
+/// Editor declaration reuse needs the same complete fingerprint without
+/// enabling persistent compilation caches for the overlay package.
+pub(super) fn capture(package: &Package, expected_sources: Option<&str>) -> Option<Inputs> {
     let mut hash = Fingerprint::new();
     hash.part(crate::cache_identity::COMPILER.as_bytes());
     let root = std::path::absolute(&package.root).ok()?;
@@ -194,18 +196,54 @@ struct Envelope<T> {
     value: T,
 }
 
-pub(super) fn load<T: serde::de::DeserializeOwned>(
-    root: &Path,
-    kind: &str,
-    key: &str,
-) -> Option<T> {
-    load_file(&root.join(".trn/cache").join(format!("{kind}.json")), key)
+/// Hold one canonical package slot through the final freshness comparison and
+/// publication. No phase guard may be held while invoking dependency tools.
+pub(super) struct Phases(Option<crate::shared_cache::Entry>);
+
+impl Phases {
+    pub(super) fn acquire(package: &Package) -> Self {
+        let entry = crate::cache_scope::enabled()
+            .then(|| {
+                let source = if package.identity == crate::package::IMPLICIT_PACKAGE_ID {
+                    package.units.first()?.source.path()
+                } else {
+                    &package.root
+                };
+                let path = source.canonicalize().ok()?;
+                crate::shared_cache::lock(
+                    crate::shared_cache::Kind::Phase,
+                    path.as_os_str().as_encoded_bytes(),
+                )
+                .ok()
+            })
+            .flatten();
+        Self(entry)
+    }
+
+    fn path(&self, kind: &str, editor_tool: bool) -> Option<PathBuf> {
+        let prefix = if editor_tool { "editor-tool-" } else { "" };
+        Some(self.0.as_ref()?.path().join(format!("{prefix}{kind}.json")))
+    }
+
+    pub(super) fn load<T: serde::de::DeserializeOwned>(&self, kind: &str, key: &str) -> Option<T> {
+        // One slot per phase and owner, not per environment. Prefer the editor's
+        // own slot on warm hits, but reuse a matching build without copying it.
+        if crate::cache_scope::editor_tool()
+            && let Some(value) = read_entry(&self.path(kind, true)?, key)
+        {
+            return Some(value);
+        }
+        read_entry(&self.path(kind, false)?, key)
+    }
+
+    pub(super) fn store<T: Serialize>(&self, kind: &str, key: &str, value: &T) {
+        if let Some(path) = self.path(kind, crate::cache_scope::editor_tool()) {
+            write_entry(&path, key, value);
+        }
+    }
 }
 
-pub(crate) fn load_file<T: serde::de::DeserializeOwned>(path: &Path, key: &str) -> Option<T> {
-    if !crate::cache_scope::enabled() {
-        return None;
-    }
+pub(crate) fn read_entry<T: serde::de::DeserializeOwned>(path: &Path, key: &str) -> Option<T> {
     let bytes = fs::read(path).ok()?;
     let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
     let entry: Envelope<&serde_json::value::RawValue> =
@@ -221,18 +259,7 @@ pub(crate) fn load_file<T: serde::de::DeserializeOwned>(path: &Path, key: &str) 
     serde_json::from_str(entry.value.get()).ok()
 }
 
-pub(super) fn store<T: Serialize>(root: &Path, kind: &str, key: &str, value: &T) {
-    store_file(
-        &root.join(".trn/cache").join(format!("{kind}.json")),
-        key,
-        value,
-    );
-}
-
-pub(crate) fn store_file<T: Serialize>(path: &Path, key: &str, value: &T) {
-    if !crate::cache_scope::enabled() {
-        return;
-    }
+pub(crate) fn write_entry<T: Serialize>(path: &Path, key: &str, value: &T) {
     let Ok(encoded) = serde_json::to_vec(value) else {
         return;
     };

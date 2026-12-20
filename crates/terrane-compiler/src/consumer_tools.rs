@@ -58,6 +58,13 @@ pub(crate) enum ResolvedTool<'config> {
     },
 }
 
+/// The host tool must not be replaced or collected between hashing its
+/// executable and actually running it.
+pub(crate) struct Executable {
+    pub(crate) path: PathBuf,
+    _slot: Option<crate::shared_cache::Entry>,
+}
+
 impl ResolvedTool<'_> {
     pub(crate) fn selection(&self) -> ConsumerSelection {
         match self {
@@ -66,9 +73,16 @@ impl ResolvedTool<'_> {
         }
     }
 
-    pub(crate) fn executable_for(&self, owner: &Package) -> Result<PathBuf, CompilationFailure> {
+    pub(crate) fn executable_for(
+        &self,
+        owner: &Package,
+        context: crate::consumers::PreparationContext,
+    ) -> Result<Executable, CompilationFailure> {
         match self {
-            Self::Command(executable) => resolve_command(owner, executable),
+            Self::Command(executable) => Ok(Executable {
+                path: resolve_command(owner, executable)?,
+                _slot: None,
+            }),
             Self::Buildable {
                 dependency,
                 tool,
@@ -77,7 +91,10 @@ impl ResolvedTool<'_> {
             } => {
                 let package = load_buildable_package(owner, dependency, tool, manifest)?;
                 let _guard = BuildActionGuard::enter(manifest, owner)?;
-                build_host_executable(owner, &package)
+                // Only the separately loaded, disk-backed tool may populate these caches.
+                crate::cache_scope::with_tool_cache(!context.persist, || {
+                    build_host_executable(owner, &package)
+                })
             }
         }
     }
@@ -299,7 +316,7 @@ fn is_executable_file(path: &Path) -> bool {
 fn build_host_executable(
     owner: &Package,
     package: &Package,
-) -> Result<PathBuf, CompilationFailure> {
+) -> Result<Executable, CompilationFailure> {
     let pinned = package.build_toolchain == crate::BuildToolchain::Pinned;
     let mut rustc = if pinned {
         let mut command = Command::new("rustup");
@@ -346,16 +363,28 @@ fn build_host_executable_for_target(
     diagnostic_owner: &Package,
     package: &Package,
     host: &str,
-) -> Result<PathBuf, CompilationFailure> {
+) -> Result<Executable, CompilationFailure> {
     use crate::native_build::{GeneratedCrateRole, prepare_cargo_command};
     let role = GeneratedCrateRole::ConsumerTool;
-    let _lock = role
-        .lock_workspace(&package.root)
-        .map_err(|error| failure(diagnostic_owner, error))?;
     let compilation = compile_tool(diagnostic_owner, package)?;
+    // Resolve nested consumers before taking a host lock to avoid lock cycles.
+    let root = package
+        .root
+        .canonicalize()
+        .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
+    let slot = crate::shared_cache::lock(
+        crate::shared_cache::Kind::Tool,
+        root.as_os_str().as_encoded_bytes(),
+    )
+    .map_err(|error| {
+        failure(
+            diagnostic_owner,
+            format!("cannot lock consumer tool: {error}"),
+        )
+    })?;
     let crate_root = write_host_workspace(diagnostic_owner, package, &compilation)?;
-    let target = package.root.join(".trn/cache/target");
-    let mut cargo = prepare_cargo_command(&crate_root, &target, &compilation, role)
+    let target = slot.path().join("target");
+    let (mut cargo, _cache_lease) = prepare_cargo_command(&crate_root, &target, &compilation, role)
         .map_err(|error| failure(diagnostic_owner, error.to_string()))?;
     cargo
         .args(["build", "--quiet", "--manifest-path"])
@@ -413,11 +442,15 @@ fn build_host_executable_for_target(
             ),
         ));
     }
-    executable.canonicalize().map_err(|error| {
+    let path = executable.canonicalize().map_err(|error| {
         failure(
             diagnostic_owner,
             format!("cannot locate built consumer tool: {error}"),
         )
+    })?;
+    Ok(Executable {
+        path,
+        _slot: Some(slot),
     })
 }
 
@@ -427,7 +460,7 @@ fn compile_tool(
 ) -> Result<crate::Compilation, CompilationFailure> {
     // Consumer graphs have independent file IDs. Report errors at the owning
     // build-action boundary, but render each nested diagnostic in its own graph.
-    crate::with_compilation_cache(|| crate::compile_package(package)).map_err(|problem| {
+    crate::compile_package(package).map_err(|problem| {
         nested_failure(
             owner,
             format!("cannot compile consumer tool `{}`:", package.identity),

@@ -95,6 +95,7 @@ impl CliFailure {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CliCommand {
+    Cache,
     Check,
     Rust,
     Build,
@@ -120,6 +121,7 @@ enum CliCommand {
 impl CliCommand {
     fn parse(argument: &OsString) -> Option<Self> {
         match argument.to_str()? {
+            "cache" => Some(Self::Cache),
             "check" => Some(Self::Check),
             "rust" => Some(Self::Rust),
             "build" => Some(Self::Build),
@@ -189,6 +191,7 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         return Err(CliFailure::usage());
     };
     match command {
+        CliCommand::Cache => return run_cache(&arguments[1..]),
         CliCommand::Version => {
             println!(
                 "terrane {} ({}, build rust {}, projection rustdoc {})",
@@ -215,7 +218,9 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         CliCommand::Format => return run_format(arguments),
         CliCommand::Package => return run_package(arguments),
         CliCommand::Fetch => return run_fetch(&arguments[1..]),
-        CliCommand::ProjectionCensus => return census_command::run(arguments),
+        CliCommand::ProjectionCensus => {
+            return terrane_compiler::with_compilation_cache(|| census_command::run(arguments));
+        }
         CliCommand::Test => return test_command::run_tests(arguments),
         CliCommand::DebugAdapter => return debug_command::adapter::run_adapter(arguments),
         CliCommand::Debug if arguments.get(1).is_some_and(|arg| arg == "--view-json") => {
@@ -234,6 +239,8 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         | CliCommand::Profile => {}
     }
 
+    terrane_compiler::shared_cache::location()
+        .map_err(|error| CliFailure::backend(format!("cannot configure Terrane cache: {error}")))?;
     let profile_options = (command == CliCommand::Profile)
         .then(|| profile_command::parse_record(arguments))
         .transpose()?;
@@ -1132,7 +1139,7 @@ fn run_cargo(
     profile: CargoProfile,
 ) -> Result<(), CliFailure> {
     let rustflags = std::env::var_os("RUSTFLAGS").unwrap_or_default();
-    let mut cargo = terrane_compiler::native_build::prepare_cargo_command(
+    let (mut cargo, _cache_lease) = terrane_compiler::native_build::prepare_cargo_command(
         crate_dir,
         target_dir,
         compilation,
@@ -1951,6 +1958,32 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_cache(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
+    use terrane_compiler::shared_cache::{Maintenance, maintain};
+    let [command] = arguments else {
+        return Err(CliFailure::usage());
+    };
+    let action = match command.to_str() {
+        Some("info") => Maintenance::Info,
+        Some("gc") => Maintenance::Gc,
+        Some("clean") => Maintenance::Clean,
+        _ => return Err(CliFailure::usage()),
+    };
+    let report = maintain(action)
+        .map_err(|error| CliFailure::backend(format!("cannot access Terrane cache: {error}")))?;
+    println!("cache: {}", report.directory.display());
+    for (kind, (entries, bytes)) in report.usage {
+        println!("{kind}: {entries} entries, {bytes} bytes");
+    }
+    if action != Maintenance::Info {
+        println!(
+            "removed {} entries, freed {} bytes, skipped {} busy",
+            report.removed, report.freed, report.busy
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn usage() -> String {
     "usage: terrane <check|rust|build|run> [--require-canonical-rust] [--lint-name-style] \
      [--lint-unused-functions] [--release] <file-or-manifest> [-- program arguments]\n\
@@ -1970,6 +2003,7 @@ fn usage() -> String {
      [--tier <tier>] [--jobs <count>] [--timeout <duration>] [--argument <value>] [--fail-fast] \
      [--show-output] [--report <json-file>] [<package-or-manifest>]\n\
      terrane fetch <package-or-manifest>\n\
+     terrane cache <info|gc|clean>\n\
      terrane declaration-interface <package-or-source> --output <interface.json>\n\
      terrane reference-snapshot <package-or-source> --scope <namespace|all> --output <snapshot.json>\n\
      terrane <file-or-manifest> [program arguments]\n\
@@ -2004,6 +2038,7 @@ fn usage() -> String {
      fetch  download locked Rust dependencies without building the package or its consumer tools\n  \
      tooling  serve versioned JSON-lines source-intelligence requests\n  \
      query  execute one source-intelligence request\n  fmt    format Terrane source (`--check` does not write)\n  \
+     cache  inspect, collect, or clear the per-user shared cache\n  \
      package  hash or install directory, tagged-Git, and source-archive Terrane libraries\n  \
      projection-census  compare native public surface with real compiler projection admission;\n\
        versions are normalized to exact requirements and aliases default to package names with hyphens replaced by underscores\n  \

@@ -205,6 +205,25 @@ fn success(output: &Output) {
 
 #[test]
 fn archive_hash_install_and_execution_preserve_identity_and_failed_writes() {
+    use terrane_compiler::shared_cache::{self, Kind};
+
+    const CHILD: &str = "TERRANE_TEST_ARCHIVE_CACHE";
+    if std::env::var_os(CHILD).is_none() {
+        let workspace = Workspace::new();
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("TERRANE_CACHE_DIR", workspace.0.join("cache"))
+            .output()
+            .unwrap();
+        success(&child);
+        assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+        return;
+    }
     let workspace = Workspace::new();
     let expected = terrane_compiler::source_tree_hash(&workspace.0.join("library")).unwrap();
     for (name, bytes) in [
@@ -235,9 +254,17 @@ fn archive_hash_install_and_execution_preserve_identity_and_failed_writes() {
         let run = cli(&app, &["run", "package.toml"]);
         success(&run);
         assert_eq!(run.stdout, b"42\n");
-        let cache = app
-            .join(".trn/packages")
-            .join(expected.trim_start_matches("sha256:"));
+        let cache = shared_cache::directory(
+            Kind::Packages,
+            expected.strip_prefix("sha256:").unwrap().as_bytes(),
+        )
+        .unwrap()
+        .join("source");
+        assert_eq!(
+            terrane_compiler::source_tree_hash(&cache).unwrap(),
+            expected
+        );
+        assert!(!app.join(".trn/packages").exists());
         assert!(!cache.join(".trn").exists());
         assert!(!cache.join(".git").exists());
         let missing = server.url("/missing");

@@ -787,6 +787,21 @@ pub fn prepare_package_for_tooling(
     package: &Package,
     trusted: bool,
 ) -> Result<Option<Package>, CompilationFailure> {
+    prepare_tooling_consumers(package, trusted, None)
+}
+
+/// Keep at most one successful declaration pass, not the semantic graph or
+/// consumer output. Consumers may read external inputs on every refresh.
+#[derive(Debug, Default)]
+pub(crate) struct ToolingDeclarations {
+    cached: Option<(String, Vec<semantics::DeclarationMetadata>)>,
+}
+
+pub(crate) fn prepare_tooling_consumers(
+    package: &Package,
+    trusted: bool,
+    declarations: Option<&mut ToolingDeclarations>,
+) -> Result<Option<Package>, CompilationFailure> {
     if package.consumer_configs.is_empty() {
         return Ok(None);
     }
@@ -811,11 +826,55 @@ pub fn prepare_package_for_tooling(
         );
         return Err(CompilationFailure::new(source, vec![diagnostic]));
     }
-    let semantic = semantics::analyze_declarations(package)
-        .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
-    let declarations = semantic.declarations().cloned().collect::<Vec<_>>();
-    let context = crate::consumers::PreparationContext { persist: false };
-    crate::consumers::prepare_generated_sources(package, &declarations, context).map(Some)
+    let expand = |records: &[semantics::DeclarationMetadata]| {
+        let context = crate::consumers::PreparationContext { persist: false };
+        crate::consumers::prepare_generated_sources(package, records, context).map(Some)
+    };
+    let mut inputs = declarations
+        .as_ref()
+        .and_then(|_| cache::capture(package, None));
+    if let Some((key, records)) = declarations.as_ref().and_then(|slot| slot.cached.as_ref())
+        && let Some(current) = inputs.as_ref()
+        && cache::key(package, CompilerOptions::default(), current).as_ref() == Some(key)
+    {
+        return expand(records);
+    }
+    let records = consumer_declarations(package, &mut inputs, semantics::ProjectionReport::Skip)?;
+    let expanded = expand(&records)?;
+    if let (Some(slot), Some(before)) = (declarations, inputs)
+        && before.is_resolved()
+        && cache::capture(package, None).as_ref() == Some(&before)
+        && let Some(key) = cache::key(package, CompilerOptions::default(), &before)
+    {
+        slot.cached = Some((key, records));
+    }
+    Ok(expanded)
+}
+
+fn consumer_declarations(
+    package: &Package,
+    inputs: &mut Option<cache::Inputs>,
+    report: semantics::ProjectionReport,
+) -> Result<Vec<semantics::DeclarationMetadata>, CompilationFailure> {
+    let mut resolved = None;
+    let semantic = semantics::analyze_declarations_observing_projection(
+        package,
+        Some(&mut observe_resolved_inputs(
+            package,
+            inputs.as_ref(),
+            &mut resolved,
+        )),
+        report,
+    )
+    .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
+    if !package.rust_dependencies.is_empty() {
+        *inputs = resolved;
+    }
+    Ok(semantic
+        .units
+        .into_iter()
+        .flat_map(|unit| unit.declaration_metadata)
+        .collect())
 }
 
 /// Rebase only on native inputs observed by the successful resolver, before
@@ -836,21 +895,23 @@ fn observe_resolved_inputs<'a>(
 /// Prepares consumers and analyzes declarations shared by compilation and test discovery.
 fn prepare_package_for_analysis(
     package: &Package,
-    mut inputs: Option<cache::Inputs>,
-) -> Result<(Option<Package>, Option<cache::Inputs>), CompilationFailure> {
+) -> Result<(Option<Package>, Option<cache::Inputs>, cache::Phases), CompilationFailure> {
     if package.consumer_configs.is_empty() {
         if !package.dependency_manifests.is_empty() {
             crate::consumers::reconcile_generated_sources(package)?;
         }
-        return Ok((None, inputs));
+        let slot = cache::Phases::acquire(package);
+        return Ok((None, cache::current(package), slot));
     }
     let timing = Timing::start("declarations", &package.identity, None);
+    let slot = cache::Phases::acquire(package);
+    let mut inputs = cache::current(package);
     let declaration_key = inputs
         .as_ref()
         .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs));
     let cached: Option<Vec<semantics::DeclarationMetadata>> = declaration_key
         .as_deref()
-        .and_then(|key| cache::load(&package.root, "declarations", key));
+        .and_then(|key| slot.load("declarations", key));
     let reused_declarations = cached.is_some();
     let declarations = if let Some(declarations) = cached {
         crate::compilation_progress::note("reusing declaration metadata", &package.identity);
@@ -861,41 +922,31 @@ fn prepare_package_for_analysis(
             "analyzing declarations for consumers",
             &package.identity,
         );
-        let mut resolved = None;
-        let semantic = semantics::analyze_declarations_observing_projection(
-            package,
-            Some(&mut observe_resolved_inputs(
-                package,
-                inputs.as_ref(),
-                &mut resolved,
-            )),
-        )
-        .map_err(|failure| CompilationFailure::new(failure.source, failure.diagnostics))?;
-        if !package.rust_dependencies.is_empty() {
-            inputs = resolved;
-        }
-        let declarations = semantic.declarations().cloned().collect::<Vec<_>>();
+        let declarations =
+            consumer_declarations(package, &mut inputs, semantics::ProjectionReport::Publish)?;
         progress.finish();
         timing.finish("ok");
         declarations
     };
+    drop(slot);
     // Publish successful declaration analysis after every consumer outcome, but only
     // when the resolved inputs remain unchanged through analysis and execution.
     let context = crate::consumers::PreparationContext { persist: true };
     let result = crate::consumers::prepare_generated_sources(package, &declarations, context);
+    let slot = cache::Phases::acquire(package);
     let inputs = inputs.filter(|before| cache::current(package).as_ref() == Some(before));
     if !reused_declarations
         && let Some(key) = inputs
             .as_ref()
             .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs))
     {
-        cache::store(&package.root, "declarations", &key, &declarations);
+        slot.store("declarations", &key, &declarations);
     }
     let expanded = result?;
     if expanded.units.len() == package.units.len() {
-        return Ok((None, inputs));
+        return Ok((None, inputs, slot));
     }
-    Ok((Some(expanded), inputs))
+    Ok((Some(expanded), inputs, slot))
 }
 
 fn analyze_prepared_package(
@@ -952,14 +1003,14 @@ pub fn compile_package_with_options(
     let preparation_timing = Timing::start("package_prepare", &package.identity, None);
     let preparation =
         crate::compilation_progress::start("preparing declaration consumers", &package.identity);
-    let (prepared, inputs) = prepare_package_for_analysis(package, cache::current(package))?;
+    let (prepared, inputs, slot) = prepare_package_for_analysis(package)?;
     preparation.finish();
     preparation_timing.finish("ok");
     let package = prepared.as_ref().unwrap_or(package);
     if let Some(key) = inputs
         .as_ref()
         .and_then(|inputs| cache::key(package, options, inputs))
-        && let Some(compilation) = cache::load(&package.root, "compilation", &key)
+        && let Some(compilation) = slot.load("compilation", &key)
     {
         crate::compilation_progress::note("reusing unchanged compilation", &package.identity);
         timing.finish("cache_hit");
@@ -975,7 +1026,7 @@ pub fn compile_package_with_options(
         && cache::current(package).as_ref() == Some(&inputs)
         && let Some(key) = cache::key(package, options, &inputs)
     {
-        cache::store(&package.root, "compilation", &key, &compilation);
+        slot.store("compilation", &key, &compilation);
     }
     timing.finish("ok");
     Ok(compilation)
@@ -1220,8 +1271,7 @@ fn discover_test_tier(
     tier: TestTier,
     options: CompilerOptions,
 ) -> Result<TestTierDiscovery, CompilationFailure> {
-    let inputs = cache::current(package);
-    let (prepared, inputs) = prepare_package_for_analysis(package, inputs)?;
+    let (prepared, inputs, slot) = prepare_package_for_analysis(package)?;
     let prepared_package = prepared.as_ref().unwrap_or(package);
     if let Some(key) = inputs
         .as_ref()
@@ -1230,7 +1280,7 @@ fn discover_test_tier(
             cases,
             warnings,
             sources,
-        }) = cache::load(&package.root, &test_cache_kind(tier, "discovery"), &key)
+        }) = slot.load(&test_cache_kind(tier, "discovery"), &key)
     {
         let referenced = cases.iter().map(|case| case.source_span).collect();
         return Ok(TestTierDiscovery {
@@ -1258,12 +1308,7 @@ fn discover_test_tier(
         Some((inputs, key))
     });
     if let Some((_, key)) = &snapshot {
-        cache::store(
-            &package.root,
-            &test_cache_kind(tier, "discovery"),
-            key,
-            &discovered,
-        );
+        slot.store(&test_cache_kind(tier, "discovery"), key, &discovered);
     }
     Ok(TestTierDiscovery {
         tier,
@@ -1392,6 +1437,7 @@ pub fn compile_discovered_test_tier(
         package,
         analysis,
     } = discovery;
+    let slot = cache::Phases::acquire(&package);
     let mut snapshot = analysis.snapshot.and_then(|(before, key)| {
         // Public discovery data can be edited by library callers. Use the
         // actual runner selectors and source associations, not the defaults.
@@ -1399,7 +1445,7 @@ pub fn compile_discovered_test_tier(
         test_snapshot_is_current(&package, &before).then_some((before, key))
     });
     if let Some((_, key)) = &snapshot
-        && let Some(compilation) = cache::load(&package.root, &test_cache_kind(tier, "runner"), key)
+        && let Some(compilation) = slot.load(&test_cache_kind(tier, "runner"), key)
     {
         return Ok(crate::testing::TestTierCompilation {
             tier,
@@ -1430,12 +1476,7 @@ pub fn compile_discovered_test_tier(
     if let Some((before, key)) = &snapshot
         && test_snapshot_is_current(&package, before)
     {
-        cache::store(
-            &package.root,
-            &test_cache_kind(tier, "runner"),
-            key,
-            &compilation,
-        );
+        slot.store(&test_cache_kind(tier, "runner"), key, &compilation);
     }
     Ok(crate::testing::TestTierCompilation {
         tier,

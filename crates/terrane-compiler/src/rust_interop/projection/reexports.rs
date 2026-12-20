@@ -361,6 +361,7 @@ pub(super) struct RustdocInputs<'a> {
     package_digests: RefCell<BTreeMap<&'a str, PackageDigest>>,
     local: &'a crate::cache_identity::LocalRustInputs,
     slots: RefCell<BTreeSet<PathBuf>>,
+    portable: bool,
 }
 
 struct PackageDigest {
@@ -381,10 +382,16 @@ impl<'a> RustdocInputs<'a> {
             package_digests: RefCell::new(BTreeMap::new()),
             local,
             slots: RefCell::new(BTreeSet::new()),
+            portable: crate::shared_cache::active()
+                && super::resolution_batch::can_share_generated(metadata, local),
         }
     }
 
     pub(super) fn prune_cache(self) -> Result<(), ProjectionError> {
+        if self.portable {
+            // One workspace's demand cannot evict another's documents.
+            return Ok(());
+        }
         prune_rustdoc_cache(self.workspace, &self.slots.into_inner())
     }
 
@@ -516,10 +523,6 @@ pub(super) fn cached_rustdoc(
         .get(package_spec)
         .ok_or_else(|| missing_rustdoc_package(package_spec))?;
     let target = rustdoc_target(package, crate_name, target);
-    let cache_root = workspace.join("target/terrane-rustdoc-cache");
-    fs::create_dir_all(&cache_root).map_err(super::io_error("create Rustdoc cache directory"))?;
-    // Lock the generated output as well as its validated copy.
-    let _lock = lock_rustdoc_cache(&cache_root)?;
     let fingerprint = rustdoc_fingerprint(
         inputs,
         package_spec,
@@ -534,6 +537,17 @@ pub(super) fn cached_rustdoc(
     } else {
         "checking dependency Rustdoc cache"
     };
+    let shared = inputs
+        .portable
+        .then(|| {
+            crate::shared_cache::lock(crate::shared_cache::Kind::Rustdoc, fingerprint.as_bytes())
+        })
+        .transpose()
+        .map_err(super::io_error("lock shared Rustdoc cache"))?;
+    let cache_root = shared.as_ref().map_or_else(
+        || workspace.join("target/terrane-rustdoc-cache"),
+        |slot| slot.path().to_path_buf(),
+    );
     let cache_path = rustdoc_cache_path(
         &cache_root,
         package_spec,
@@ -550,10 +564,17 @@ pub(super) fn cached_rustdoc(
     {
         cache.finish();
         crate::compilation_progress::note("using cached Rustdoc metadata", package_spec);
-        inputs.record_slot(cache_path);
+        if shared.is_none() {
+            inputs.record_slot(cache_path);
+        }
         return Ok(document);
     }
     cache.finish();
+    // Cargo writes the raw JSON to a workspace-local path, independent of
+    // the document's fingerprint and hidden-item mode.
+    let output_root = workspace.join("target/terrane-rustdoc-cache");
+    fs::create_dir_all(&output_root).map_err(super::io_error("create Rustdoc cache directory"))?;
+    let _lock = lock_rustdoc_cache(&output_root)?;
     let (document, bytes) = generate_rustdoc(
         workspace,
         package_spec,
@@ -586,7 +607,9 @@ pub(super) fn cached_rustdoc(
         });
     };
     write_cache_atomically(&cache_path, &[&prefix, body])?;
-    inputs.record_slot(cache_path);
+    if shared.is_none() {
+        inputs.record_slot(cache_path);
+    }
     Ok(document)
 }
 
@@ -1112,10 +1135,12 @@ pub(super) fn external_reexport_rustdocs(
             let document = if let Some(document) = documents.remove(cache_key) {
                 document
             } else if crate_name == "core" {
-                terrane_rust_analysis::core_rustdoc(&workspace.join("rust-survey/sysroot"), target)
-                    .map_err(|error| ProjectionError {
-                        message: error.message,
-                    })?
+                crate::rust_interop::with_sysroot_cache(workspace, target, |root| {
+                    terrane_rust_analysis::core_rustdoc(root, target)
+                })
+                .map_err(|error| ProjectionError {
+                    message: error.message,
+                })?
             } else {
                 cached_rustdoc(
                     inputs,

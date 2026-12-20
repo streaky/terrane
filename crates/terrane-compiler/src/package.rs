@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::shared_cache::{self, Kind};
 use crate::{Diagnostic, SourceFile, Span};
 use sha2::{Digest, Sha256};
 
@@ -569,7 +569,8 @@ fn overlay_tooling_sources(
             let canonical = path.canonicalize().ok()?;
             overlays.remove(&canonical)
         });
-        if let Some(overlay) = overlay {
+        if let Some(mut overlay) = overlay {
+            overlay.package_lease = unit.source.package_lease.take();
             unit.source = overlay.with_id(unit.source.id());
         }
     }
@@ -657,15 +658,26 @@ fn compose_package_dependencies(
     let mut loaded = BTreeSet::from([root_key.clone()]);
     let mut identities = BTreeMap::from([(package.identity.clone(), root_key.clone())]);
     let mut stack = vec![(root_key, package.identity.clone())];
-    let cache_owner = package.root.clone();
+    let mut lease = None;
     compose_dependencies(
         manifest_path,
         package,
-        &cache_owner,
+        None,
+        &mut lease,
         &mut loaded,
         &mut identities,
         &mut stack,
-    )
+    )?;
+    if let Some(lease) = lease {
+        // A single shared GC lease follows the graph and its source snapshots.
+        for unit in &mut package.units {
+            unit.source.package_lease = Some(lease.clone());
+        }
+        for module in &mut package.authored_rust_modules {
+            module.source.package_lease = Some(lease.clone());
+        }
+    }
+    Ok(())
 }
 
 /// Read current tool exports without recomposing an already resolved dependency.
@@ -726,17 +738,19 @@ fn read_package_manifest(manifest_path: &Path) -> Result<ParsedManifest, Vec<Pac
 fn compose_dependencies(
     manifest_path: &Path,
     package: &mut Package,
-    cache_owner: &Path,
+    source_boundary: Option<&Path>,
+    lease: &mut Option<shared_cache::Lease>,
     loaded: &mut BTreeSet<PathBuf>,
     identities: &mut BTreeMap<String, PathBuf>,
     stack: &mut Vec<(PathBuf, String)>,
 ) -> Result<(), Vec<PackageLoadError>> {
     let dependencies = package.terrane_dependencies.clone();
     for dependency in dependencies {
-        let dependency_root = resolve_terrane_dependency(&package.root, cache_owner, &dependency)
-            .map_err(|message| {
-            vec![dependency_error(manifest_path, &dependency.name, message)]
-        })?;
+        let dependency_root =
+            resolve_terrane_dependency(&package.root, source_boundary, lease, &dependency)
+                .map_err(|message| {
+                    vec![dependency_error(manifest_path, &dependency.name, message)]
+                })?;
         let dependency_key = dependency_root
             .canonicalize()
             .unwrap_or_else(|_| dependency_root.clone());
@@ -796,7 +810,12 @@ fn compose_dependencies(
         compose_dependencies(
             &dependency_manifest,
             &mut library,
-            cache_owner,
+            if matches!(dependency.source, TerraneDependencySource::Path(_)) {
+                source_boundary
+            } else {
+                Some(&dependency_key)
+            },
+            lease,
             loaded,
             identities,
             stack,
@@ -864,17 +883,36 @@ fn dependency_error(
 
 fn resolve_terrane_dependency(
     root: &Path,
-    cache_owner: &Path,
+    source_boundary: Option<&Path>,
+    lease: &mut Option<shared_cache::Lease>,
     dependency: &TerraneDependency,
 ) -> Result<PathBuf, String> {
     let resolved = match &dependency.source {
-        TerraneDependencySource::Path(path) => root.join(path),
+        TerraneDependencySource::Path(path) => {
+            let resolved = root.join(path);
+            // A downloaded manifest must not use a relative path to load an
+            // unrelated entry from its new, shared parent directory.
+            if let Some(boundary) = source_boundary {
+                let canonical = resolved
+                    .canonicalize()
+                    .map_err(|error| format!("cannot resolve `{}`: {error}", resolved.display()))?;
+                if !canonical.starts_with(boundary) {
+                    return Err(format!(
+                        "path `{}` escapes the verified package tree",
+                        path.display()
+                    ));
+                }
+                canonical
+            } else {
+                resolved
+            }
+        }
         TerraneDependencySource::Git { url, tag } => {
             let hash = dependency
                 .hash
                 .as_deref()
                 .expect("Git dependencies are parsed with a required hash");
-            with_content_addressed_package_cache(cache_owner, hash, |temporary| {
+            with_content_addressed_package_cache(lease, hash, |temporary| {
                 clone_git_tag(url, tag, temporary)
             })?
         }
@@ -883,7 +921,7 @@ fn resolve_terrane_dependency(
                 .hash
                 .as_deref()
                 .expect("archive dependencies are parsed with a required hash");
-            with_content_addressed_package_cache(cache_owner, hash, |temporary| {
+            with_content_addressed_package_cache(lease, hash, |temporary| {
                 crate::package_archive::unpack_source_archive(url, temporary)
             })?
         }
@@ -908,40 +946,47 @@ fn resolve_terrane_dependency(
 }
 
 fn with_content_addressed_package_cache(
-    cache_owner: &Path,
+    lease: &mut Option<shared_cache::Lease>,
     hash: &str,
     stage: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<PathBuf, String> {
     let digest = hash
         .strip_prefix("sha256:")
         .expect("validated dependency hash");
-    let cache_root = cache_owner.join(".trn/packages");
-    let destination = cache_root.join(digest);
-    fs::create_dir_all(&cache_root)
-        .map_err(|error| format!("cannot create package cache: {error}"))?;
-    // Keep the lock outside the entry it protects, including invalid-entry replacement.
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(cache_root.join(format!("{digest}.lock")))
-        .map_err(|error| format!("cannot open package cache lock: {error}"))?;
-    lock.lock()
-        .map_err(|error| format!("cannot lock package cache: {error}"))?;
-    if fs::symlink_metadata(&destination)
-        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
-        && source_tree_hash(&destination)? == hash
-    {
+    if lease.is_none() {
+        *lease = Some(
+            shared_cache::lease()
+                .map_err(|error| format!("cannot retain shared package sources: {error}"))?,
+        );
+    }
+    let key = digest.as_bytes();
+    let valid = |path: &Path| {
+        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+            && hash_source_tree(path, TreeMode::Cached).is_ok_and(|actual| actual == hash)
+    };
+    let entry = shared_cache::read(Kind::Packages, key)
+        .map_err(|error| format!("cannot read shared package cache: {error}"))?;
+    let destination = entry.path().join("source");
+    if valid(&destination) {
         return Ok(destination);
     }
-    if fs::symlink_metadata(&destination).is_ok() {
-        remove_package_cache_path(&destination)?;
+    // Never upgrade a reader in place: competing misses must release their
+    // shared locks before waiting for a publisher, then check its result.
+    drop(entry);
+    let entry = shared_cache::lock(Kind::Packages, key)
+        .map_err(|error| format!("cannot lock shared package cache: {error}"))?;
+    if valid(&destination) {
+        return Ok(destination);
     }
-    let staging = unique_package_cache_stage(&cache_root, digest)?;
+    remove_package_cache_path(&destination)?;
+    let staging = entry.path().join("stage");
+    remove_package_cache_path(&staging)?;
+    fs::create_dir(&staging)
+        .map_err(|error| format!("cannot create temporary package cache: {error}"))?;
     let temporary = staging.join("source");
     let result = (|| {
         stage(&temporary)?;
-        let actual = source_tree_hash(&temporary)?;
+        let actual = hash_source_tree(&temporary, TreeMode::Staged)?;
         if actual != hash {
             return Err(format!(
                 "source hash mismatch: expected `{hash}`, found `{actual}`"
@@ -955,25 +1000,6 @@ fn with_content_addressed_package_cache(
     result?;
     cleanup?;
     Ok(destination)
-}
-
-fn unique_package_cache_stage(cache_root: &Path, digest: &str) -> Result<PathBuf, String> {
-    static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
-    for _ in 0..16 {
-        let serial = NEXT_STAGE.fetch_add(1, Ordering::Relaxed);
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let temporary =
-            cache_root.join(format!(".{digest}-{}-{serial}-{nonce}", std::process::id()));
-        match fs::create_dir(&temporary) {
-            Ok(()) => return Ok(temporary),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(format!("cannot create temporary package cache: {error}")),
-        }
-    }
-    Err("cannot allocate unique temporary package cache directory".to_owned())
 }
 
 fn remove_package_cache_path(path: &Path) -> Result<(), String> {
@@ -1143,7 +1169,23 @@ pub fn archive_library_metadata(url: &str) -> Result<(String, String), String> {
 /// Returns an error when the tree cannot be read, contains a symbolic link, or has a non-UTF-8
 /// relative path.
 pub fn source_tree_hash(root: &Path) -> Result<String, String> {
-    fn collect(root: &Path, directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    hash_source_tree(root, TreeMode::Local)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TreeMode {
+    Local,
+    Staged,
+    Cached,
+}
+
+fn hash_source_tree(root: &Path, mode: TreeMode) -> Result<String, String> {
+    fn collect(
+        root: &Path,
+        directory: &Path,
+        files: &mut Vec<PathBuf>,
+        mode: TreeMode,
+    ) -> Result<(), String> {
         let mut entries = fs::read_dir(directory)
             .map_err(|error| format!("cannot read source tree: {error}"))?
             .collect::<Result<Vec<_>, _>>()
@@ -1161,9 +1203,23 @@ pub fn source_tree_hash(root: &Path) -> Result<String, String> {
                     path.display()
                 ));
             }
+            if mode != TreeMode::Local && name.as_encoded_bytes().contains(&b'\\') {
+                return Err(format!("ambiguous package cache path `{}`", path.display()));
+            }
             if file_type.is_dir() {
                 if name != ".git" && name != ".trn" {
-                    collect(root, &path, files)?;
+                    collect(root, &path, files, mode)?;
+                } else {
+                    match mode {
+                        TreeMode::Local => {}
+                        TreeMode::Staged => remove_package_cache_path(&path)?,
+                        TreeMode::Cached => {
+                            return Err(format!(
+                                "unverified metadata in package cache `{}`",
+                                path.display()
+                            ));
+                        }
+                    }
                 }
             } else if file_type.is_file() {
                 files.push(
@@ -1171,12 +1227,17 @@ pub fn source_tree_hash(root: &Path) -> Result<String, String> {
                         .expect("walked source path is below root")
                         .to_path_buf(),
                 );
+            } else if mode != TreeMode::Local {
+                return Err(format!(
+                    "unsupported package cache entry `{}`",
+                    path.display()
+                ));
             }
         }
         Ok(())
     }
     let mut files = Vec::new();
-    collect(root, root, &mut files)?;
+    collect(root, root, &mut files, mode)?;
     files.sort();
     let mut hasher = Sha256::new();
     for relative in files {
@@ -1260,26 +1321,19 @@ fn merge_library(
         }
     }
     let prefix = dependency_mount_path(&library.identity);
+    let mut id = package.next_source_id();
     for mut unit in library.units.drain(..) {
-        let id = package.next_source_id();
         unit.relative_path = prefix.join(&unit.relative_path);
-        unit.source = SourceFile::new(
-            id,
-            unit.source.path().to_path_buf(),
-            unit.source.text().to_owned(),
-        );
+        unit.source = unit.source.with_id(id);
         package.library_source_ids.insert(id);
         package.units.push(unit);
+        id = id.saturating_add(1);
     }
     for mut module in library.authored_rust_modules.drain(..) {
-        let id = package.next_source_id();
         module.relative_path = prefix.join(&module.relative_path);
-        module.source = SourceFile::new(
-            id,
-            module.source.path().to_path_buf(),
-            module.source.text().to_owned(),
-        );
+        module.source = module.source.with_id(id);
         package.authored_rust_modules.push(module);
+        id = id.saturating_add(1);
     }
     package.dependency_roots.extend(library.dependency_roots);
     package
@@ -1832,7 +1886,7 @@ fn load_authored_rust_modules(
             Ok(text) => loaded.push(AuthoredRustModule {
                 name: name.clone(),
                 relative_path: relative_path.clone(),
-                source: SourceFile::new(source_id, path, text),
+                source: SourceFile::loaded(source_id, path, text),
             }),
             Err(error) => errors.push(PackageLoadError::unreadable(
                 path,
@@ -2247,7 +2301,7 @@ fn discover_source_units(
         match fs::read_to_string(&source_path) {
             Ok(source_text) => units.push(SourceUnit {
                 relative_path,
-                source: SourceFile::new(source_id, source_path, source_text),
+                source: SourceFile::loaded(source_id, source_path, source_text),
                 expected_namespace: Some(expected_namespace),
                 prelude,
                 role: SourceRole::Production,

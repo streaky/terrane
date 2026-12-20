@@ -10,6 +10,11 @@ pub struct SourceFile {
     text: Arc<str>,
     #[serde(skip)]
     line_starts: Arc<[usize]>,
+    #[serde(skip)]
+    pub(crate) from_disk: bool,
+    /// Keep verified dependency paths available while a loaded graph is in use.
+    #[serde(skip)]
+    pub(crate) package_lease: Option<crate::shared_cache::Lease>,
 }
 impl<'de> serde::Deserialize<'de> for SourceFile {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -34,9 +39,18 @@ impl SourceFile {
             id,
             path,
             text: text.into(),
+            from_disk: false,
             line_starts: line_starts.into(),
+            package_lease: None,
         }
     }
+    pub(crate) fn loaded(id: u32, path: PathBuf, text: String) -> Self {
+        Self {
+            from_disk: true,
+            ..Self::new(id, path, text)
+        }
+    }
+
     #[must_use]
     pub const fn id(&self) -> u32 {
         self.id
@@ -44,6 +58,10 @@ impl SourceFile {
     pub(crate) fn with_id(mut self, id: u32) -> Self {
         self.id = id;
         self
+    }
+    pub(crate) fn set_path(&mut self, path: PathBuf) {
+        self.from_disk = false;
+        self.path = path;
     }
 
     #[must_use]

@@ -12,7 +12,7 @@ pub fn is_reserved_declaration_name(text: &str) -> bool {
     RESERVED_DECLARATION_NAMES.binary_search(&text).is_ok()
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum SyntaxKind {
     CompilationUnit,
     NamespaceDeclaration,
@@ -476,5 +476,278 @@ impl SyntaxTree {
         for child in node.syntax_children() {
             Self::write_node(child, depth + 1, output);
         }
+    }
+}
+
+/// Only successful, pre-normalization parses are portable. Directory namespace
+/// checks, script mode and semantic indexes are applied afresh by the caller.
+pub(crate) mod snapshot {
+    use std::io::Read as _;
+    use std::ops::Range;
+    use std::path::Path;
+
+    use serde::{Deserialize, Serialize};
+    use sha2::{Digest, Sha256};
+    use terrane_lexer::tokens::{Attachment, Token, Trivia, TriviaKind};
+
+    use super::{Documentation, LexedSource, Span, SyntaxKind, SyntaxNode, SyntaxTree, TokenKind};
+    use crate::SourceFile;
+
+    // Don't spend another file lock, read and write on tiny inputs. Limit both
+    // individual entries and recursion independently of the shared cache GC.
+    const MIN_SOURCE: usize = 8 * 1024;
+    const MAX_ENTRY: usize = 16 * 1024 * 1024;
+    const MAX_DEPTH: usize = 96;
+
+    pub(crate) fn parse<E>(
+        source: &SourceFile,
+        canonical: Option<&Path>,
+        parse: impl FnOnce() -> Result<SyntaxTree, E>,
+    ) -> Result<SyntaxTree, E> {
+        let Some(canonical) =
+            canonical.filter(|_| (MIN_SOURCE..=MAX_ENTRY).contains(&source.text().len()))
+        else {
+            return parse();
+        };
+        let mut key = crate::cache_io::HashWriter::new();
+        key.part(crate::cache_identity::COMPILER.as_bytes());
+        key.part(source.text().as_bytes());
+        let key = key.finish_hex();
+        crate::check_batch::source_snapshot(
+            canonical,
+            "syntax.bin",
+            |path| {
+                let mut file = std::fs::File::open(path).ok()?;
+                let mut header = [0; 64];
+                file.read_exact(&mut header).ok()?;
+                if header != key.as_bytes() {
+                    return None;
+                }
+                let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+                if len > MAX_ENTRY {
+                    return None;
+                }
+                let expected = len.checked_sub(header.len())?;
+                let mut payload = Vec::with_capacity(expected);
+                file.take((expected + 1) as u64)
+                    .read_to_end(&mut payload)
+                    .ok()?;
+                if payload.len() != expected {
+                    return None;
+                }
+                let (data, checksum) = payload.split_at_checked(payload.len().checked_sub(32)?)?;
+                if Sha256::digest(data)[..] != *checksum {
+                    return None;
+                }
+                let tree = decode(source, data)?;
+                crate::compilation_progress::note("reusing file syntax", source.path().display());
+                Some(Ok(tree))
+            },
+            |path| {
+                let tree = parse()?;
+                if let Some(path) = path
+                    && let Some(bytes) = encode(&key, &tree)
+                {
+                    crate::cache_io::atomic_write(path, &bytes);
+                }
+                Ok(tree)
+            },
+        )
+    }
+
+    // Flat records avoid recursive serde deserialization and composing IDs
+    // into the cache. Tokens and trivia refer to the already validated text;
+    // don't duplicate it in each token and again in the logical line table.
+    #[derive(Serialize, Deserialize)]
+    struct Node<'a> {
+        kind: SyntaxKind,
+        span: Range<usize>,
+        tokens: Range<usize>,
+        children: usize,
+        annotations: usize,
+        modifiers: usize,
+        #[serde(borrow)]
+        documentation: Option<(&'a str, Range<usize>)>,
+        unsafe_call: bool,
+        name_override: Option<&'a str>,
+    }
+
+    fn offsets(span: Span) -> Range<usize> {
+        span.start..span.end
+    }
+
+    fn encode_node(node: &SyntaxNode, mut bytes: Vec<u8>, depth: usize) -> Option<Vec<u8>> {
+        if depth >= MAX_DEPTH || bytes.len() > MAX_ENTRY || node.interpolation_renderer {
+            return None;
+        }
+        let record = Node {
+            kind: node.kind,
+            span: offsets(node.span),
+            tokens: node.token_range.clone(),
+            children: node.children.len(),
+            annotations: node.annotation_applications.len(),
+            modifiers: node.modifier_applications.len(),
+            documentation: node
+                .documentation
+                .as_ref()
+                .map(|doc| (doc.text.as_str(), offsets(doc.body_span))),
+            unsafe_call: node.is_unsafe_call,
+            name_override: node.name_override.as_deref(),
+        };
+        bytes = postcard::to_extend(&record, bytes).ok()?;
+        for child in node
+            .children
+            .iter()
+            .chain(&node.annotation_applications)
+            .chain(&node.modifier_applications)
+        {
+            bytes = encode_node(child, bytes, depth + 1)?;
+        }
+        Some(bytes)
+    }
+
+    fn encode(key: &str, tree: &SyntaxTree) -> Option<Vec<u8>> {
+        let lexed = &tree.lexed;
+        let counts = (lexed.tokens.len(), lexed.trivia.len());
+        let mut bytes = postcard::to_extend(&counts, key.as_bytes().to_vec()).ok()?;
+        for token in &lexed.tokens {
+            bytes =
+                postcard::to_extend(&(token.kind, offsets(token.span), token.attachment), bytes)
+                    .ok()?;
+        }
+        for item in &lexed.trivia {
+            bytes = postcard::to_extend(&(item.kind, offsets(item.span)), bytes).ok()?;
+        }
+        bytes = encode_node(&tree.root, bytes, 0)?;
+        if bytes.len() + 32 > MAX_ENTRY {
+            return None;
+        }
+        let digest = Sha256::digest(&bytes[key.len()..]);
+        bytes.extend_from_slice(&digest);
+        Some(bytes)
+    }
+
+    fn take<'a, T: Deserialize<'a>>(bytes: &mut &'a [u8]) -> Option<T> {
+        let (item, rest) = postcard::take_from_bytes(bytes).ok()?;
+        *bytes = rest;
+        Some(item)
+    }
+
+    fn span(source: &SourceFile, offsets: Range<usize>) -> Option<Span> {
+        source.text().get(offsets.clone())?;
+        Some(Span::new(source.id(), offsets.start, offsets.end))
+    }
+
+    fn decode_node(
+        source: &SourceFile,
+        bytes: &mut &[u8],
+        tokens: usize,
+        depth: usize,
+        remaining_nodes: &mut usize,
+    ) -> Option<SyntaxNode> {
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let record: Node<'_> = take(bytes)?;
+        if record.tokens.start > record.tokens.end || record.tokens.end > tokens {
+            return None;
+        }
+        let mut children = |count| {
+            // Charge the full sibling group before descending into the first
+            // child, so malformed nested counts can't reserve the budget twice.
+            *remaining_nodes = remaining_nodes.checked_sub(count)?;
+            let mut nodes = Vec::with_capacity(count);
+            for _ in 0..count {
+                nodes.push(decode_node(
+                    source,
+                    bytes,
+                    tokens,
+                    depth + 1,
+                    remaining_nodes,
+                )?);
+            }
+            Some(nodes)
+        };
+        let mut node = SyntaxNode::new(
+            record.kind,
+            span(source, record.span)?,
+            record.tokens,
+            children(record.children)?,
+        );
+        node.annotation_applications = children(record.annotations)?;
+        node.modifier_applications = children(record.modifiers)?;
+        if let Some((text, range)) = record.documentation {
+            node.documentation = Some(Box::new(Documentation {
+                text: text.to_owned(),
+                body_span: span(source, range)?,
+            }));
+        }
+        node.is_unsafe_call = record.unsafe_call;
+        node.name_override = record.name_override.map(str::to_owned);
+        Some(node)
+    }
+
+    fn decode(source: &SourceFile, mut bytes: &[u8]) -> Option<SyntaxTree> {
+        let (token_count, trivia_count): (usize, usize) = take(&mut bytes)?;
+        if token_count > bytes.len() / 4 || trivia_count > bytes.len() / 3 {
+            return None;
+        }
+        let text = source.text();
+        // Trivia can overlap layout tokens. Bound the cumulative expansion
+        // even if a malformed entry repeats the same large slice many times.
+        let mut remaining_text = text.len() * 2;
+        let mut lexeme = |range: Range<usize>| {
+            let value = text.get(range.clone())?;
+            remaining_text = remaining_text.checked_sub(value.len())?;
+            Some((
+                Span::new(source.id(), range.start, range.end),
+                value.to_owned(),
+            ))
+        };
+        let mut tokens = Vec::with_capacity(token_count);
+        for _ in 0..token_count {
+            let (kind, range, attachment): (TokenKind, Range<usize>, Attachment) =
+                take(&mut bytes)?;
+            let (span, text) = lexeme(range)?;
+            tokens.push(Token {
+                kind,
+                span,
+                text,
+                attachment,
+            });
+        }
+        if tokens.last()?.kind != TokenKind::Eof {
+            return None;
+        }
+        let mut trivia = Vec::with_capacity(trivia_count);
+        for _ in 0..trivia_count {
+            let (kind, range): (TriviaKind, Range<usize>) = take(&mut bytes)?;
+            let (span, text) = lexeme(range)?;
+            trivia.push(Trivia { kind, span, text });
+        }
+        // Every node needs at least the kind, four range endpoints, three
+        // counts and three option/flag bytes.
+        let mut remaining_nodes = bytes.len() / 11;
+        let root = decode_node(source, &mut bytes, token_count, 0, &mut remaining_nodes)?;
+        if !bytes.is_empty() || root.kind != SyntaxKind::CompilationUnit {
+            return None;
+        }
+        let mut offset = 0;
+        let logical_lines = text
+            .split_inclusive('\n')
+            .map(|raw| {
+                let start = offset;
+                offset += raw.len();
+                (start, raw.trim_end_matches(['\n', '\r']).to_owned())
+            })
+            .collect();
+        Some(SyntaxTree {
+            lexed: LexedSource {
+                tokens,
+                trivia,
+                logical_lines,
+            },
+            root,
+        })
     }
 }

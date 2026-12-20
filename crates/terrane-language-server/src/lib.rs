@@ -209,7 +209,11 @@ impl Backend {
             .read()
             .await
             .get(&uri)
-            .is_none_or(|document| !Arc::ptr_eq(&document.text, &text))
+            // A sibling's package pass may have already analyzed this exact
+            // overlay and published its diagnostics while we waited.
+            .is_none_or(|document| {
+                !Arc::ptr_eq(&document.text, &text) || document.prepared_at.is_some()
+            })
         {
             return;
         }

@@ -142,6 +142,26 @@ fn base_generated_manifest(unsafe_code: UnsafeCodePolicy, role: GeneratedCrateRo
     )
 }
 
+// Distinguish only the root crate: salting RUSTFLAGS would also invalidate
+// every shared dependency.
+fn append_workspace_feature(
+    manifest: &mut String,
+    directory: &Path,
+) -> Result<(), NativeBuildError> {
+    let workspace = directory.canonicalize().map_err(|error| {
+        NativeBuildError::backend(format!("cannot identify generated workspace: {error}"))
+    })?;
+    let mut identity = crate::cache_io::HashWriter::new();
+    identity.part(workspace.as_os_str().as_encoded_bytes());
+    let feature = format!("terrane-workspace-{}", identity.finish_hex());
+    writeln!(
+        manifest,
+        "\n[features]\ndefault = [\"{feature}\"]\n{feature} = []"
+    )
+    .expect("writing to a string cannot fail");
+    Ok(())
+}
+
 fn append_build_profiles(manifest: &mut String, panic: crate::PanicProfile) {
     if panic == crate::PanicProfile::Abort {
         manifest.push_str("\n[profile.dev]\npanic = \"abort\"\n");
@@ -248,6 +268,7 @@ pub fn write_generated_crate(
     if options.artifact == crate::ArtifactKind::DynamicLibrary {
         manifest.push_str("\n[lib]\ncrate-type = [\"cdylib\"]\n");
     }
+    append_workspace_feature(&mut manifest, directory)?;
     append_build_profiles(&mut manifest, options.panic);
     manifest.push_str("\n[workspace]\n");
     write_if_changed(&directory.join("Cargo.toml"), manifest.as_bytes()).map_err(|error| {
@@ -459,9 +480,43 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
     )
 }
 
+/// Cargo owns intermediate fingerprints and its build-directory lock. The
+/// shared lease prevents removal while Cargo is running. Keep the executable
+/// target directory local and never give a sandbox access to another graph.
+fn intermediate_directory(
+    root: &Path,
+    compilation: &crate::Compilation,
+    contained: bool,
+) -> std::io::Result<(crate::shared_cache::Entry, std::path::PathBuf)> {
+    use crate::shared_cache::{self, Kind};
+    let mut identity = crate::cache_io::HashWriter::new();
+    identity.part(crate::BUILD_TOOLCHAIN.as_bytes());
+    identity.part(if contained { b"contained" } else { b"host" });
+    if let Some(graph) = compilation.native_dependency_identity() {
+        identity.part(graph.as_bytes());
+    } else if !compilation.rust_dependencies.is_empty() {
+        identity.part(root.as_os_str().as_encoded_bytes());
+    }
+    // A workspace-supplied Cargo config can replace registry sources or
+    // compiler commands independently of the package manifest.
+    for ancestor in root.ancestors() {
+        for config in [".cargo/config.toml", ".cargo/config"] {
+            let path = ancestor.join(config);
+            if path.is_file() {
+                identity.part(path.as_os_str().as_encoded_bytes());
+                identity.part(&fs::read(path)?);
+            }
+        }
+    }
+    let entry = shared_cache::read(Kind::Native, identity.finish_hex().as_bytes())?;
+    let path = entry.build_directory()?;
+    Ok((entry, path))
+}
+
 /// Prepare a native Cargo process using the same fetch, containment and toolchain
 /// policy for ordinary artifacts and host-side consumer executables.
 /// The caller must hold the role's workspace lock when this crate is shared.
+/// Keep the returned cache lease alive through the command's completion.
 ///
 /// # Errors
 ///
@@ -471,7 +526,7 @@ pub fn prepare_cargo_command(
     target_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
-) -> Result<Command, NativeBuildError> {
+) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
     let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
     let containment = compilation.dependency_containment;
     let contained = has_rust_dependencies
@@ -503,6 +558,10 @@ pub fn prepare_cargo_command(
             "cannot canonicalize Cargo target directory: {error}"
         ))
     })?;
+    let (lease, intermediates) =
+        intermediate_directory(&root, compilation, contained).map_err(|error| {
+            NativeBuildError::backend(format!("cannot access native build cache: {error}"))
+        })?;
     let mut cargo = if contained {
         let mut command = Command::new("bwrap");
         command
@@ -525,6 +584,9 @@ pub fn prepare_cargo_command(
             .arg("--bind")
             .arg(&target)
             .arg(&target)
+            .arg("--bind")
+            .arg(&intermediates)
+            .arg(&intermediates)
             .args(["--", "cargo"]);
         command
     } else {
@@ -532,8 +594,11 @@ pub fn prepare_cargo_command(
     };
     crate::rust_interop::configure_cargo_command(&mut cargo);
     configure_generated_toolchain(&mut cargo, crate_dir);
-    cargo.current_dir(&root).env("CARGO_TARGET_DIR", target);
-    Ok(cargo)
+    cargo
+        .current_dir(&root)
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", intermediates);
+    Ok((cargo, lease))
 }
 
 fn prepare_locked_workspace(

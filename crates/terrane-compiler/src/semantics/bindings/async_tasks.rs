@@ -928,12 +928,12 @@ pub(in crate::semantics) fn synchronize_execution_requirements(package: &mut Sem
         })
         .collect::<BTreeMap<_, _>>();
     for unit in &mut package.units {
-        for contract in unit
-            .function_aliases
-            .values_mut()
-            .chain(unit.function_contracts_by_span.values_mut())
-        {
-            if let Some((transferability, requirements)) = contracts.get(&span_key(contract.span)) {
+        for (key, contract) in &mut unit.function_contracts_by_span {
+            if let Some((transferability, requirements)) = contracts.get(key)
+                && (contract.task_transferability != *transferability
+                    || contract.execution_requirements != *requirements)
+            {
+                let contract = std::sync::Arc::make_mut(contract);
                 contract.task_transferability = *transferability;
                 contract.execution_requirements = *requirements;
             }

@@ -28,6 +28,7 @@ pub mod provenance;
 pub mod rust_interop;
 pub mod rust_ir;
 pub mod semantics;
+pub mod shared_cache;
 pub mod source;
 pub mod syntax;
 pub mod testing;
