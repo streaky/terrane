@@ -1097,7 +1097,6 @@ pub(crate) struct BindingStorage<'a> {
     aliases: HashMap<Span, Vec<&'a TypedBinding>>,
     exclusive_owners: HashSet<Span>,
     replacements: HashSet<Span>,
-    uncertain_reads: HashSet<Span>,
 }
 
 impl<'a> BindingStorage<'a> {
@@ -1133,24 +1132,12 @@ impl<'a> BindingStorage<'a> {
                 (slot == canonical(previous)).then_some(slot)
             })
             .collect();
-        let uncertain_reads = unit
-            .flow_availability
-            .iter()
-            .filter_map(|(key, availability)| {
-                if *availability != super::model::FlowAvailability::MayBeUnassigned {
-                    return None;
-                }
-                let &slot = unit.flow_binding_ids.get(key)?;
-                ((key.1, key.2) != (slot.start, slot.end)).then_some(slot)
-            })
-            .collect();
         Self {
             unit,
             flow_slots,
             aliases,
             exclusive_owners,
             replacements,
-            uncertain_reads,
         }
     }
 
@@ -1176,14 +1163,28 @@ impl<'a> BindingStorage<'a> {
     pub(crate) fn has_conditional_update(&self, slot: Span) -> bool {
         self.unit.mutations.conditional_updates.contains(&slot)
     }
+}
 
+impl SemanticUnit {
     pub(crate) fn may_be_unassigned(&self, slot: Span, hoisted: bool) -> bool {
+        let uncertain_reads = self.uncertain_reads.get_or_init(|| {
+            self.flow_availability
+                .iter()
+                .filter_map(|(key, availability)| {
+                    if *availability != super::model::FlowAvailability::MayBeUnassigned {
+                        return None;
+                    }
+                    let &slot = self.flow_binding_ids.get(key)?;
+                    ((key.1, key.2) != (slot.start, slot.end)).then_some(slot)
+                })
+                .collect()
+        });
         // An inline declaration initializes its slot before it can be captured.
-        self.uncertain_reads.contains(&slot)
+        uncertain_reads.contains(&slot)
             || (hoisted
-                && self.unit.flow_availability.get(&span_key(slot))
+                && self.flow_availability.get(&span_key(slot))
                     == Some(&super::model::FlowAvailability::MayBeUnassigned)
-                && self.unit.flow_binding_ids.get(&span_key(slot)) == Some(&slot))
+                && self.flow_binding_ids.get(&span_key(slot)) == Some(&slot))
     }
 }
 

@@ -46,10 +46,10 @@ security:
       detail: Resolves the initial grant and tests the selected package manifest before preparing snapshots.
     - path: crates/terrane-compiler/src/tooling/navigation.rs
       role: enforcement
-      detail: Prepares impact test tiers with the captured manifest and its existing consumer permission, never a client-supplied grant or a separate suite.
+      detail: Adds tests to the captured package and dependency graph with its original consumer permission, never a client-supplied grant or a separate suite.
     - path: crates/terrane-language-server/src/navigation/calls.rs
       role: dependency
-      detail: Reuses only open dependant contexts and refreshes each through normal document preparation.
+      detail: Checks the retained call item before refreshing an anchor and rechecks the production scope of open dependants after refresh.
     - path: .omp/lsp.json
       role: dependency
       detail: Opts this development checkout into workspace-scoped consumer execution.
@@ -62,6 +62,9 @@ security:
     - path: editors/vscode/tests/extension.test.js
       role: evidence
       detail: Exercises executable selection and refusal of untrusted relative paths, not VS Code's own settings filtering.
+    - path: crates/terrane-language-server/tests/protocol/freshness.rs
+      role: evidence
+      detail: Verifies that an unrelated hierarchy anchor cannot trigger another package's consumer and that refreshed test tiers do not contribute production dependants.
     - path: crates/terrane-language-server/src/lib.rs
       role: dependency
       detail: Resolves canonical manifests and shares fresh snapshots only within the owning manifest and source tier. The nested_overlays_keep_their_consumer_owner test queues overlapping packages with execution granted only to the nested one and checks refresh after closing an overlay.

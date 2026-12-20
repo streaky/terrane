@@ -961,7 +961,8 @@ fn semantic_queries_share_a_snapshot_and_report_partial_batches() {
          "sources":[{"uri":uri,"text":text}],"options":{"semantic":true}},
         {"schema_version":"1.0","request_id":"status","operation":"analysis-status","snapshot_id":"$last"},
         {"schema_version":"1.0","request_id":"batch","operation":"batch-query","snapshot_id":"$last",
-         "items":[{"id":"callee","uri":uri,"offset":selected},{"id":"invalid","uri":uri,"offset":text.len()+1}],
+         "items":[{"id":"negative","uri":uri,"offset":-1},{"id":"invalid","uri":uri,"offset":text.len()+1},
+                  {"id":"callee","uri":uri,"offset":selected}],
          "diagnostics":[uri,uri]},
         at("prepare-call-hierarchy", selected),
         at("incoming-calls", selected),
@@ -993,8 +994,11 @@ fn semantic_queries_share_a_snapshot_and_report_partial_batches() {
         .collect::<Vec<_>>();
     assert_eq!(results[1]["state"], "ready");
     assert_eq!(results[2]["complete"], false);
+    assert_eq!(results[2]["items"][0]["id"], "negative");
+    assert_eq!(results[2]["items"][0]["error"]["code"], "invalid-position");
+    assert_eq!(results[2]["items"][0]["complete"], false);
     assert_eq!(
-        results[2]["items"][0]["references"]["known"][0]["span"]["start"],
+        results[2]["items"][2]["references"]["known"][0]["span"]["start"],
         text.rfind("take").unwrap()
     );
     assert_eq!(results[2]["items"][1]["error"]["code"], "invalid-position");

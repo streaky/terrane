@@ -236,6 +236,14 @@ impl<'a> Site<'a> {
                     "This by-value use can move the binding's current value: it is the last use on this path.",
                 )
             }
+            DestinationRead::CallableClone(reuse) => {
+                let reason = "This by-value use clones the callable carrier.";
+                let explanation = reuse.map_or_else(
+                    || reason.to_owned(),
+                    |witness| format!("{reason} {}", self.preservation_reason(witness, add)),
+                );
+                return Some(("clone", explanation));
+            }
             DestinationRead::RequiredTransfer => (
                 "move",
                 "This owned destination requires the original payload; the storage cannot supply a snapshot.",
@@ -493,6 +501,41 @@ mod tests {
             witness(cloned, "binding"),
             twice.find("item string").unwrap()
         );
+    }
+
+    #[test]
+    fn callable_carriers_clone_even_on_last_use() {
+        let text =
+            include_str!("../../../../tests/conformance/run/shared-capture-invocation/case.trn");
+        let answers = explain(text, &["invoke; method", "invoke; write"]);
+        assert_eq!(answers[0].action, "clone");
+        assert_eq!(
+            witness(&answers[0], "binding"),
+            text.find("method =").unwrap()
+        );
+        assert_eq!(answers[1].action, "clone");
+        assert_eq!(
+            witness(&answers[1], "later-read"),
+            text.rfind("write").unwrap()
+        );
+    }
+
+    #[test]
+    fn adapter_clones_but_invocation_consumes() {
+        let text = "namespace app\nfunction main;\n    shared = function int;\n        return 1\n    once consuming function to int = shared\n    print; (once;)\n";
+        let answers = explain(text, &["= shared", "(once"]);
+        assert_eq!(answers[0].action, "clone");
+        assert_eq!(answers[1].action, "move");
+    }
+
+    #[test]
+    fn uncertain_storage_does_not_change_other_reads() {
+        let text = "namespace app\nfunction take; text string, flag bool\n    print; text, flag\nfunction choose; flag bool\n    if flag\n        item = 'abc'\n    take; item, flag\n    other = 'def'\n    take; other, flag\n";
+        let answers = explain(text, &["item, flag", "take; item", "take; other"]);
+        assert_eq!(answers[0].action, "copy");
+        assert_eq!(answers[1].action, "value-read");
+        assert!(answers[1].reason.contains("slot"));
+        assert_eq!(answers[2].action, "move");
     }
 
     #[test]

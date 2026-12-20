@@ -1,4 +1,4 @@
-use super::{Backend, Query, failure, indexed_range};
+use super::{Backend, Document, Query, failure, indexed_offset, indexed_range};
 use crate::status::Trace;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -16,7 +16,7 @@ use tower_lsp_server::ls_types::{
 /// A library declaration reached from an application must expand in the
 /// application's graph, even if the library file has never been opened.
 #[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Context {
     anchor: Uri,
     snapshot_id: String,
@@ -61,15 +61,14 @@ impl Query {
         Ok(selected)
     }
 
-    fn checked_item(&self, context: &Context, item: &CallHierarchyItem) -> Result<CallItem> {
-        if self.id() != context.snapshot_id {
-            return Err(Error::content_modified());
-        }
-        let offset = self
-            .offset(item.uri.as_str(), item.selection_range.start)
-            .map_err(|error| failure(&error))?;
-        let fact = self
-            .engine()?
+    fn checked_item(&self, identity: &str, item: &CallHierarchyItem) -> Result<CallItem> {
+        let engine = self.engine()?;
+        let source = engine
+            .exact_snapshot_source(self.id(), item.uri.as_str())
+            .ok_or_else(Error::content_modified)?;
+        let offset = indexed_offset(source, item.selection_range.start, &self.encoding)
+            .ok_or_else(Error::content_modified)?;
+        let fact = engine
             .call_item_cancellable(self.id(), item.uri.as_str(), offset, || {
                 self.trace.canceled()
             })
@@ -77,9 +76,9 @@ impl Query {
         let Availability::Known(selected) = fact else {
             return Err(Error::content_modified());
         };
-        if selected.identity != context.identity
-            || selected.selection.span.start != offset
+        if selected.identity != identity
             || selected.selection.uri != item.uri.as_str()
+            || item_for(source, &selected, &self.encoding)? != *item
         {
             return Err(Error::content_modified());
         }
@@ -103,7 +102,47 @@ fn context_for(item: &mut CallHierarchyItem) -> Result<Context> {
     serde_json::from_value(data).map_err(|error| Error::invalid_params(error.to_string()))
 }
 
+fn production_package(doc: &Document) -> bool {
+    doc.status
+        .as_deref()
+        .and_then(|status| status.as_ref().ok())
+        .is_some_and(|status| status.scope.tier.is_none() && status.scope.manifest.is_some())
+}
+
 impl Backend {
+    async fn hierarchy_target(
+        &self,
+        context: Context,
+        item: CallHierarchyItem,
+        trace: Arc<Trace>,
+    ) -> Result<(Query, CallItem)> {
+        // A client-supplied anchor is not a request to prepare that package.
+        // Validate the selection against retained facts before refreshing.
+        let Context {
+            anchor,
+            snapshot_id,
+            identity,
+        } = context;
+        let document = self
+            .documents
+            .read()
+            .await
+            .get(&anchor)
+            .filter(|doc| doc.view.is_some() && doc.snapshot_id == snapshot_id)
+            .cloned()
+            .ok_or_else(Error::content_modified)?;
+        let retained = self.query(anchor.clone(), document, trace.clone());
+        trace.phase("resolving-target");
+        let target = self
+            .query_worker(move || retained.checked_item(&identity, &item))
+            .await?;
+        let query = self.current(&anchor, None, trace).await?;
+        if query.id() != snapshot_id {
+            return Err(Error::content_modified());
+        }
+        Ok((query, target))
+    }
+
     pub(crate) async fn prepare_calls(
         &self,
         params: CallHierarchyPrepareParams,
@@ -149,11 +188,7 @@ impl Backend {
             documents
                 .iter()
                 .filter_map(|(uri, doc)| {
-                    let status = doc.status.as_deref()?.as_ref().ok()?;
-                    if doc.snapshot_id == root.id()
-                        || status.scope.tier.is_some()
-                        || status.scope.manifest.is_none()
-                    {
+                    if doc.snapshot_id == root.id() || !production_package(doc) {
                         return None;
                     }
                     let engine = doc.view.as_ref()?;
@@ -167,7 +202,7 @@ impl Backend {
         let mut visited = BTreeSet::new();
         let mut views = Vec::new();
         for (id, anchor) in candidates {
-            if !visited.insert(id) {
+            if visited.contains(&id) {
                 continue;
             }
             trace.phase("checking-dependants");
@@ -176,11 +211,12 @@ impl Backend {
                 .await
                 .ok_or_else(Error::content_modified)?;
             if doc.snapshot_id != root.id()
-                && doc
-                    .view
-                    .as_ref()
-                    .is_none_or(|view| view.is_dependency_source(&doc.snapshot_id, &target.uri))
+                && doc.view.as_ref().is_none_or(|view| {
+                    production_package(&doc)
+                        && view.is_dependency_source(&doc.snapshot_id, &target.uri)
+                })
             {
+                visited.insert(id);
                 if let Some(view) = doc.view.as_ref() {
                     let original = root
                         .engine()?
@@ -210,12 +246,8 @@ impl Backend {
             "Find incoming calls",
             params.work_done_progress_params.work_done_token,
             |trace| async move {
-                let query = self.current(&context.anchor, None, trace.clone()).await?;
-                trace.phase("resolving-target");
-                let target = self
-                    .run(query.clone(), move |query| {
-                        query.checked_item(&context, &params.item)
-                    })
+                let (query, target) = self
+                    .hierarchy_target(context, params.item, trace.clone())
                     .await?;
                 let others = self.dependants(&query, &target.selection, &trace).await?;
                 self.run(query, move |root| {
@@ -265,10 +297,10 @@ impl Backend {
             "Find outgoing calls",
             params.work_done_progress_params.work_done_token,
             |trace| async move {
-                let query = self.current(&context.anchor, None, trace).await?;
+                let (query, target) = self.hierarchy_target(context, params.item, trace).await?;
                 self.run(query, move |query| {
                     query.trace.phase("finding-callees");
-                    let selected = query.checked_item(&context, &params.item)?.selection;
+                    let selected = target.selection;
                     let calls = query.engine()?.outgoing_calls_cancellable(
                         query.id(),
                         &selected.uri,

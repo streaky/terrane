@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Availability, DiagnosticProjection, Location, ParsedDocument, ProtocolError, PublicSpan,
-    SemanticTarget, Snapshot, ToolingEngine, declaration_location, is_error, node_text,
-    project_diagnostic, projected_interfaces, resolve_name_span, semantic_fact_unavailable,
-    target_at,
+    SemanticTarget, Snapshot, ToolingEngine, calls, declaration_location, is_error, is_member_span,
+    node_text, project_diagnostic, projected_interfaces, resolve_name_span, selected_invocation,
+    semantic_fact_unavailable, target_at,
 };
 use crate::Span;
 use crate::syntax::{SyntaxKind, SyntaxNode};
@@ -20,6 +20,7 @@ pub const MAX_BATCH_LOCATIONS: usize = 16_384;
 pub struct BatchItem {
     pub id: String,
     pub uri: String,
+    #[serde(deserialize_with = "batch_offset")]
     pub offset: usize,
     #[serde(default)]
     pub definition: bool,
@@ -27,6 +28,16 @@ pub struct BatchItem {
     pub references: bool,
     #[serde(default)]
     pub include_declaration: bool,
+}
+
+// Numeric offsets outside the host's range cannot point into a source. Keep
+// them out of range so normal per-item validation reports invalid-position
+// rather than rejecting the entire wire request (including its diagnostics).
+fn batch_offset<'de, D: serde::Deserializer<'de>>(input: D) -> Result<usize, D::Error> {
+    Ok(serde_json::Number::deserialize(input)?
+        .as_u64()
+        .and_then(|value| usize::try_from(value).ok())
+        .unwrap_or(usize::MAX))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -60,35 +71,83 @@ fn checkpoint(cancelled: &dyn Fn() -> bool) -> Result<(), ProtocolError> {
     }
 }
 
-/// Keep only source spans, not cloned trees or resolved contracts. Identity is
-/// checked again against the owning snapshot, even for an alias spelling.
+/// Index checked invocations by declaration, not spelling. For unselected
+/// names only imports and member selectors need syntax context; retain a
+/// compact child path to those parents, never a second syntax tree.
 #[derive(Debug, Default)]
 pub(super) struct ReferenceIndex {
     names: HashMap<Box<str>, Vec<Span>>,
+    invocations: HashMap<Span, Vec<Span>>,
+    parents: HashMap<Span, Box<[usize]>>,
     aliases: HashMap<Box<str>, Vec<Box<str>>>,
     uris: HashMap<u32, String>,
 }
 
-impl ReferenceIndex {
+struct Indexer<'a> {
+    document: &'a ParsedDocument,
+    semantic: &'a crate::SemanticPackage,
+    unit: &'a crate::SemanticUnit,
+    cancelled: &'a dyn Fn() -> bool,
+    path: Vec<usize>,
+    index: &'a mut ReferenceIndex,
+}
+
+impl Indexer<'_> {
     fn visit(
         &mut self,
-        document: &ParsedDocument,
         node: &SyntaxNode,
-        cancelled: &dyn Fn() -> bool,
+        enclosing_site: Option<Span>,
     ) -> Result<(), ProtocolError> {
-        checkpoint(cancelled)?;
-        if node.kind == SyntaxKind::Name && node.name_override.is_none() {
-            let name = node_text(&document.source, node);
-            if let Some(spans) = self.names.get_mut(name) {
-                spans.push(node.span);
-            } else {
-                self.names.insert(name.into(), vec![node.span]);
+        checkpoint(self.cancelled)?;
+        let selected = if node.kind == SyntaxKind::CallExpression {
+            selected_invocation(self.semantic, self.unit, node).map(|function| {
+                let site = calls::callee_span(node);
+                self.index
+                    .invocations
+                    .entry(function.span)
+                    .or_default()
+                    .push(site);
+                site
+            })
+        } else {
+            enclosing_site
+        };
+        for (index, child) in node.syntax_children().enumerate() {
+            if child.kind == SyntaxKind::Name
+                && child.name_override.is_none()
+                && Some(child.span) != selected
+            {
+                let name = node_text(&self.document.source, child);
+                if let Some(spans) = self.index.names.get_mut(name) {
+                    spans.push(child.span);
+                } else {
+                    self.index.names.insert(name.into(), vec![child.span]);
+                }
+                if node.kind == SyntaxKind::ObjectImport || is_member_span(node, child.span) {
+                    self.index
+                        .parents
+                        .insert(child.span, self.path.as_slice().into());
+                }
             }
-        }
-        for child in node.syntax_children() {
-            self.visit(document, child, cancelled)?;
+            self.path.push(index);
+            self.visit(child, selected)?;
+            self.path.pop();
         }
         Ok(())
+    }
+}
+
+impl ReferenceIndex {
+    fn parent<'a>(&self, document: &'a ParsedDocument, span: Span) -> Option<&'a SyntaxNode> {
+        self.parents
+            .get(&span)?
+            .iter()
+            .try_fold(&document.tree.root, |parent, &index| {
+                parent
+                    .children
+                    .get(index)
+                    .or_else(|| parent.syntax_children().nth(index))
+            })
     }
 
     fn build(
@@ -97,16 +156,24 @@ impl ReferenceIndex {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, ProtocolError> {
         let mut index = Self::default();
-        let visible: HashSet<_> = semantic
+        let visible: HashMap<_, _> = semantic
             .units
             .iter()
             .filter(|unit| !unit.source_path.starts_with("<terrane>"))
-            .map(|unit| unit.source.id())
+            .map(|unit| (unit.source.id(), unit))
             .collect();
         for (uri, document) in &snapshot.documents {
-            if visible.contains(&document.source.id()) {
+            if let Some(unit) = visible.get(&document.source.id()) {
                 index.uris.insert(document.source.id(), uri.clone());
-                index.visit(document, &document.tree.root, cancelled)?;
+                Indexer {
+                    document,
+                    semantic,
+                    unit,
+                    cancelled,
+                    path: Vec::new(),
+                    index: &mut index,
+                }
+                .visit(&document.tree.root, None)?;
             }
         }
         // Most scope entries are ordinary declarations. Retain only alternate
@@ -244,10 +311,23 @@ impl Plan {
         let Some(semantic) = &snapshot.semantic else {
             return Ok(hits);
         };
-        let index = snapshot
-            .reference_index
-            .get_or_build(|| ReferenceIndex::build(snapshot, semantic, cancelled))?;
+        let index = snapshot.reference_index.get_or_build(cancelled, || {
+            ReferenceIndex::build(snapshot, semantic, cancelled)
+        })?;
         checkpoint(cancelled)?;
+        for target in &self.targets {
+            let (Some(rank), Some(function)) = (target.first_reference, target.function) else {
+                continue;
+            };
+            if let Some(sites) = index.invocations.get(&function) {
+                for &span in sites {
+                    checkpoint(cancelled)?;
+                    if include(span) {
+                        hits.insert((rank, &index.uris[&span.file], span.start, span.end), limit);
+                    }
+                }
+            }
+        }
         for spelling in self.spellings(index) {
             let Some(candidates) = index.names.get(spelling) else {
                 continue;
@@ -258,7 +338,9 @@ impl Plan {
                     continue;
                 }
                 let document = &snapshot.documents[&index.uris[&span.file]];
-                let Some(candidate) = resolve_name_span(snapshot, document, span) else {
+                let Some(candidate) =
+                    resolve_name_span(snapshot, document, span, index.parent(document, span))
+                else {
                     continue;
                 };
                 let Some(ids) = self.identities.get(&candidate.identity) else {
@@ -611,6 +693,144 @@ mod tests {
             panic!("expected references, got {answer:?}");
         };
         locations
+    }
+
+    #[test]
+    fn safe_and_unsafe_uses_select_distinct_declarations() {
+        let text =
+            include_str!("../../../../tests/conformance/run/unsafe-declaration-contracts/case.trn");
+        let (engine, snapshot) = open(&[(URI, text)]);
+        let positions = text
+            .match_indices("choose")
+            .map(|(offset, _)| offset)
+            .collect::<Vec<_>>();
+        let (declarations, uses) = positions.split_at(4);
+        assert_eq!(uses.len(), 4);
+        let items = uses
+            .iter()
+            .map(|&at| item("call", URI, at))
+            .collect::<Vec<_>>();
+        let batch = engine.batch_query(&snapshot, &items, &[], None).unwrap();
+        for ((&declaration, &site), answer) in declarations.iter().zip(uses).zip(&batch.items) {
+            let Availability::Known(definition) = engine.definition(&snapshot, URI, site).unwrap()
+            else {
+                panic!("no definition for {site}: {batch:?}")
+            };
+            assert_eq!(definition.span.start, declaration);
+            assert_eq!(answer.definition, Some(Availability::Known(definition)));
+            let references = known(answer);
+            assert_eq!(references.len(), 1);
+            assert_eq!(references[0].span.start, site);
+            assert_eq!(
+                engine
+                    .reference_locations(&snapshot, URI, declaration, false, || false)
+                    .unwrap(),
+                Availability::Known(references.to_vec())
+            );
+            let Availability::Known(incoming) =
+                engine.incoming_calls(&snapshot, URI, site).unwrap()
+            else {
+                panic!("no hierarchy at {site}")
+            };
+            assert_eq!(incoming[0].sites, references);
+        }
+    }
+
+    #[test]
+    fn reference_budgets_at_zero_default_and_maximum() {
+        let text = format!(
+            "namespace app\nfunction main;\n    value = 1\n{}",
+            "    print; value\n".repeat(64)
+        );
+        let (engine, snapshot) = open(&[(URI, &text)]);
+        let target = item("local", URI, text.find("value").unwrap());
+        let mut items = vec![target; MAX_BATCH_ITEMS];
+        let zero = engine
+            .batch_query(&snapshot, &items[..1], &[], Some(0))
+            .unwrap();
+        assert!(!zero.complete && !zero.items[0].complete);
+        assert_eq!(zero.items[0].references, None);
+        let exact = engine
+            .batch_query(&snapshot, &items[..64], &[], None)
+            .unwrap();
+        assert!(exact.complete);
+        assert_eq!(
+            known(&exact.items[63])[63].span.start,
+            text.rfind("value").unwrap()
+        );
+        let over = engine
+            .batch_query(&snapshot, &items[..65], &[], None)
+            .unwrap();
+        assert_eq!(over.items[..64], exact.items);
+        assert!(!over.complete && !over.items[64].complete);
+        assert_eq!(over.items[64].references, None);
+        let full = engine
+            .batch_query(&snapshot, &items, &[], Some(MAX_BATCH_LOCATIONS))
+            .unwrap();
+        assert!(full.complete);
+        assert_eq!(known(&full.items[255]).len(), 64);
+        items[255].include_declaration = true;
+        let over = engine
+            .batch_query(&snapshot, &items, &[], Some(MAX_BATCH_LOCATIONS))
+            .unwrap();
+        assert!(!over.complete && !over.items[255].complete);
+        assert_eq!(
+            known(&over.items[255])[0].span.start,
+            text.find("value").unwrap()
+        );
+        assert_eq!(
+            &known(&over.items[255])[1..],
+            &known(&full.items[255])[..63]
+        );
+        items.push(item("overflow", URI, 0));
+        assert_eq!(
+            engine
+                .batch_query(&snapshot, &items, &[], None)
+                .unwrap_err()
+                .code,
+            "invalid-batch"
+        );
+    }
+
+    #[test]
+    fn diagnostics_budget_is_global_and_independent() {
+        let (mut engine, snapshot) = open(&[
+            (URI, "namespace app\nfunction main;\n    _ = missing\n"),
+            (LIB, "namespace library\n"),
+        ]);
+        let selected = engine.snapshots.get_mut(&snapshot).unwrap();
+        let documents = &mut std::sync::Arc::get_mut(selected).unwrap().documents;
+        let errors = &mut documents.get_mut(URI).unwrap().diagnostics;
+        // Duplicate a real diagnostic rather than checking thousands of bogus declarations.
+        let diagnostic = errors[0].clone();
+        errors.resize(MAX_BATCH_LOCATIONS, diagnostic.clone());
+        documents.get_mut(LIB).unwrap().diagnostics = vec![diagnostic];
+        let mut inputs = vec![URI.to_owned(); MAX_BATCH_ITEMS];
+        let exact = engine
+            .batch_query(&snapshot, &[], &inputs, Some(0))
+            .unwrap();
+        assert!(exact.complete);
+        assert_eq!(exact.diagnostics.len(), 1);
+        assert_eq!(exact.diagnostics[0].diagnostics.len(), MAX_BATCH_LOCATIONS);
+        inputs[255] = LIB.to_owned();
+        let over = engine
+            .batch_query(&snapshot, &[], &inputs, Some(0))
+            .unwrap();
+        assert!(!over.complete);
+        assert_eq!(over.diagnostics[0], exact.diagnostics[0]);
+        assert_eq!(
+            over.diagnostics[1].error.as_ref().unwrap().code,
+            "diagnostic-limit"
+        );
+        assert_eq!(over.diagnostics[1].diagnostics.len(), 0);
+        inputs.push(LIB.to_owned());
+        assert_eq!(
+            engine
+                .batch_query(&snapshot, &[], &inputs, None)
+                .unwrap_err()
+                .code,
+            "invalid-batch"
+        );
     }
 
     #[test]

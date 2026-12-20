@@ -183,7 +183,9 @@ both. `include_declaration` defaults to false. The following request can follow
 Answers retain input order and IDs. Read `error` and `complete` on each answer
 before using its availability-tagged `definition` and `references`. Only a
 complete `{"known":[]}` establishes zero references in this graph. An invalid
-position or unrelated URI does not discard other items. Diagnostics are grouped
+position (including a negative byte offset) or unrelated URI does not discard
+other items. Invocation names follow the checked overload, including the
+distinction between safe and unsafe functions. Diagnostics are grouped
 once per distinct source, including on blocked snapshots. `limit` budgets
 reference locations across items in order (default 4096, maximum 16384). A
 truncated item is incomplete and may omit references if none fit. Diagnostics
@@ -205,12 +207,16 @@ snapshots. All locations refer to captured source, not subsequent disk contents.
   proof of a native allocation. A use without sufficient evidence is not guessed.
 - `change-impact` returns `analysis`, the availability-tagged `impact`, separate
   `test_tiers` and `complete`. Callers have distances; a candidate test has one
-  shortest checked path from test to target. `non_call_references`,
+  shortest checked path from test to target. `unscoped_calls` (`unscopedCalls`
+  in LSP) lists invocations such as global initializers with no enclosing
+  callable. They are not synthetic callers. `non_call_references`,
   `possible_calls` and `possible_implementations` are separate from direct
   edges. Read `limitations` even on a complete search. Evidence is bounded to
   10000 entries per graph, including path nodes. Production packages inspect
-  their own test roots by default, using current test files and the snapshot's
-  consumer permission; no test is run. `include_tests: false` skips those reads.
+  their own test roots by default, using current test files, the captured
+  production and dependency sources, and the original consumer permission.
+  Reopen the snapshot to pick up dependency changes. No test is run.
+  `include_tests: false` skips test reads.
   An empty, skipped or blocked tier is distinguished from a ready tier with no
   matches. A separate suite needs its own package context. External harnesses,
   unopened applications and unproved dispatch paths can add further impact.
@@ -406,6 +412,14 @@ version and snapshot information, blocker/error, active `queries` and the
 `lastQuery` timing and outcome. `refreshDue` means an external-input check is
 due, not that the document is invalid. A client timeout is not evidence of
 failed preparation. Request cancellation stops that waiter, not the shared pass.
+When too many requests are outstanding, additional ordinary requests can
+return `Server busy` (`-32000`). Wait for outstanding work before retrying.
+Status, cancellation and batches with `waitMs: 0` have reserved capacity.
+Read `state` independently of `lastQuery.outcome`: `completed` describes a
+successful RPC, including a pending or unavailable answer. A document can
+already be `ready` while a query or its shared preparation finishes publishing.
+An edit anywhere in the open overlays can conservatively make that view stale.
+Progress describes phases, not a measured percentage or a trace of every wait.
 
 `terrane/batchQuery` uses one open `textDocument` as its context. It takes the
 same items as `batch-query` with a negotiated LSP `position` instead of `offset`,
@@ -414,7 +428,11 @@ expected open `version` on the anchor and individual items. `diagnostics` is an
 array of URIs. Set `waitMs` to bound the preparation wait; zero starts or joins
 the refresh and returns promptly. A response with `status` and no `items` is
 not a search result. Recheck the state before retrying. An obsolete anchor
-version returns `ContentModified`; an obsolete item has `stale-version`.
+version returns `ContentModified`, including while preparation is pending or
+failed. An item version must match the exact open URI and captured text, not
+just an alias of the same file. Mismatches report `stale-version` on that item.
+Rename rejects a superseded preview with `ContentModified` instead of
+returning edits for old bytes.
 
 `terrane/explainOwnership` and `terrane/changeImpact` take `textDocument`,
 `position` and optional `version`. Read `explanation` or `impact` respectively.
@@ -425,7 +443,10 @@ target as a dependency, not every directory in a workspace. Standard
 `textDocument/prepareCallHierarchy` items carry opaque `data`: pass it unchanged
 to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`. Prepare again
 after `ContentModified`. References, hierarchy, batch, impact and explanation
-accept `workDoneToken` for phase progress. For example:
+accept `workDoneToken` for phase progress. Keep the expanded item's original
+application context. A caller reached via several applications may be shown
+once, not once per path. Dependants are reported separately, not as a single
+workspace-wide snapshot. Example batch request:
 
 ```json
 {

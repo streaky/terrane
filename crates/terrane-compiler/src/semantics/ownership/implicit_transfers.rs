@@ -5,27 +5,11 @@ use super::{super::prelude::*, ungrouped_expression};
 pub(in crate::semantics) struct ImplicitTransfers<'a> {
     pub(in crate::semantics) package: &'a SemanticPackage,
     pub(in crate::semantics) unit: &'a SemanticUnit,
-    availability_slots: BTreeSet<Span>,
-}
-
-fn availability_bindings(unit: &SemanticUnit) -> impl Iterator<Item = Span> {
-    unit.flow_availability
-        .iter()
-        .filter_map(|(key, availability)| {
-            (*availability == FlowAvailability::MayBeUnassigned)
-                .then(|| unit.flow_binding_ids.get(key).copied())
-                .flatten()
-        })
 }
 
 impl<'a> ImplicitTransfers<'a> {
     pub(in crate::semantics) fn new(package: &'a SemanticPackage, unit: &'a SemanticUnit) -> Self {
-        let availability_slots = availability_bindings(unit).collect();
-        Self {
-            package,
-            unit,
-            availability_slots,
-        }
+        Self { package, unit }
     }
 
     fn binding_at(&self, value: &SyntaxNode) -> Option<&TypedBinding> {
@@ -39,26 +23,29 @@ impl<'a> ImplicitTransfers<'a> {
     }
 
     fn decision(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
+        &self,
         value: &SyntaxNode,
         binding: &TypedBinding,
         destination: Option<&ValueType>,
-        in_slot: impl FnOnce() -> bool,
+        project: impl FnOnce(DestinationRead, &ValueType, &ValueType) -> DestinationRead,
     ) -> Option<DestinationRead> {
         let Some(destination) = destination else {
             return Some(DestinationRead::Consuming);
         };
-        let actual = unit.inferred_value_type(value)?;
-        Some(destination_read(
-            package,
-            unit,
+        let actual = self.unit.inferred_value_type(value)?;
+        let read = destination_read(
+            self.package,
+            self.unit,
             value,
             binding,
             &actual,
             destination,
-            unit.completion_capture_slots.contains(&binding.span) || in_slot(),
-        ))
+            || {
+                self.unit.completion_capture_slots.contains(&binding.span)
+                    || self.unit.may_be_unassigned(binding.span, true)
+            },
+        );
+        Some(project(read, &actual, destination))
     }
 
     pub(in crate::semantics) fn at_node(
@@ -71,14 +58,69 @@ impl<'a> ImplicitTransfers<'a> {
             let Some(binding) = self.binding_at(value) else {
                 return;
             };
-            if Self::decision(self.package, self.unit, value, binding, destination, || {
-                self.availability_slots.contains(&binding.span)
-            })
-            .is_some_and(DestinationRead::transfers)
+            if self
+                .decision(value, binding, destination, |read, _, _| read)
+                .is_some_and(DestinationRead::transfers)
             {
                 record(value.span, binding.span);
             }
         });
+    }
+
+    // A semantic last use permits a transfer. Only the explanation needs
+    // to distinguish a carrier that lowering still clones at that point.
+    fn explain_carrier(
+        &self,
+        node: &SyntaxNode,
+        value: &SyntaxNode,
+        binding: &TypedBinding,
+        read: DestinationRead,
+        actual: &ValueType,
+        expected: &ValueType,
+    ) -> DestinationRead {
+        let reuse = match read {
+            DestinationRead::LastUse => None,
+            DestinationRead::Preserve(witness) => Some(witness),
+            _ => return read,
+        };
+        let (source, target) = match (actual, expected) {
+            (ValueType::Function(.., source), ValueType::Function(.., target))
+            | (ValueType::AsyncFunction(.., source), ValueType::AsyncFunction(.., target)) => {
+                (source, target)
+            }
+            (ValueType::Function(..) | ValueType::AsyncFunction(..), _) => {
+                return DestinationRead::Other;
+            }
+            _ => return read,
+        };
+        // Joined, narrowed and projected carriers have their own conversion paths.
+        if self
+            .unit
+            .async_callable_joined_reads
+            .contains_key(&value.span)
+            || self
+                .unit
+                .flow_binding_types
+                .get(&binding.span)
+                .unwrap_or(&binding.value_type)
+                != actual
+            || self.unit.checked_invocation_at(node.span).is_some()
+        {
+            return DestinationRead::Other;
+        }
+        let mode = source.modes.written;
+        let clones = if target.accepts_carrier(mode, source.requires_throwing_abi()) {
+            target.clones_named_carrier()
+        } else {
+            CallableEffects::clones_adapter_capture(self.package, self.unit, mode, Some(actual))
+        };
+        if clones {
+            DestinationRead::CallableClone(reuse)
+        } else if source.borrowed_environment {
+            DestinationRead::Other
+        } else {
+            read
+        }
     }
 }
 
@@ -94,8 +136,9 @@ pub(crate) fn ownership_read(
     let mut read = None;
     owned_operands(package, unit, node, &mut |operand, destination| {
         if ungrouped_expression(operand).span == value.span {
-            read = ImplicitTransfers::decision(package, unit, value, binding, destination, || {
-                availability_bindings(unit).any(|slot| slot == binding.span)
+            let transfers = ImplicitTransfers::new(package, unit);
+            read = transfers.decision(value, binding, destination, |read, actual, expected| {
+                transfers.explain_carrier(node, value, binding, read, actual, expected)
             });
         }
     });
@@ -352,6 +395,7 @@ pub(crate) enum DestinationRead {
     LastUse,
     RequiredTransfer,
     Preserve(ReadReuse),
+    CallableClone(Option<ReadReuse>),
     Slot,
     Separate,
     Copy,
@@ -382,15 +426,9 @@ pub(crate) fn destination_read_transfers(
     destination: &ValueType,
     availability_slot: bool,
 ) -> bool {
-    destination_read(
-        package,
-        unit,
-        value,
-        binding,
-        actual,
-        destination,
-        availability_slot,
-    )
+    destination_read(package, unit, value, binding, actual, destination, || {
+        availability_slot
+    })
     .transfers()
 }
 
@@ -401,7 +439,7 @@ fn destination_read(
     binding: &TypedBinding,
     actual: &ValueType,
     destination: &ValueType,
-    availability_slot: bool,
+    availability_slot: impl FnOnce() -> bool,
 ) -> DestinationRead {
     match destination {
         ValueType::Reference(_) => return DestinationRead::Borrow,
@@ -428,7 +466,7 @@ fn destination_read(
         .flow_binding_types
         .get(&binding.span)
         .unwrap_or(&binding.value_type);
-    if availability_slot && actual == storage {
+    if actual == storage && availability_slot() {
         return if slot_read_transfers(package, unit, storage) {
             DestinationRead::RequiredTransfer
         } else {

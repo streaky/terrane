@@ -289,7 +289,7 @@ impl<'unit> Emitter<'unit> {
         {
             return true;
         }
-        self.binding_storage().may_be_unassigned(
+        self.unit.may_be_unassigned(
             binding.span,
             self.active_function_bindings.contains_key(&binding.span),
         )

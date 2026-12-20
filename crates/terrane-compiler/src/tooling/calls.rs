@@ -47,6 +47,8 @@ pub struct ChangeImpact {
     pub target: CallItem,
     pub callers: Vec<ImpactedCaller>,
     pub tests: Vec<ImpactedTest>,
+    /// Checked calls to the target without a callable caller, e.g. global initializers.
+    pub unscoped_calls: Vec<Location>,
     pub non_call_references: Vec<Location>,
     pub possible_calls: Vec<Location>,
     pub possible_implementations: Vec<CallItem>,
@@ -75,6 +77,7 @@ pub(super) struct CallGraph {
     declarations: HashMap<Span, NodeId>,
     // None distinguishes non-source and indirect invocations from body positions.
     selections: HashMap<Span, Option<NodeId>>,
+    unscoped: HashMap<NodeId, Vec<Span>>,
     uris: HashMap<u32, String>,
     imports: BTreeSet<Span>,
     indirect_units: BTreeSet<usize>,
@@ -94,7 +97,7 @@ fn result_limit() -> ProtocolError {
     )
 }
 
-fn callee_span(call: &SyntaxNode) -> Span {
+pub(super) fn callee_span(call: &SyntaxNode) -> Span {
     let mut head = &call.children[0];
     if head.kind == SyntaxKind::ConstructionExpression {
         head = head.children.first().unwrap_or(head);
@@ -218,9 +221,13 @@ impl CallGraph {
                     }
                 });
                 graph.selections.insert(site, target);
-                if let (Some(from), Some(to)) = (caller, target) {
-                    graph.nodes[from].outgoing.push((to, site));
-                    graph.nodes[to].incoming.push((from, site));
+                if let Some(to) = target {
+                    if let Some(from) = caller {
+                        graph.nodes[from].outgoing.push((to, site));
+                        graph.nodes[to].incoming.push((from, site));
+                    } else {
+                        graph.unscoped.entry(to).or_default().push(site);
+                    }
                 }
                 Ok(())
             })?;
@@ -333,7 +340,7 @@ impl ToolingEngine {
         let Some(semantic) = &snapshot.semantic else {
             return Ok(semantic_fact_unavailable(snapshot));
         };
-        let graph = snapshot.call_graph.get_or_build(|| {
+        let graph = snapshot.call_graph.get_or_build(cancelled, || {
             let graph = CallGraph::build(snapshot, semantic, cancelled)?;
             check_cancelled(cancelled)?;
             Ok(graph)

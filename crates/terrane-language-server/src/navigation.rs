@@ -60,7 +60,7 @@ fn indexed_position(
     )
 }
 
-fn indexed_range(
+pub(super) fn indexed_range(
     source: &SourceFile,
     span: &PublicSpan,
     encoding: &PositionEncodingKind,
@@ -199,6 +199,26 @@ impl Backend {
         }
     }
 
+    async fn query_worker<R: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<R> + Send + 'static,
+    ) -> Result<R> {
+        // Waiters for document preparation do not spend worker capacity.
+        // The worker owns the permit even if its request is canceled.
+        let permit = self
+            .query_workers
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Error::internal_error())?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await
+        .map_err(|_| Error::internal_error())?
+    }
+
     async fn run<R: Send + 'static>(
         &self,
         query: Query,
@@ -209,9 +229,15 @@ impl Backend {
             .prepared_at
             .ok_or_else(Error::content_modified)?
             .revision;
-        let result = tokio::task::spawn_blocking(move || work(query))
-            .await
-            .map_err(|_| Error::internal_error())?;
+        let current = self.overlay_revision.clone();
+        let result = self
+            .query_worker(move || {
+                if current.load(Ordering::Relaxed) != revision {
+                    return Err(Error::content_modified());
+                }
+                work(query)
+            })
+            .await;
         if self.overlay_revision.load(Ordering::Relaxed) != revision {
             return Err(Error::content_modified());
         }

@@ -1,20 +1,72 @@
 //! Snapshot-local analysis state and opt-in, isolated test views of a declaration.
 
 use super::{
-    Availability, ChangeImpact, DiagnosticProjection, EditorSource, ImpactedTest, Location,
-    ProtocolError, Snapshot, SnapshotOptions, ToolingEngine, canonical_path, serialization_error,
-    uri_path,
+    Availability, ChangeImpact, ComposedSources, DiagnosticProjection, ImpactedTest, Location,
+    ParsedDocument, ProtocolError, Snapshot, SnapshotOptions, ToolingEngine, canonical_path,
+    path_uri, serialization_error, uri_path,
 };
 use crate::testing::TestTier;
 use crate::{SourceFile, SourceRole};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(super) fn project<T: Serialize>(
     result: Result<T, ProtocolError>,
 ) -> Result<serde_json::Value, ProtocolError> {
     serde_json::to_value(result?).map_err(serialization_error)
+}
+
+/// Request-local index. All dependant graphs share the same captured buffers.
+/// Filesystem resolution belongs on the query worker.
+#[derive(Default)]
+pub struct ImpactOverlays(BTreeMap<PathBuf, (String, Arc<str>)>);
+
+impl FromIterator<(String, Arc<str>)> for ImpactOverlays {
+    fn from_iter<I: IntoIterator<Item = (String, Arc<str>)>>(inputs: I) -> Self {
+        Self(
+            inputs
+                .into_iter()
+                .filter_map(|(uri, text)| {
+                    let path = canonical_path(&uri_path(&uri)?);
+                    Some((path, (uri, text)))
+                })
+                .collect(),
+        )
+    }
+}
+
+#[derive(Default)]
+struct TierOverlays<'a> {
+    uris: BTreeMap<&'a Path, &'a str>,
+    sources: BTreeMap<PathBuf, SourceFile>,
+}
+
+impl ImpactOverlays {
+    fn for_package(&self, package: &crate::Package) -> BTreeMap<TestTier, TierOverlays<'_>> {
+        let mut result = BTreeMap::<_, TierOverlays<'_>>::new();
+        for (path, (uri, text)) in self
+            .0
+            .range::<PathBuf, _>(&package.root..)
+            .take_while(|(path, _)| path.starts_with(&package.root))
+        {
+            let Some(tier) = path
+                .strip_prefix(&package.root)
+                .ok()
+                .and_then(|relative| package.testing.tier_for_source(relative))
+            else {
+                continue;
+            };
+            let entry = result.entry(tier).or_default();
+            entry.uris.insert(path, uri);
+            entry.sources.insert(
+                path.clone(),
+                SourceFile::from_shared(0, path.clone(), Arc::clone(text)),
+            );
+        }
+        result
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -82,6 +134,13 @@ impl TierImpact {
 }
 
 impl ToolingEngine {
+    /// Match the actual URI captured for a buffer, never a filesystem alias
+    /// of a separately edited document.
+    #[must_use]
+    pub fn exact_snapshot_source(&self, snapshot_id: &str, uri: &str) -> Option<&SourceFile> {
+        Some(&self.snapshots.get(snapshot_id)?.documents.get(uri)?.source)
+    }
+
     /// Returns exact, immutable source bytes and line boundaries, including for unopened files.
     ///
     /// # Errors
@@ -158,7 +217,7 @@ impl ToolingEngine {
             uri,
             offset,
             include_tests,
-            &BTreeMap::new(),
+            &ImpactOverlays::default(),
             || false,
         ))
     }
@@ -176,7 +235,7 @@ impl ToolingEngine {
         uri: &str,
         offset: usize,
         include_tests: bool,
-        overlays: &BTreeMap<String, Arc<str>>,
+        overlays: &ImpactOverlays,
         canceled: impl Fn() -> bool,
     ) -> Result<ImpactReport, ProtocolError> {
         let analysis = self.analysis_status(snapshot_id)?;
@@ -196,6 +255,11 @@ impl ToolingEngine {
                 ));
                 change.complete = false;
             } else {
+                let mut by_tier = if include_tests {
+                    overlays.for_package(&snapshot.package)
+                } else {
+                    BTreeMap::new()
+                };
                 for &tier in snapshot.package.testing.roots.keys() {
                     if canceled() {
                         return Err(ProtocolError::new("canceled", "change impact was canceled"));
@@ -204,7 +268,7 @@ impl ToolingEngine {
                         match snapshot.tier_impact(
                             tier,
                             &change.target.selection,
-                            overlays,
+                            by_tier.remove(&tier).unwrap_or_default(),
                             &canceled,
                         ) {
                             Ok(view) => view,
@@ -233,83 +297,78 @@ impl ToolingEngine {
 }
 
 impl Snapshot {
-    fn tier_sources(
+    fn compose_tier(
         &self,
         tier: TestTier,
-        overlays: &BTreeMap<String, Arc<str>>,
-    ) -> Result<Option<Vec<EditorSource>>, ProtocolError> {
-        let package = &self.package;
-        let mut paths = BTreeMap::new();
-        let mut tests = BTreeMap::new();
-        for (uri, text) in overlays {
-            let Some(path) = uri_path(uri).map(|path| canonical_path(&path)) else {
-                continue;
-            };
-            if path
-                .strip_prefix(&package.root)
-                .ok()
-                .and_then(|path| package.testing.tier_for_source(path))
-                == Some(tier)
-            {
-                paths.insert(path.clone(), uri);
-                tests.insert(
-                    path.clone(),
-                    SourceFile::from_shared(0, path, Arc::clone(text)),
-                );
-            }
-        }
-        let Some(units) = crate::testing::test_units(package, Some(tier), &mut tests)
-            .map_err(|errors| {
-                ProtocolError::new(
-                    "invalid-test-tier",
-                    errors
-                        .into_iter()
-                        .map(|error| error.diagnostic.message)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                )
-            })?
-            .remove(&tier)
+        mut overlays: TierOverlays<'_>,
+    ) -> Result<Option<ComposedSources>, ProtocolError> {
+        let Some(units) =
+            crate::testing::test_units(&self.package, Some(tier), &mut overlays.sources)
+                .map_err(|errors| {
+                    ProtocolError::new(
+                        "invalid-test-tier",
+                        errors
+                            .into_iter()
+                            .map(|error| error.diagnostic.message)
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    )
+                })?
+                .remove(&tier)
         else {
             return Ok(None);
         };
-        // Feed only the selected tier plus the *captured* production sources. The
-        // normal snapshot loader still checks membership, containment and profile.
-        let mut sources = Vec::with_capacity(package.units.len() + units.len());
-        let uris = self
+        // Reopening the manifest would rediscover changed dependencies and
+        // misclassify the captured library sources as additional root units.
+        let mut package = self.package.clone();
+        let production: HashSet<_> = package.units.iter().map(|unit| unit.source.id()).collect();
+        let mut documents = self
             .documents
             .iter()
-            .map(|(uri, document)| (document.source.id(), uri))
-            .collect::<std::collections::HashMap<_, _>>();
-        for unit in &package.units {
-            let uri = uris[&unit.source.id()];
-            sources.push(EditorSource {
-                uri: uri.clone(),
-                source: unit.source.clone(),
-            });
+            .filter(|(_, doc)| production.contains(&doc.source.id()))
+            .map(|(uri, doc)| (uri.clone(), doc.clone()))
+            .collect::<BTreeMap<_, _>>();
+        for unit in &units {
+            let source = &unit.source;
+            let uri = overlays
+                .uris
+                .get(source.path())
+                .map_or_else(|| path_uri(source.path()), |uri| (*uri).to_owned());
+            documents.insert(
+                uri.clone(),
+                ParsedDocument::parse(source.clone(), uri, false),
+            );
         }
-        for unit in units {
-            let source = unit.source;
-            sources.push(if let Some(&uri) = paths.get(source.path()) {
-                EditorSource {
-                    uri: uri.clone(),
-                    source,
-                }
-            } else {
-                EditorSource::from_file(source)
-            });
-        }
-        Ok(Some(sources))
+        crate::testing::attach_tests(&mut package, units);
+        //# SECURITY-BEGIN [editor.workspace-consumers]
+        // Test tiers inherit only this captured package's permission. A suite
+        // has its own manifest and must be opened in its own context.
+        let options = SnapshotOptions {
+            semantic: true,
+            testing: true,
+            allow_consumer_execution: self.allow_consumer_execution,
+            ..SnapshotOptions::default()
+        };
+        //# SECURITY-END [editor.workspace-consumers]
+        Ok(Some(ComposedSources {
+            id: format!("{}:{}", self.metadata.snapshot_id, tier.name()),
+            documents,
+            package,
+            manifest: self.manifest.clone(),
+            lock: None,
+            options,
+        }))
     }
 
     fn tier_impact(
         &self,
         tier: TestTier,
         target: &Location,
-        overlays: &BTreeMap<String, Arc<str>>,
+        overlays: TierOverlays<'_>,
         canceled: &dyn Fn() -> bool,
     ) -> Result<TierImpact, ProtocolError> {
-        let Some(sources) = self.tier_sources(tier, overlays)? else {
+        let _shared = crate::shared_cache::preparation_scope();
+        let Some(inputs) = self.compose_tier(tier, overlays)? else {
             return Ok(TierImpact::empty(tier, "empty"));
         };
         // One transient graph at a time. Its consumers and source leases belong
@@ -318,21 +377,7 @@ impl Snapshot {
         if canceled() {
             return Err(ProtocolError::new("canceled", "change impact was canceled"));
         }
-        //# SECURITY-BEGIN [editor.workspace-consumers]
-        // A tier is part of this exact manifest; never accept a permission
-        // override or a replacement manifest from an impact request.
-        let metadata = view.open_editor_snapshot(
-            sources,
-            self.manifest.clone(),
-            None,
-            SnapshotOptions {
-                semantic: true,
-                testing: true,
-                allow_consumer_execution: self.allow_consumer_execution,
-                ..SnapshotOptions::default()
-            },
-        )?;
-        //# SECURITY-END [editor.workspace-consumers]
+        let metadata = view.check_composed(inputs, None, |_| {})?;
         let id = &metadata.snapshot_id;
         let status = view.analysis_status(id)?;
         if let Some(blocker) = status.blocker {

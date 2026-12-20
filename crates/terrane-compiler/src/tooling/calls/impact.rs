@@ -15,6 +15,7 @@ impl View<'_> {
             target: self.item(id),
             callers: Vec::new(),
             tests: Vec::new(),
+            unscoped_calls: Vec::new(),
             non_call_references: Vec::new(),
             possible_calls: Vec::new(),
             possible_implementations: Vec::new(),
@@ -23,6 +24,18 @@ impl View<'_> {
         };
         let mut remaining = RESULT_LIMIT;
         self.paths(id, &mut result, &mut remaining)?;
+        if let Some(sites) = self.graph.unscoped.get(&id) {
+            for &site in sites {
+                check_cancelled(self.cancelled)?;
+                if remaining == 0 {
+                    result.complete = false;
+                    break;
+                }
+                remaining -= 1;
+                result.unscoped_calls.push(self.graph.location(site));
+            }
+            result.unscoped_calls.sort_unstable();
+        }
         let has_value_use = self.value_uses(id, &mut result, &mut remaining)?;
         self.dispatch(id, &mut result, &mut remaining)?;
         if has_value_use {
@@ -254,7 +267,19 @@ impl View<'_> {
                     *remaining -= 1;
                     result.possible_implementations.push(self.item(other));
                 } else {
-                    for &(_, site) in &self.graph.nodes[other].incoming {
+                    let scoped = self.graph.nodes[other]
+                        .incoming
+                        .iter()
+                        .map(|&(_, site)| site);
+                    let unscoped = self
+                        .graph
+                        .unscoped
+                        .get(&other)
+                        .into_iter()
+                        .flatten()
+                        .copied();
+                    for site in scoped.chain(unscoped) {
+                        check_cancelled(self.cancelled)?;
                         if *remaining == 0 {
                             result.complete = false;
                             return Ok(());

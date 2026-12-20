@@ -233,6 +233,23 @@ fn test_impact_respects_overlays_blockers_and_authority() {
     session.shutdown();
 }
 
+fn cancel_progress_request(session: &mut Session, id: i32) {
+    session.notify("$/cancelRequest", &json!({"id":id}));
+    let mut ended = false;
+    let mut canceled = false;
+    while !ended || !canceled {
+        let message = receive(&mut session.stdout);
+        if message["id"] == id {
+            assert_eq!(message["error"]["code"], -32800, "{message}");
+            canceled = true;
+        } else if message["params"]["value"]["kind"] == "end" {
+            ended = true;
+        } else {
+            assert_eq!(message["method"], "$/progress", "{message}");
+        }
+    }
+}
+
 #[test]
 fn live_status_and_cancel_do_not_own_shared_preparation() {
     let fixture = fresh_fixture();
@@ -270,14 +287,6 @@ fn live_status_and_cancel_do_not_own_shared_preparation() {
         .unwrap();
     assert_eq!(ready.stdout, b"ready");
     let doc = json!({"textDocument":{"uri":main}});
-    let status = session.request("terrane/analysisStatus", &doc);
-    assert_eq!(status["result"]["phase"], "preparing-consumers", "{status}");
-    let pending = session.request(
-        "terrane/batchQuery",
-        &json!({"textDocument":{"uri":main}, "waitMs":0}),
-    );
-    assert_eq!(pending["result"]["status"]["retry"], "wait", "{pending}");
-    assert!(pending["result"].get("items").is_none());
     send(
         &mut session.stdin,
         &json!({"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{
@@ -286,22 +295,41 @@ fn live_status_and_cancel_do_not_own_shared_preparation() {
     );
     let begin = receive_notification(&mut session.stdout, "$/progress");
     assert_eq!(begin["params"]["value"]["kind"], "begin");
-    session.notify("$/cancelRequest", &json!({"id":7}));
-    let mut ended = false;
-    let mut canceled = false;
-    while !ended || !canceled {
-        let message = receive(&mut session.stdout);
-        if message["id"] == 7 {
-            assert_eq!(message["error"]["code"], -32800, "{message}");
-            canceled = true;
-        } else if message["params"]["value"]["kind"] == "end" {
-            ended = true;
-        } else {
-            assert_eq!(message["method"], "$/progress", "{message}");
-        }
+    // Fill ordinary request admission behind one consumer. The next request
+    // must fail promptly, without starving control traffic or zero-wait probes.
+    let waiters = 10..41;
+    for id in waiters.clone() {
+        send(
+            &mut session.stdin,
+            &json!({"jsonrpc":"2.0","id":id,"method":"textDocument/references","params":{
+                "textDocument":{"uri":main}, "position":{"line":5,"character":8},
+                "context":{"includeDeclaration":false}
+            }}),
+        );
     }
+    let overflow = session.references(&main, 5);
+    assert_eq!(overflow["error"]["code"], -32000, "{overflow}");
+    let status = session.request("terrane/analysisStatus", &doc);
+    assert_eq!(status["result"]["phase"], "preparing-consumers", "{status}");
+    assert_eq!(
+        status["result"]["queries"].as_array().unwrap().len(),
+        waiters.len() + 1
+    );
+    let pending = session.request(
+        "terrane/batchQuery",
+        &json!({"textDocument":{"uri":main}, "waitMs":0}),
+    );
+    assert_eq!(pending["result"]["status"]["retry"], "wait", "{pending}");
+    assert!(pending["result"].get("items").is_none());
+    cancel_progress_request(&mut session, 7);
     let status = session.request("terrane/analysisStatus", &doc);
     assert_eq!(status["result"]["lastQuery"]["outcome"], "canceled");
+    for id in waiters {
+        session.notify("$/cancelRequest", &json!({"id":id}));
+        let response = receive(&mut session.stdout);
+        assert_eq!(response["id"], id, "{response}");
+        assert_eq!(response["error"]["code"], -32800, "{response}");
+    }
     fs::write(&manifest, original).unwrap();
     assert!(
         Command::new("timeout")

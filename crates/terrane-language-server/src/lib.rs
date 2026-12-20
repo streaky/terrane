@@ -22,7 +22,7 @@ use terrane_compiler::tooling::{
 #[cfg(test)]
 use terrane_compiler::{Diagnostic as TerraneDiagnostic, Severity};
 use terrane_compiler::{SourceFile, Span};
-use tokio::sync::{OwnedMutexGuard, RwLock};
+use tokio::sync::{OwnedMutexGuard, RwLock, Semaphore};
 use tower_lsp_server::jsonrpc::{Error as JsonRpcError, ErrorCode, Result};
 use tower_lsp_server::ls_types::request::{GotoImplementationParams, GotoImplementationResponse};
 use tower_lsp_server::ls_types::{
@@ -187,6 +187,7 @@ pub struct Backend {
     hover_markup: OnceLock<MarkupKind>,
     completion_markdown: Arc<AtomicBool>,
     report_navigation_errors: Arc<AtomicBool>,
+    query_workers: Arc<Semaphore>,
     preparation: Arc<tokio::sync::Mutex<()>>,
     // Order diagnostic notifications (including the close clear) with document edits.
     publication: Arc<tokio::sync::Mutex<()>>,
@@ -208,6 +209,7 @@ impl Backend {
             hover_markup: OnceLock::new(),
             completion_markdown: Arc::new(AtomicBool::new(false)),
             report_navigation_errors: Arc::new(AtomicBool::new(false)),
+            query_workers: Arc::new(Semaphore::new(4)),
             preparation: Arc::new(tokio::sync::Mutex::new(())),
             publication: Arc::new(tokio::sync::Mutex::new(())),
         }
@@ -287,7 +289,9 @@ impl Backend {
                 },
             );
         }
-        self.semantic_document(&uri).await;
+        // The document owns the pass; never hold a notification slot waiting
+        // for it. Subsequent requests join the same pass if needed.
+        self.wait_for_document(&uri, Some(0)).await;
     }
 
     async fn sibling_diagnostics(
@@ -520,7 +524,7 @@ impl Backend {
         &self,
         params: GeneratedRustParams,
     ) -> Result<Option<GeneratedRustResponse>> {
-        let _preparation = self.preparation.lock().await;
+        let preparation = Arc::clone(&self.preparation).lock_owned().await;
         let uri = params.text_document.uri;
         let (document, overlays) = {
             let documents = self.documents.read().await;
@@ -544,6 +548,7 @@ impl Backend {
         let tooling = Arc::clone(&self.tooling);
         let execution = self.consumer_execution.get().cloned().unwrap_or_default();
         tokio::task::spawn_blocking(move || {
+            let _preparation = preparation;
             analysis::generated_rust(
                 &uri,
                 &document.text,
@@ -702,15 +707,20 @@ impl LanguageServer for Backend {
         };
         self.client.publish_diagnostics(uri, Vec::new(), None).await;
         drop(publication);
-        if let Some(document) = closed
-            && !document.snapshot_id.is_empty()
+        if let Some(snapshot) = closed
+            .map(|doc| doc.snapshot_id)
+            .filter(|id| !id.is_empty())
         {
-            // Recheck under preparation: an in-flight analysis may have found
-            // this same content-addressed snapshot and shared it in the meantime.
-            let preparation = Arc::clone(&self.preparation).lock_owned().await;
-            self.retire_snapshots([document.snapshot_id], preparation)
-                .await
-                .expect("editor snapshot retirement worker");
+            // A close must not hold a dispatch slot behind an active consumer.
+            // Recheck ownership under preparation before retiring the snapshot.
+            let backend = self.clone();
+            tokio::spawn(async move {
+                let preparation = Arc::clone(&backend.preparation).lock_owned().await;
+                backend
+                    .retire_snapshots([snapshot], preparation)
+                    .await
+                    .expect("editor snapshot retirement worker");
+            });
         }
     }
 
@@ -1026,76 +1036,85 @@ impl LanguageServer for Backend {
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
         let uri = params.text_document_position.text_document.uri;
+        let revision = self.overlay_revision.load(Ordering::Relaxed);
         let Some(document) = self.semantic_document(&uri).await else {
+            if self.overlay_revision.load(Ordering::Relaxed) != revision {
+                return Err(JsonRpcError::content_modified());
+            }
             return Ok(None);
         };
-        let documents = self.documents.read().await;
         let encoding = self
             .position_encoding
             .lock()
             .expect("position encoding lock")
             .clone();
-        let Some(offset) = byte_offset(
-            &document.text,
-            params.text_document_position.position,
-            &encoding,
-        ) else {
-            return Ok(None);
-        };
-        let proposal = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .propose_rename(
-                &document.snapshot_id,
-                &uri.to_string(),
-                offset,
-                &params.new_name,
-            )
-            .map_err(|error| {
-                JsonRpcError::invalid_params(format!("{}: {}", error.code, error.message))
-            })?;
-        let mut grouped = std::collections::BTreeMap::<String, Vec<_>>::new();
-        for replacement in proposal.replacements {
-            grouped
-                .entry(replacement.uri.clone())
-                .or_default()
-                .push(replacement);
+        // Preview can run a package consumer. Serialize with other mutations,
+        // without holding the documents lock while queued or on the worker.
+        let preparation = Arc::clone(&self.preparation).lock_owned().await;
+        if self.overlay_revision.load(Ordering::Relaxed) != revision {
+            return Err(JsonRpcError::content_modified());
         }
-        let mut edits = Vec::new();
-        for (uri_text, replacements) in grouped {
-            let Ok(edit_uri) = uri_text.parse::<Uri>() else {
+        let tooling = self.tooling.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _preparation = preparation;
+            let Some(offset) = byte_offset(
+                &document.text,
+                params.text_document_position.position,
+                &encoding,
+            ) else {
                 return Ok(None);
             };
-            let disk_text;
-            let (text, version) = if let Some(open) = documents.get(&edit_uri) {
-                (open.text.as_ref(), Some(open.version))
-            } else {
-                let Some(path) = edit_uri.to_file_path() else {
-                    return Ok(None);
-                };
-                let Ok(text) = std::fs::read_to_string(path) else {
-                    return Ok(None);
-                };
-                disk_text = text;
-                (disk_text.as_str(), None)
-            };
-            let text_edits = replacements
-                .into_iter()
-                .map(|replacement| {
-                    OneOf::Left(TextEdit {
-                        range: range_for_public_span(text, &replacement.span, &encoding),
-                        new_text: replacement.text,
-                    })
-                })
-                .collect();
-            edits.push(TextDocumentEdit {
-                text_document: OptionalVersionedTextDocumentIdentifier {
-                    uri: edit_uri,
-                    version,
-                },
-                edits: text_edits,
-            });
+            let mut proposal = tooling
+                .lock()
+                .expect("tooling engine lock")
+                .propose_rename(
+                    &document.snapshot_id,
+                    uri.as_str(),
+                    offset,
+                    &params.new_name,
+                )
+                .map_err(|error| {
+                    JsonRpcError::invalid_params(format!("{}: {}", error.code, error.message))
+                })?;
+            // Validation orders replacements by URI and offset. Convert spans
+            // against those exact source bytes, including for unopened files.
+            let mut edits = Vec::with_capacity(proposal.affected_files.len());
+            for group in proposal.replacements.chunk_by_mut(|a, b| a.uri == b.uri) {
+                let target = &group[0].uri;
+                let uri = target
+                    .parse::<Uri>()
+                    .map_err(|_| JsonRpcError::internal_error())?;
+                let source = document
+                    .tooling()?
+                    .snapshot_source(&document.snapshot_id, target)
+                    .map_err(|error| navigation::failure(&error))?;
+                let mut text_edits = Vec::with_capacity(group.len());
+                for replacement in group {
+                    text_edits.push(OneOf::Left(TextEdit {
+                        range: navigation::indexed_range(source, &replacement.span, &encoding)?,
+                        new_text: std::mem::take(&mut replacement.text),
+                    }));
+                }
+                edits.push(TextDocumentEdit {
+                    text_document: OptionalVersionedTextDocumentIdentifier { uri, version: None },
+                    edits: text_edits,
+                });
+            }
+            Ok::<_, JsonRpcError>(Some(edits))
+        })
+        .await
+        .map_err(|_| JsonRpcError::internal_error())?;
+        let documents = self.documents.read().await;
+        if self.overlay_revision.load(Ordering::Relaxed) != revision {
+            return Err(JsonRpcError::content_modified());
+        }
+        let Some(mut edits) = result? else {
+            return Ok(None);
+        };
+        for edit in &mut edits {
+            edit.text_document.version = documents
+                .get(&edit.text_document.uri)
+                .map(|doc| doc.version);
         }
         Ok(Some(WorkspaceEdit {
             document_changes: Some(DocumentChanges::Edits(edits)),
@@ -1738,13 +1757,9 @@ const fn token_type(kind: HighlightKind) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    #[tokio::test]
-    async fn nested_overlays_keep_their_consumer_owner() {
-        use std::fs;
-
-        let root = std::env::temp_dir().join(format!("terrane-lsp-owner-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+    fn write_nested_packages(root: &std::path::Path) -> PathBuf {
         let nested = root.join("src/inner");
         fs::create_dir_all(nested.join("src")).unwrap();
         fs::write(
@@ -1764,6 +1779,14 @@ declarations = ["/outer/inner/src::run"]
 "#,
         )
         .unwrap();
+        nested
+    }
+
+    #[tokio::test]
+    async fn nested_overlays_keep_their_consumer_owner() {
+        let root = std::env::temp_dir().join(format!("terrane-lsp-owner-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let nested = write_nested_packages(&root);
         let response = nested.join("response.json");
         let valid = r#"{"format":1,"diagnostics":[],"generated_sources":[]}"#;
         fs::write(&response, valid).unwrap();
@@ -1799,6 +1822,11 @@ declarations = ["/outer/inner/src::run"]
             backend.update_document(inner_uri.clone(), inner.into(), 1),
             backend.update_document(peer_uri.clone(), peer.into(), 1),
             async { drop(guard); },
+        );
+        tokio::join!(
+            backend.semantic_document(&outer_uri),
+            backend.semantic_document(&inner_uri),
+            backend.semantic_document(&peer_uri),
         );
         let documents = backend.documents.read().await;
         let nested_snapshot = &documents[&inner_uri].snapshot_id;
@@ -1838,6 +1866,7 @@ declarations = ["/outer/inner/src::run"]
         backend
             .update_document(inner_uri.clone(), inner.into(), 2)
             .await;
+        backend.semantic_document(&inner_uri).await.unwrap();
         assert!(
             backend.documents.read().await[&inner_uri]
                 .published_diagnostics

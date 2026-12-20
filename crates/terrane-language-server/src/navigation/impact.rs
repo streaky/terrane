@@ -2,8 +2,9 @@ use super::{Backend, Query, available, calls::item_for, failure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::sync::Arc;
-use terrane_compiler::tooling::{Availability, CallItem, ChangeImpact, ImpactedTest, TierImpact};
+use terrane_compiler::tooling::{
+    Availability, CallItem, ChangeImpact, ImpactOverlays, ImpactedTest, TierImpact,
+};
 use tower_lsp_server::jsonrpc::{Error, Result};
 use tower_lsp_server::ls_types::{Position, ProgressToken, TextDocumentIdentifier};
 
@@ -41,7 +42,7 @@ impl Backend {
                         .await
                         .iter()
                         .map(|(uri, document)| (uri.to_string(), document.text.clone()))
-                        .collect()
+                        .collect::<BTreeMap<_, _>>()
                 } else {
                     BTreeMap::new()
                 };
@@ -74,6 +75,7 @@ impl Backend {
                     } else {
                         "checking-callers"
                     });
+                    let overlays: ImpactOverlays = overlays.into_iter().collect();
                     let (mut response, target) =
                         query.impact(query.anchor.as_str(), offset, include_tests, &overlays)?;
                     let mut dependants = Vec::new();
@@ -123,7 +125,7 @@ impl Query {
         uri: &str,
         offset: usize,
         include_tests: bool,
-        overlays: &BTreeMap<String, Arc<str>>,
+        overlays: &ImpactOverlays,
     ) -> Result<(Value, Option<CallItem>)> {
         let report = self
             .engine()?
@@ -151,6 +153,7 @@ impl Query {
         let mut result = json!({
             "target": self.item(&change.target)?, "complete": change.complete, "limitations": change.limitations,
             "nonCallReferences": self.locations(&change.non_call_references)?,
+            "unscopedCalls": self.locations(&change.unscoped_calls)?,
             "possibleCalls": self.locations(&change.possible_calls)?,
         });
         result["callers"] = Value::Array(

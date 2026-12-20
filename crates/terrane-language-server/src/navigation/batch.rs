@@ -3,6 +3,7 @@ use crate::tooling_lsp_diagnostic;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::Arc;
 use terrane_compiler::tooling::{
     BatchAnswer, BatchDiagnostics, BatchItem, MAX_BATCH_ITEMS, ProtocolError,
 };
@@ -39,6 +40,20 @@ struct Item {
 }
 
 impl Backend {
+    async fn check_batch_version(&self, uri: &Uri, expected: Option<i32>) -> Result<()> {
+        if let Some(version) = expected
+            && self
+                .documents
+                .read()
+                .await
+                .get(uri)
+                .is_none_or(|doc| doc.version != version)
+        {
+            return Err(Error::content_modified());
+        }
+        Ok(())
+    }
+
     /// Answer related questions against one overlay-consistent snapshot. `waitMs`
     /// bounds preparation only; timing out leaves the shared worker running.
     ///
@@ -58,9 +73,12 @@ impl Backend {
             params.work_done_token.take(),
             |trace| async move {
                 let uri = &params.text_document.uri;
+                self.check_batch_version(uri, params.version).await?;
                 let document = self.wait_for_document(uri, params.wait_ms).await;
                 let Some(document) = document.filter(|doc| doc.view.is_some()) else {
-                    return Ok(json!({"complete": false, "status": self.status_for(uri).await}));
+                    let status = self.status_for(uri).await;
+                    self.check_batch_version(uri, params.version).await?;
+                    return Ok(json!({"complete": false, "status": status}));
                 };
                 if params
                     .version
@@ -76,12 +94,13 @@ impl Backend {
                         .filter(|item| item.version.is_some())
                         .filter_map(|item| {
                             let uri = item.uri.as_ref().unwrap_or(uri);
-                            Some((uri.clone(), docs.get(uri)?.version))
+                            let doc = docs.get(uri)?;
+                            Some((uri.clone(), (doc.version, doc.text.clone())))
                         })
                         .collect::<HashMap<_, _>>()
                 };
                 let query = self.query(uri.clone(), document, trace);
-                self.run(query, move |query| query.batch(params, &versions))
+                self.run(query, move |query| query.batch(params, versions))
                     .await
             },
         )
@@ -90,16 +109,31 @@ impl Backend {
 }
 
 impl Query {
-    fn batch(&self, params: BatchParams, versions: &HashMap<Uri, i32>) -> Result<Value> {
+    fn batch(
+        &self,
+        params: BatchParams,
+        mut versions: HashMap<Uri, (i32, Arc<str>)>,
+    ) -> Result<Value> {
         self.trace.phase("resolving-symbols");
+        // Versions belong to open URIs, not canonical files. Check each buffer
+        // once, off the transport task, even when many items share it.
+        let view = self.engine()?;
+        versions.retain(|uri, (_, text)| {
+            view.exact_snapshot_source(self.id(), uri.as_str())
+                .is_some_and(|source| source.text() == text.as_ref())
+        });
         let mut selected = Vec::with_capacity(params.items.len());
         let mut errors = Vec::new();
         for (index, item) in params.items.into_iter().enumerate() {
             let uri = item.uri.as_ref().unwrap_or(&self.anchor);
-            let offset = if item.version.is_some() && item.version != versions.get(uri).copied() {
+            let offset = if item.version.is_some_and(|version| {
+                versions
+                    .get(uri)
+                    .is_none_or(|(actual, _)| *actual != version)
+            }) {
                 Err(ProtocolError::new(
                     "stale-version",
-                    "expected a different open document version",
+                    "the requested version does not match this snapshot's captured buffer",
                 ))
             } else {
                 self.offset(uri.as_str(), item.position)
@@ -130,7 +164,6 @@ impl Query {
             .iter()
             .map(|uri| uri.to_string())
             .collect::<Vec<_>>();
-        let view = self.engine()?;
         let mut result = view
             .batch_query_cancellable(self.id(), &selected, &diagnostics, params.limit, || {
                 self.trace.canceled()

@@ -34,6 +34,213 @@ fn known<T>(value: Availability<T>) -> T {
 }
 
 #[test]
+fn test_views_keep_the_captured_dependency_graph() {
+    let directory = TemporaryDirectory::new("impact-captured");
+    let root = directory.path();
+    let app = root.join("app");
+    let library = root.join("library");
+    for dir in [app.join("src"), app.join("checks"), library.join("src")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(
+        library.join("package.toml"),
+        "package = 'example/lib'\nartifact = 'library'\n[namespaces]\n'example/lib' = 'src'\n",
+    )
+    .unwrap();
+    let dependency = library.join("src/api.trn");
+    let dependency_uri = path_uri(&dependency);
+    fs::write(
+        &dependency,
+        "namespace example/lib\npublic function answer int;\n    return 42\n",
+    )
+    .unwrap();
+    let manifest = source(
+        &path_uri(&app.join("package.toml")),
+        concat!(
+            "package = 'app'\n[namespaces]\napp = 'src'\n[testing]\nunit = 'checks'\n",
+            "[terrane-dependencies.example]\nlib.path = '../library'\n",
+        ),
+    );
+    fs::write(app.join("package.toml"), &manifest.text).unwrap();
+    let uri = path_uri(&app.join("src/main.trn"));
+    let text = "namespace app\nfrom /example/lib import answer\nfunction run;\n    _ = answer;\nfunction main;\n";
+    let mut engine = ToolingEngine::default();
+    let id = engine
+        .open_snapshot(
+            vec![source(&uri, text)],
+            Some(manifest),
+            None,
+            SnapshotOptions {
+                semantic: true,
+                ..SnapshotOptions::default()
+            },
+        )
+        .unwrap()
+        .snapshot_id;
+    let inspect = || {
+        engine
+            .impact_report(
+                &id,
+                &uri,
+                text.find("answer;").unwrap(),
+                true,
+                &crate::tooling::ImpactOverlays::default(),
+                || false,
+            )
+            .unwrap()
+    };
+    // Test sources are live. New or deleted production input is not.
+    let test_file = app.join("checks/test.trn");
+    fs::write(
+        &test_file,
+        "namespace app\nfunction test-before;\n    run;\n",
+    )
+    .unwrap();
+    let before = inspect();
+    let check = |report: &crate::tooling::ImpactReport, name: &str| {
+        let tier = &report.test_tiers[0];
+        assert!(report.complete, "{report:?}");
+        assert_eq!(tier.state, "ready");
+        let path = &tier.tests[0].path;
+        assert_eq!(
+            path.iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            [name, "run", "answer"]
+        );
+        assert_eq!(path[2].selection.uri, dependency_uri);
+    };
+    check(&before, "test-before");
+    fs::remove_file(dependency).unwrap();
+    check(&inspect(), "test-before");
+    fs::write(
+        library.join("src/new.trn"),
+        "namespace example/lib\npublic function answer string;\n    return 'changed'\n",
+    )
+    .unwrap();
+    fs::write(
+        &test_file,
+        "namespace app\nfunction test-after;\n    run;\n",
+    )
+    .unwrap();
+    let after = inspect();
+    check(&after, "test-after");
+    assert_ne!(
+        before.test_tiers[0].snapshot_id,
+        after.test_tiers[0].snapshot_id
+    );
+}
+
+#[test]
+fn global_initializer_is_evidence_not_a_caller() {
+    let mut engine = ToolingEngine::default();
+    let uri = "file:///global.trn";
+    let text = include_str!(
+        "../../../../../tests/conformance/run/global-initialization-function-read/case.trn"
+    );
+    let snapshot = open(&mut engine, vec![source(uri, text)], None);
+    let declaration = text.rfind("add-one").unwrap();
+    let site = text.find("add-one").unwrap();
+    let impact = known(engine.change_impact(&snapshot, uri, declaration).unwrap());
+    assert!(impact.complete);
+    assert_eq!(impact.callers, []);
+    assert_eq!(impact.non_call_references, []);
+    assert_eq!(impact.possible_calls, []);
+    assert_eq!(impact.unscoped_calls.len(), 1);
+    let location = &impact.unscoped_calls[0];
+    assert_eq!(location.uri, uri);
+    assert_eq!(
+        location.span.start..location.span.end,
+        site..site + "add-one".len()
+    );
+    assert_eq!(
+        known(engine.call_item(&snapshot, uri, site).unwrap()),
+        impact.target
+    );
+    assert_eq!(
+        known(engine.incoming_calls(&snapshot, uri, site).unwrap()),
+        []
+    );
+}
+
+#[test]
+fn hierarchy_and_impact_at_and_over_limit() {
+    let mut engine = ToolingEngine::default();
+    let uri = "file:///limits.trn";
+    let text = concat!(
+        "namespace limits\nglobal seed int = answer;\n",
+        "function answer int;\n    return 42\nfunction main;\n    _ = answer;\n",
+    );
+    let snapshot_id = open(&mut engine, vec![source(uri, text)], None);
+    let snapshot = engine.snapshot(&snapshot_id).unwrap();
+    let semantic = snapshot.semantic.as_ref().unwrap();
+    let mut graph = super::CallGraph::build(snapshot, semantic, &|| false).unwrap();
+    let target = graph
+        .nodes
+        .iter()
+        .position(|node| !node.incoming.is_empty())
+        .unwrap();
+    // Expand checked sites rather than running semantic analysis on 20,000 calls.
+    let (caller, site) = graph.nodes[target].incoming[0];
+    let shifted = |mut span: crate::Span, index: usize| {
+        span.start += index * 32;
+        span.end += index * 32;
+        span
+    };
+    let edges = (0..=10_000)
+        .map(|i| (caller, shifted(site, i)))
+        .collect::<Vec<_>>();
+    let view = super::View {
+        snapshot,
+        semantic,
+        graph: &graph,
+        cancelled: &|| false,
+    };
+    let groups = view.groups(&edges[..10_000]).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].item.name, "main");
+    assert_eq!(groups[0].sites.len(), 10_000);
+    assert_eq!(groups[0].sites[9_999].span.start, edges[9_999].1.start);
+    assert_eq!(view.groups(&edges).unwrap_err().code, "result-limit");
+
+    // One caller and 9,999 unscoped sites exactly fill the shared budget.
+    let initializer = graph.unscoped[&target][0];
+    graph
+        .unscoped
+        .get_mut(&target)
+        .unwrap()
+        .extend((1..9_999).map(|i| shifted(initializer, i)));
+    let impact = |graph: &super::CallGraph| {
+        super::View {
+            snapshot,
+            semantic,
+            graph,
+            cancelled: &|| false,
+        }
+        .impact(target)
+        .unwrap()
+    };
+    let exact = impact(&graph);
+    assert!(exact.complete);
+    assert_eq!(exact.callers.len(), 1);
+    assert_eq!(exact.unscoped_calls.len(), 9_999);
+    graph
+        .unscoped
+        .get_mut(&target)
+        .unwrap()
+        .push(shifted(initializer, 9_999));
+    let over = impact(&graph);
+    assert!(!over.complete);
+    assert_eq!(over.unscoped_calls, exact.unscoped_calls);
+    assert_eq!(over.callers, exact.callers);
+    assert!(
+        over.limitations
+            .iter()
+            .any(|message| message.contains("truncated"))
+    );
+}
+
+#[test]
 fn aliases_repeated_sites_and_cycles() {
     let mut engine = ToolingEngine::default();
     let directory = TemporaryDirectory::new("call-dependency");

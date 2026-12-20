@@ -1,0 +1,110 @@
+use super::{MAIN, Session, fresh_fixture, fs, json, package, receive, send, uri};
+use std::process::Command;
+
+#[test]
+fn rename_discards_edits_when_the_document_changes() {
+    let fixture = fresh_fixture();
+    let root = &fixture.0;
+    package(root);
+    let peer = root.join("src/peer.trn");
+    fs::write(
+        &peer,
+        "namespace nested\nfunction peer int;\n    return run;\n",
+    )
+    .unwrap();
+    let manifest = root.join("package.toml");
+    let command = fs::read_to_string(&manifest).unwrap().replace(
+        "cat response.json",
+        "if test -f pause; then printf ready > started; timeout 8 cat release >/dev/null || exit 1; fi; cat response.json",
+    );
+    fs::write(manifest, command).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .current_dir(root)
+            .args(["started", "release"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let main = uri(&root.join("src/main.trn"));
+    let mut session =
+        Session::start(json!({"initializationOptions":{"allowConsumerExecution":true}}));
+    assert_eq!(session.open(&main, MAIN), json!([]));
+    let rename = json!({"textDocument":{"uri":main},"position":{"line":5,"character":8},"newName":"renamed-run"});
+    let success = session.request("textDocument/rename", &rename);
+    let edits = success["result"]["documentChanges"]
+        .as_array()
+        .expect("cross-file rename");
+    assert_eq!(edits.len(), 2, "{success}");
+    let open = edits
+        .iter()
+        .find(|edit| edit["textDocument"]["uri"] == main)
+        .unwrap();
+    assert_eq!(open["textDocument"]["version"], 1);
+    assert_eq!(open["edits"].as_array().unwrap().len(), 2);
+    let unopened = edits
+        .iter()
+        .find(|edit| edit["textDocument"]["uri"] == uri(&peer))
+        .unwrap();
+    assert!(unopened["textDocument"]["version"].is_null());
+    assert_eq!(
+        unopened["edits"],
+        json!([{"range":{"start":{"line":2,"character":11},"end":{"line":2,"character":14}},"newText":"renamed-run"}])
+    );
+
+    // Hold preview reanalysis on the consumer, not on a timing assumption.
+    fs::write(root.join("pause"), "").unwrap();
+    send(
+        &mut session.stdin,
+        &json!({"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":rename}),
+    );
+    let ready = Command::new("timeout")
+        .current_dir(root)
+        .args(["8", "cat", "started"])
+        .output()
+        .unwrap();
+    assert_eq!(ready.stdout, b"ready");
+    // More edits than dispatch slots: notifications must register each
+    // version without waiting for the blocked compiler or publishing stale work.
+    for version in 2..=40 {
+        session.notify(
+            "textDocument/didChange",
+            &json!({
+                "textDocument":{"uri":main,"version":version},
+                "contentChanges":[{"text":format!("# revision {version}\n{MAIN}")}]
+            }),
+        );
+    }
+    let status = session.request(
+        "terrane/analysisStatus",
+        &json!({"textDocument":{"uri":main}}),
+    );
+    assert_eq!(status["result"]["requestedVersion"], 40, "{status}");
+    fs::remove_file(root.join("pause")).unwrap();
+    assert!(
+        Command::new("timeout")
+            .current_dir(root)
+            .args(["8", "sh", "-c", "echo resume > release"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut rejected = false;
+    let mut published = false;
+    while !rejected || !published {
+        let message = receive(&mut session.stdout);
+        if message["id"] == 7 {
+            assert_eq!(message["error"]["code"], -32801, "{message}");
+            rejected = true;
+        } else {
+            assert_eq!(
+                message["method"], "textDocument/publishDiagnostics",
+                "{message}"
+            );
+            assert_eq!(message["params"]["version"], 40, "{message}");
+            assert_eq!(message["params"]["diagnostics"], json!([]));
+            published = true;
+        }
+    }
+    session.shutdown();
+}

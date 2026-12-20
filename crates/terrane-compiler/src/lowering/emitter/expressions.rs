@@ -1505,30 +1505,25 @@ impl<'facts> Emitter<'facts> {
                     format!(
                         "{constructor}(move |{declarations}| -> std::pin::Pin<Box<dyn Future<Output = _>{send}>> {{ {future} }})"
                     )
-                } else if actual_mode == expected_mode
-                    && (!expected_throws || value_requires_throwing_abi)
+                } else if expected_effects.accepts_carrier(actual_mode, value_requires_throwing_abi)
                 {
                     let callable = self.expression(node);
-                    if expected_mode == InvocationMode::Consuming
-                        || expected_effects.borrowed_environment
-                    {
-                        callable
-                    } else {
+                    if expected_effects.clones_named_carrier() {
                         format!("({callable}).clone()")
+                    } else {
+                        callable
                     }
                 } else {
                     let callable = self.expression(node);
-                    let capture = if actual_mode == InvocationMode::Consuming
-                        || actual.as_ref().is_some_and(|value_type| {
-                            !crate::semantics::value_type_is_cloneable(
-                                self.package,
-                                self.unit,
-                                value_type,
-                            )
-                        }) {
-                        callable
-                    } else {
+                    let capture = if crate::semantics::CallableEffects::clones_adapter_capture(
+                        self.package,
+                        self.unit,
+                        actual_mode,
+                        actual.as_ref(),
+                    ) {
                         format!("({callable}).clone()")
+                    } else {
+                        callable
                     };
                     let invocation = if actual_mode == InvocationMode::Shared {
                         format!("callable({arguments})")
@@ -1814,30 +1809,25 @@ impl<'facts> Emitter<'facts> {
                         };
                         format!("{constructor}(move |{declarations}| {body})")
                     }
-                } else if actual_mode == expected_mode
-                    && (!expected_throws || value_requires_throwing_abi)
+                } else if expected_effects.accepts_carrier(actual_mode, value_requires_throwing_abi)
                 {
                     let callable = self.expression(node);
-                    if expected_mode == InvocationMode::Consuming
-                        || expected_effects.borrowed_environment
-                    {
-                        callable
-                    } else {
+                    if expected_effects.clones_named_carrier() {
                         format!("({callable}).clone()")
+                    } else {
+                        callable
                     }
                 } else {
                     let callable = self.expression(node);
-                    let capture = if actual_mode == InvocationMode::Consuming
-                        || actual.as_ref().is_some_and(|value_type| {
-                            !crate::semantics::value_type_is_cloneable(
-                                self.package,
-                                self.unit,
-                                value_type,
-                            )
-                        }) {
-                        callable
-                    } else {
+                    let capture = if crate::semantics::CallableEffects::clones_adapter_capture(
+                        self.package,
+                        self.unit,
+                        actual_mode,
+                        actual.as_ref(),
+                    ) {
                         format!("({callable}).clone()")
+                    } else {
+                        callable
                     };
                     let call = if actual_mode == InvocationMode::Shared {
                         format!("callable({arguments})")

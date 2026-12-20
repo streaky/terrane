@@ -210,21 +210,24 @@ impl Backend {
         })
     }
 
-    async fn prepare_queued(&self, uri: Uri, text: Arc<str>, tracker: Arc<Readiness>) {
+    async fn prepare_queued(&self, uri: Uri, tracker: Arc<Readiness>) {
         let _pass = PreparationGuard(tracker.clone());
         loop {
             let preparation = Arc::clone(&self.preparation).lock_owned().await;
-            {
+            // Each edit installs a fresh tracker. Resolve the text only once
+            // admitted, so superseded queued edits do not pin whole buffers.
+            let text = {
                 let documents = self.documents.read().await;
                 let Some(document) = documents.get(&uri) else {
                     return;
                 };
-                if !Arc::ptr_eq(&document.text, &text)
+                if !Arc::ptr_eq(&document.readiness, &tracker)
                     || document.prepared_for(self.overlay_revision.load(Ordering::Relaxed))
                 {
                     return;
                 }
-            }
+                document.text.clone()
+            };
             tracker.phase("waiting-for-compiler");
             let revision = self.analyze(&uri, &text, preparation, &tracker).await;
             if revision == self.overlay_revision.load(Ordering::Relaxed) {
@@ -256,9 +259,8 @@ impl Backend {
             if tracker.queue() {
                 let backend = self.clone();
                 let uri = uri.clone();
-                let text = document.text.clone();
                 let tracker = tracker.clone();
-                tokio::spawn(async move { backend.prepare_queued(uri, text, tracker).await });
+                tokio::spawn(async move { backend.prepare_queued(uri, tracker).await });
             }
             (document.text.clone(), watch)
         };
