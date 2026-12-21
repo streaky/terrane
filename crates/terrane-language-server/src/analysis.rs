@@ -1,9 +1,9 @@
-use super::{Analysis, GeneratedRustResponse, SnapshotInputs, snapshot_inputs};
+use super::{Analysis, GeneratedRustResponse, SnapshotInputs, snapshot_inputs, status::Readiness};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use terrane_compiler::tooling::{
-    Availability, DiagnosticProjection, SnapshotOptions, SourceInput, ToolingEngine,
+    Availability, DiagnosticProjection, ProtocolError, SnapshotOptions, SourceInput, ToolingEngine,
 };
 use tower_lsp_server::ls_types::{InitializeParams, Uri};
 
@@ -77,8 +77,10 @@ pub(super) fn snapshot(
     overlays: &HashMap<Uri, Arc<str>>,
     tooling: &Mutex<ToolingEngine>,
     execution: &ConsumerExecution,
+    readiness: &Readiness,
 ) -> Analysis {
     let uri_text = uri.to_string();
+    readiness.phase("loading-package");
     {
         let tooling = tooling.lock().expect("tooling engine lock");
         if let Some(metadata) = tooling.generated_source_snapshot(&uri_text, text) {
@@ -86,6 +88,8 @@ pub(super) fn snapshot(
                 .editor_diagnostics(&metadata.snapshot_id, &uri_text)
                 .expect("retained generated source");
             return Analysis {
+                view: tooling.query_view(&metadata.snapshot_id).ok(),
+                status: tooling.analysis_status(&metadata.snapshot_id),
                 snapshot_id: metadata.snapshot_id,
                 source_texts: HashMap::new(),
                 diagnostics,
@@ -97,10 +101,14 @@ pub(super) fn snapshot(
         manifest,
         testing,
         source_texts,
-    } = snapshot_inputs(uri, text, overlays);
+    } = match snapshot_inputs(uri, text, overlays) {
+        Ok(inputs) => inputs,
+        Err(error) => return failed_analysis(error, HashMap::new()),
+    };
     let trusted = execution.allows(manifest.as_ref());
+    readiness.phase("waiting-for-compiler");
     let mut tooling = tooling.lock().expect("tooling engine lock");
-    let metadata = match tooling.open_editor_snapshot(
+    let metadata = match tooling.open_editor_snapshot_with_progress(
         sources,
         manifest,
         None,
@@ -110,29 +118,36 @@ pub(super) fn snapshot(
             testing,
             ..SnapshotOptions::default()
         },
+        |phase| readiness.phase(phase),
     ) {
         Ok(metadata) => metadata,
-        Err(error) => {
-            return Analysis {
-                snapshot_id: String::new(),
-                source_texts,
-                diagnostics: vec![DiagnosticProjection {
-                    severity: "error".to_owned(),
-                    code: "S2060".to_owned(),
-                    message: format!("{}: {}", error.code, error.message),
-                    span: None,
-                    help: None,
-                }],
-            };
-        }
+        Err(error) => return failed_analysis(error, source_texts),
     };
     let diagnostics = tooling
         .editor_diagnostics(&metadata.snapshot_id, &uri_text)
         .expect("opened source belongs to its snapshot");
     Analysis {
+        view: tooling.query_view(&metadata.snapshot_id).ok(),
+        status: tooling.analysis_status(&metadata.snapshot_id),
         snapshot_id: metadata.snapshot_id,
         source_texts,
         diagnostics,
+    }
+}
+
+fn failed_analysis(error: ProtocolError, source_texts: HashMap<Uri, Arc<str>>) -> Analysis {
+    Analysis {
+        view: None,
+        snapshot_id: String::new(),
+        source_texts,
+        diagnostics: vec![DiagnosticProjection {
+            severity: "error".to_owned(),
+            code: "S2060".to_owned(),
+            message: format!("{}: {}", error.code, error.message),
+            span: None,
+            help: None,
+        }],
+        status: Err(error),
     }
 }
 
@@ -150,7 +165,7 @@ pub(super) fn generated_rust(
         manifest,
         testing,
         ..
-    } = snapshot_inputs(uri, text, overlays);
+    } = snapshot_inputs(uri, text, overlays).ok()?;
     let trusted = execution.allows(manifest.as_ref());
     let mut tooling = tooling.lock().expect("tooling engine lock");
     let metadata = tooling

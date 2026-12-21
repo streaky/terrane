@@ -7,6 +7,15 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use tower_lsp_server::ls_types::Uri;
 
+#[path = "admission.rs"]
+mod admission;
+#[path = "dispatch.rs"]
+mod dispatch;
+#[path = "freshness.rs"]
+mod freshness;
+#[path = "navigation.rs"]
+mod navigation;
+
 const MAIN: &str = "namespace nested\nfrom /generated/result import answer\nfunction run int;\n    return answer;\nfunction main;\n    _ = run;\n";
 const TEST: &str = "namespace nested\nfrom /core/testing import test-package-root\nfunction test-command;\n    _ = test-package-root;\n    _ = run;\n";
 

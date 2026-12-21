@@ -181,13 +181,13 @@ pub(crate) fn attach_tooling_tier(
     Ok(())
 }
 
-fn attach_tests(package: &mut Package, units: Vec<SourceUnit>) {
+pub(crate) fn attach_tests(package: &mut Package, units: Vec<SourceUnit>) {
     package.profile = package.testing.profile.clone();
     package.purpose = crate::PackagePurpose::Testing;
     package.units.extend(units);
 }
 
-fn test_units(
+pub(crate) fn test_units(
     package: &Package,
     selected: Option<TestTier>,
     overlays: &mut BTreeMap<PathBuf, SourceFile>,

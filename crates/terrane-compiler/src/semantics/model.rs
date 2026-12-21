@@ -685,6 +685,25 @@ impl CallableEffects {
         self.upper_bound.is_some() || !self.escaping.is_empty()
     }
 
+    pub(crate) fn accepts_carrier(&self, mode: InvocationMode, throws: bool) -> bool {
+        self.modes.written == mode && (!self.requires_throwing_abi() || throws)
+    }
+
+    /// Named carriers passed without a mode or throwing-ABI adapter.
+    pub(crate) fn clones_named_carrier(&self) -> bool {
+        self.modes.written != InvocationMode::Consuming && !self.borrowed_environment
+    }
+
+    pub(crate) fn clones_adapter_capture(
+        package: &SemanticPackage,
+        unit: &SemanticUnit,
+        mode: InvocationMode,
+        actual: Option<&ValueType>,
+    ) -> bool {
+        mode != InvocationMode::Consuming
+            && actual.is_none_or(|ty| value_type_is_cloneable(package, unit, ty))
+    }
+
     /// A signature without a producer summary may lend from any loan-bearing
     /// input. This is also the ABI of an explicitly written callable type.
     pub(crate) fn invocation_result_lenders<'a>(
@@ -2206,6 +2225,8 @@ pub struct SemanticUnit {
     pub flow_binding_types: BTreeMap<Span, ValueType>,
     pub(crate) flow_replacements: BTreeMap<Span, Span>,
     pub flow_availability: BTreeMap<(u32, usize, usize), FlowAvailability>,
+    /// Canonical slots with uncertain reads, excluding the declaration itself.
+    pub(super) uncertain_reads: std::sync::OnceLock<std::collections::HashSet<Span>>,
     pub(crate) flow_read_bindings: BTreeMap<(u32, usize, usize), BTreeSet<Span>>,
     /// Reachable arms of a physically heterogeneous async callable at a joined read.
     pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,

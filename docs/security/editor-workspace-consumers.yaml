@@ -20,7 +20,7 @@ documentation:
 security:
   audiences: [core, application]
   invariant: |-
-    The language server denies consumer execution by default. In workspace mode, it grants execution only for a canonical package manifest under a resolved local directory from initialization. Later folder changes cannot enlarge that set. Ordinary analysis and generated Rust navigation make the same decision; edit previews inherit the snapshot's permission.
+    The language server denies consumer execution by default. In workspace mode, it grants execution only for a canonical package manifest under a resolved local directory from initialization. Later folder changes cannot enlarge that set. Ordinary analysis and generated Rust navigation make the same decision; edit previews and change-impact test tiers inherit only their own snapshot's permission.
   threats:
     - A client can add an unrelated checkout to navigate a document. Its package must not gain permission to run a command merely from that notification.
     - A symlink inside the initial workspace or a shared directory-name prefix must not authorize an external manifest.
@@ -44,6 +44,12 @@ security:
     - path: crates/terrane-language-server/src/analysis.rs
       role: enforcement
       detail: Resolves the initial grant and tests the selected package manifest before preparing snapshots.
+    - path: crates/terrane-compiler/src/tooling/navigation.rs
+      role: enforcement
+      detail: Adds live tests to the captured Terrane package and its Terrane dependencies with the original consumer permission, never a client-supplied grant or a separate suite. Rust projections still use current native inputs.
+    - path: crates/terrane-language-server/src/navigation/calls.rs
+      role: dependency
+      detail: Checks the retained call item before refreshing an anchor and rechecks the production scope of open dependants after refresh.
     - path: .omp/lsp.json
       role: dependency
       detail: Opts this development checkout into workspace-scoped consumer execution.
@@ -56,6 +62,9 @@ security:
     - path: editors/vscode/tests/extension.test.js
       role: evidence
       detail: Exercises executable selection and refusal of untrusted relative paths, not VS Code's own settings filtering.
+    - path: crates/terrane-language-server/tests/protocol/freshness.rs
+      role: evidence
+      detail: Verifies that an unrelated hierarchy anchor cannot trigger another package's consumer and that refreshed test tiers do not contribute production dependants.
     - path: crates/terrane-language-server/src/lib.rs
       role: dependency
       detail: Resolves canonical manifests and shares fresh snapshots only within the owning manifest and source tier. The nested_overlays_keep_their_consumer_owner test queues overlapping packages with execution granted only to the nested one and checks refresh after closing an overlay.
@@ -68,6 +77,9 @@ security:
     - path: crates/terrane-language-server/tests/protocol/workspace.rs
       role: evidence
       detail: Exercises real command consumers, test overlays, nested folders and a symlink into an added external checkout over stdio.
+    - path: crates/terrane-language-server/tests/protocol/navigation.rs
+      role: evidence
+      detail: Checks that queries cannot start an untrusted consumer, and that a trusted test tier sees its own unsaved sources without replacing the production view.
 provenance:
   specification: []
   conformance: []

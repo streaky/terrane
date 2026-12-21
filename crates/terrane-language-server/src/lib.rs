@@ -1,4 +1,10 @@
 mod analysis;
+mod navigation;
+mod status;
+
+pub use navigation::{BatchParams, ImpactParams, OwnershipParams};
+use status::Readiness;
+pub use status::StatusParams;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -10,32 +16,36 @@ use serde::{Deserialize, Serialize};
 use terrane_compiler::highlight::{Highlight, HighlightKind, highlight};
 use terrane_compiler::rust_interop::projection::NativeInterfaceItem;
 use terrane_compiler::tooling::{
-    Availability, DiagnosticProjection, EditorSource, ProjectedSymbol, ProtocolError,
+    AnalysisState, AnalysisStatus, Availability, DiagnosticProjection, EditorSource,
+    ProjectedSymbol, ProtocolError, ToolingEngine,
 };
 #[cfg(test)]
 use terrane_compiler::{Diagnostic as TerraneDiagnostic, Severity};
 use terrane_compiler::{SourceFile, Span};
-use tokio::sync::{OwnedMutexGuard, RwLock};
+use tokio::sync::{OwnedMutexGuard, RwLock, Semaphore};
 use tower_lsp_server::jsonrpc::{Error as JsonRpcError, ErrorCode, Result};
 use tower_lsp_server::ls_types::request::{GotoImplementationParams, GotoImplementationResponse};
 use tower_lsp_server::ls_types::{
-    CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams,
-    CodeActionProviderCapability, CodeActionResponse, CompletionItem, CompletionItemKind,
-    CompletionOptions, CompletionParams, CompletionResponse, Diagnostic, DiagnosticSeverity,
-    DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DocumentChanges, DocumentFormattingParams, DocumentSymbol,
-    DocumentSymbolParams, DocumentSymbolResponse, Documentation, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverContents, HoverParams, HoverProviderCapability,
-    ImplementationProviderCapability, InitializeParams, InitializeResult, InitializedParams,
-    InlayHint, InlayHintKind, InlayHintOptions, InlayHintParams, InlayHintServerCapabilities,
-    Location as LspLocation, MarkedString, MarkupContent, MarkupKind, MessageType, NumberOrString,
-    OneOf, OptionalVersionedTextDocumentIdentifier, ParameterInformation, ParameterLabel, Position,
-    PositionEncodingKind, Range, ReferenceParams, RenameParams, SemanticToken,
-    SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensFullOptions,
-    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
-    SignatureHelpOptions, SignatureHelpParams, SignatureInformation, SymbolKind, TextDocumentEdit,
-    TextDocumentIdentifier, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Uri,
+    CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams, CallHierarchyItem,
+    CallHierarchyOptions, CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams,
+    CallHierarchyPrepareParams, CallHierarchyServerCapability, CodeAction, CodeActionKind,
+    CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability, CodeActionResponse,
+    CompletionItem, CompletionItemKind, CompletionOptions, CompletionParams, CompletionResponse,
+    Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentChanges,
+    DocumentFormattingParams, DocumentSymbol, DocumentSymbolParams, DocumentSymbolResponse,
+    Documentation, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverContents, HoverParams,
+    HoverProviderCapability, ImplementationProviderCapability, InitializeParams, InitializeResult,
+    InitializedParams, InlayHint, InlayHintKind, InlayHintOptions, InlayHintParams,
+    InlayHintServerCapabilities, Location as LspLocation, MarkedString, MarkupContent, MarkupKind,
+    MessageType, NumberOrString, OneOf, OptionalVersionedTextDocumentIdentifier,
+    ParameterInformation, ParameterLabel, Position, PositionEncodingKind, Range, ReferenceOptions,
+    ReferenceParams, RenameParams, SemanticToken, SemanticTokenModifier, SemanticTokenType,
+    SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions,
+    SemanticTokensParams, SemanticTokensResult, SemanticTokensServerCapabilities,
+    ServerCapabilities, ServerInfo, SignatureHelp, SignatureHelpOptions, SignatureHelpParams,
+    SignatureInformation, SymbolKind, TextDocumentEdit, TextDocumentIdentifier,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Uri, WorkDoneProgressOptions,
     WorkspaceEdit, WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
 };
 use tower_lsp_server::{Client, LanguageServer};
@@ -68,13 +78,41 @@ struct Document {
     snapshot_id: String,
     prepared_at: Option<Preparation>,
     published_diagnostics: Option<Arc<[DiagnosticProjection]>>,
+    readiness: Arc<Readiness>,
+    status: Option<Arc<std::result::Result<AnalysisStatus, ProtocolError>>>,
+    analyzed_version: Option<i32>,
+    last_success: Option<Arc<str>>,
+    view: Option<Arc<ToolingEngine>>,
 }
 
 impl Document {
+    fn tooling(&self) -> Result<&ToolingEngine> {
+        self.view.as_deref().ok_or_else(|| {
+            self.status
+                .as_deref()
+                .and_then(|status| status.as_ref().err())
+                .map_or_else(JsonRpcError::content_modified, navigation::failure)
+        })
+    }
+
     fn prepared_for(&self, revision: usize) -> bool {
         self.prepared_at.is_some_and(|last| {
             last.revision == revision && last.at.elapsed() < SEMANTIC_REFRESH_INTERVAL
         })
+    }
+
+    fn record_analysis(
+        &mut self,
+        published: &Arc<std::result::Result<AnalysisStatus, ProtocolError>>,
+        success: Option<&Arc<str>>,
+        view: Option<&Arc<ToolingEngine>>,
+    ) {
+        self.status = Some(published.clone());
+        self.view = view.cloned();
+        self.analyzed_version = self.view.as_ref().map(|_| self.version);
+        if let Some(success) = success {
+            self.last_success = Some(success.clone());
+        }
     }
 
     // An unavailable package graph is not evidence that a symbol has no uses.
@@ -119,6 +157,8 @@ struct Analysis {
     snapshot_id: String,
     source_texts: HashMap<Uri, Arc<str>>,
     diagnostics: Vec<DiagnosticProjection>,
+    status: std::result::Result<AnalysisStatus, ProtocolError>,
+    view: Option<Arc<ToolingEngine>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -134,22 +174,23 @@ pub struct GeneratedRustResponse {
     availability:
         terrane_compiler::tooling::Availability<Vec<terrane_compiler::tooling::GeneratedLocation>>,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Backend {
     client: Client,
     documents: Arc<RwLock<HashMap<Uri, Document>>>,
     // Changes under the documents write lock, including on close. Matching a
     // single buffer is insufficient if another overlay changed during a pass.
-    overlay_revision: AtomicUsize,
+    overlay_revision: Arc<AtomicUsize>,
     tooling: Arc<Mutex<terrane_compiler::tooling::ToolingEngine>>,
     position_encoding: Arc<Mutex<PositionEncodingKind>>,
     consumer_execution: OnceLock<analysis::ConsumerExecution>,
     hover_markup: OnceLock<MarkupKind>,
-    completion_markdown: AtomicBool,
-    report_navigation_errors: AtomicBool,
+    completion_markdown: Arc<AtomicBool>,
+    report_navigation_errors: Arc<AtomicBool>,
+    query_workers: Arc<Semaphore>,
     preparation: Arc<tokio::sync::Mutex<()>>,
     // Order diagnostic notifications (including the close clear) with document edits.
-    publication: tokio::sync::Mutex<()>,
+    publication: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Backend {
@@ -158,7 +199,7 @@ impl Backend {
         Self {
             client,
             documents: Arc::new(RwLock::new(HashMap::new())),
-            overlay_revision: AtomicUsize::new(0),
+            overlay_revision: Arc::new(AtomicUsize::new(0)),
             tooling: Arc::new(Mutex::new(terrane_compiler::tooling::ToolingEngine::new(
                 usize::MAX,
                 usize::MAX,
@@ -166,14 +207,21 @@ impl Backend {
             position_encoding: Arc::new(Mutex::new(PositionEncodingKind::UTF16)),
             consumer_execution: OnceLock::new(),
             hover_markup: OnceLock::new(),
-            completion_markdown: AtomicBool::new(false),
-            report_navigation_errors: AtomicBool::new(false),
+            completion_markdown: Arc::new(AtomicBool::new(false)),
+            report_navigation_errors: Arc::new(AtomicBool::new(false)),
+            query_workers: Arc::new(Semaphore::new(4)),
             preparation: Arc::new(tokio::sync::Mutex::new(())),
-            publication: tokio::sync::Mutex::new(()),
+            publication: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
-    async fn analyze(&self, uri: &Uri, text: &Arc<str>, preparation: OwnedMutexGuard<()>) {
+    async fn analyze(
+        &self,
+        uri: &Uri,
+        text: &Arc<str>,
+        preparation: OwnedMutexGuard<()>,
+        tracker: &Arc<Readiness>,
+    ) -> usize {
         let documents = self.documents.read().await;
         let revision = self.overlay_revision.load(Ordering::Relaxed);
         let overlays = documents
@@ -185,13 +233,22 @@ impl Backend {
         let current_text = Arc::clone(text);
         let tooling = Arc::clone(&self.tooling);
         let execution = self.consumer_execution.get().cloned().unwrap_or_default();
+        let tracker = tracker.clone();
         let analysis = tokio::task::spawn_blocking(move || {
-            analysis::snapshot(&current_uri, &current_text, &overlays, &tooling, &execution)
+            analysis::snapshot(
+                &current_uri,
+                &current_text,
+                &overlays,
+                &tooling,
+                &execution,
+                &tracker,
+            )
         })
         .await
         .expect("editor analysis worker");
         self.install_analysis(uri, text, analysis, revision, preparation)
             .await;
+        revision
     }
 
     async fn update_document(&self, uri: Uri, text: String, version: i32) {
@@ -207,50 +264,33 @@ impl Backend {
             {
                 return;
             }
-            let snapshot_id = documents
-                .get(&uri)
-                .map_or_else(String::new, |document| document.snapshot_id.clone());
+            let previous = documents.remove(&uri);
+            let readiness = Readiness::for_edit(previous.as_ref());
+            let last_success = previous
+                .as_ref()
+                .and_then(|document| document.last_success.clone());
+            let analyzed_version = previous
+                .as_ref()
+                .and_then(|document| document.analyzed_version);
+            let snapshot_id = previous.map_or_else(String::new, |document| document.snapshot_id);
             self.overlay_revision.fetch_add(1, Ordering::Relaxed);
             documents.insert(
                 uri.clone(),
                 Document {
-                    text: Arc::clone(&text),
+                    text,
                     version,
                     snapshot_id,
                     prepared_at: None,
                     published_diagnostics: None,
+                    readiness: readiness.clone(),
+                    status: None,
+                    analyzed_version,
+                    last_success,
+                    view: None,
                 },
             );
+            self.queue_preparation(&uri, &readiness);
         }
-        let preparation = Arc::clone(&self.preparation).lock_owned().await;
-        if self
-            .documents
-            .read()
-            .await
-            .get(&uri)
-            // A sibling's package pass may have already analyzed this exact
-            // overlay and published its diagnostics while we waited.
-            .is_none_or(|document| {
-                !Arc::ptr_eq(&document.text, &text)
-                    || document.prepared_for(self.overlay_revision.load(Ordering::Relaxed))
-            })
-        {
-            return;
-        }
-        self.analyze(&uri, &text, preparation).await;
-    }
-
-    /// Consumer-owned inputs can change without a document notification. Reprepare at
-    /// a bounded interval rather than loading the package on every semantic request.
-    async fn semantic_document(&self, uri: &Uri) -> Option<Document> {
-        let preparation = Arc::clone(&self.preparation).lock_owned().await;
-        let document = self.documents.read().await.get(uri)?.clone();
-        if !document.prepared_for(self.overlay_revision.load(Ordering::Relaxed)) {
-            self.analyze(uri, &document.text, preparation).await;
-        }
-        let documents = self.documents.read().await;
-        let current = documents.get(uri)?;
-        Arc::ptr_eq(&current.text, &document.text).then(|| current.clone())
     }
 
     async fn sibling_diagnostics(
@@ -278,14 +318,13 @@ impl Backend {
                 .map(|(peer, _)| peer.to_string())
                 .collect::<Vec<_>>()
         };
-        if peer_uris.is_empty() {
+        if peer_uris.is_empty() || analysis.view.is_none() {
             return Some(HashMap::new());
         }
-        let tooling = Arc::clone(&self.tooling);
+        let tooling = analysis.view.clone()?;
         let snapshot_id = analysis.snapshot_id.clone();
         Some(
             tokio::task::spawn_blocking(move || {
-                let tooling = tooling.lock().expect("tooling engine lock");
                 peer_uris
                     .into_iter()
                     .filter_map(|peer| {
@@ -316,9 +355,10 @@ impl Backend {
         projections.insert(uri.to_string(), analysis.diagnostics);
         let publication = self.publication.lock().await;
         let mut documents = self.documents.write().await;
-        if !documents
-            .get(uri)
-            .is_some_and(|document| Arc::ptr_eq(&document.text, text))
+        if revision != self.overlay_revision.load(Ordering::Relaxed)
+            || !documents
+                .get(uri)
+                .is_some_and(|document| Arc::ptr_eq(&document.text, text))
         {
             drop(documents);
             drop(publication);
@@ -333,11 +373,13 @@ impl Backend {
             at: std::time::Instant::now(),
             revision,
         };
-        let current = revision == self.overlay_revision.load(Ordering::Relaxed);
+        let status = Arc::new(analysis.status);
+        let success = matches!(status.as_ref(), Ok(s) if s.state == AnalysisState::Ready)
+            .then(|| Arc::<str>::from(analysis.snapshot_id.as_str()));
         for (open_uri, document) in &mut *documents {
             let key = open_uri.as_str();
             if open_uri != uri
-                && (!current
+                && (analysis.view.is_none()
                     || !analysis
                         .source_texts
                         .get(open_uri)
@@ -345,6 +387,7 @@ impl Backend {
             {
                 continue;
             }
+            document.record_analysis(&status, success.as_ref(), analysis.view.as_ref());
             if document.snapshot_id != analysis.snapshot_id {
                 let previous =
                     std::mem::replace(&mut document.snapshot_id, analysis.snapshot_id.clone());
@@ -480,7 +523,7 @@ impl Backend {
         &self,
         params: GeneratedRustParams,
     ) -> Result<Option<GeneratedRustResponse>> {
-        let _preparation = self.preparation.lock().await;
+        let preparation = Arc::clone(&self.preparation).lock_owned().await;
         let uri = params.text_document.uri;
         let (document, overlays) = {
             let documents = self.documents.read().await;
@@ -504,6 +547,7 @@ impl Backend {
         let tooling = Arc::clone(&self.tooling);
         let execution = self.consumer_execution.get().cloned().unwrap_or_default();
         tokio::task::spawn_blocking(move || {
+            let _preparation = preparation;
             analysis::generated_rust(
                 &uri,
                 &document.text,
@@ -583,7 +627,21 @@ impl LanguageServer for Backend {
                     InlayHintOptions::default(),
                 ))),
                 definition_provider: Some(OneOf::Left(true)),
-                references_provider: Some(OneOf::Left(true)),
+                references_provider: Some(OneOf::Right(ReferenceOptions {
+                    work_done_progress_options: WorkDoneProgressOptions {
+                        work_done_progress: Some(true),
+                    },
+                })),
+                call_hierarchy_provider: Some(CallHierarchyServerCapability::Options(
+                    CallHierarchyOptions {
+                        work_done_progress_options: WorkDoneProgressOptions {
+                            work_done_progress: Some(true),
+                        },
+                    },
+                )),
+                experimental: Some(serde_json::json!({
+                    "terrane": { "analysisStatus": true, "batchQuery": true, "explainOwnership": true, "changeImpact": true }
+                })),
                 rename_provider: Some(OneOf::Left(true)),
                 implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
@@ -641,22 +699,28 @@ impl LanguageServer for Backend {
         let closed = {
             let mut documents = self.documents.write().await;
             let closed = documents.remove(&uri);
-            if closed.is_some() {
+            if let Some(document) = &closed {
+                document.readiness.supersede();
                 self.overlay_revision.fetch_add(1, Ordering::Relaxed);
             }
             closed
         };
         self.client.publish_diagnostics(uri, Vec::new(), None).await;
         drop(publication);
-        if let Some(document) = closed
-            && !document.snapshot_id.is_empty()
+        if let Some(snapshot) = closed
+            .map(|doc| doc.snapshot_id)
+            .filter(|id| !id.is_empty())
         {
-            // Recheck under preparation: an in-flight analysis may have found
-            // this same content-addressed snapshot and shared it in the meantime.
-            let preparation = Arc::clone(&self.preparation).lock_owned().await;
-            self.retire_snapshots([document.snapshot_id], preparation)
-                .await
-                .expect("editor snapshot retirement worker");
+            // A close must not hold a dispatch slot behind an active consumer.
+            // Recheck ownership under preparation before retiring the snapshot.
+            let backend = self.clone();
+            tokio::spawn(async move {
+                let preparation = Arc::clone(&backend.preparation).lock_owned().await;
+                backend
+                    .retire_snapshots([snapshot], preparation)
+                    .await
+                    .expect("editor snapshot retirement worker");
+            });
         }
     }
 
@@ -692,7 +756,7 @@ impl LanguageServer for Backend {
         ) else {
             return Ok(None);
         };
-        let tooling = self.tooling.lock().expect("tooling engine lock");
+        let tooling = document.tooling()?;
         let markdown = self.completion_markdown.load(Ordering::Relaxed);
         if let Ok(Some(members)) =
             tooling.projected_members_at(&document.snapshot_id, uri.as_str(), offset)
@@ -746,7 +810,7 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
         let object = {
-            let tooling = self.tooling.lock().expect("tooling engine lock");
+            let tooling = document.tooling()?;
             if tooling
                 .is_documentation(&document.snapshot_id, uri.as_str(), offset)
                 .unwrap_or(false)
@@ -769,7 +833,7 @@ impl LanguageServer for Backend {
             return Ok(object.and_then(semantic));
         }
         let projected = (|| {
-            let tooling = self.tooling.lock().expect("tooling engine lock");
+            let tooling = document.view.as_ref()?;
             let symbol = tooling
                 .projected_symbol_at(&document.snapshot_id, uri.as_str(), offset)
                 .ok()
@@ -797,7 +861,7 @@ impl LanguageServer for Backend {
         let Some(offset) = byte_offset(&document.text, position, &encoding) else {
             return Ok(None);
         };
-        let tooling = self.tooling.lock().expect("tooling engine lock");
+        let tooling = document.tooling()?;
         let Ok(Some(signature)) =
             tooling.signature_help(&document.snapshot_id, uri.as_str(), offset)
         else {
@@ -846,10 +910,8 @@ impl LanguageServer for Backend {
         ) else {
             return Ok(None);
         };
-        let hints = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
+        let hints = document
+            .tooling()?
             .parameter_inlay_hints(&document.snapshot_id, &uri.to_string(), start, end)
             .unwrap_or_default();
         Ok(Some(
@@ -889,11 +951,12 @@ impl LanguageServer for Backend {
         ) else {
             return Ok(None);
         };
-        let definition = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .definition(&document.snapshot_id, uri.as_str(), offset);
+        let definition = document
+            .view
+            .as_ref()
+            .map_or(Ok(Availability::Invalid), |view| {
+                view.definition(&document.snapshot_id, uri.as_str(), offset)
+            });
         let Some(location) = document.navigation(
             definition,
             self.report_navigation_errors.load(Ordering::Relaxed),
@@ -901,9 +964,9 @@ impl LanguageServer for Backend {
         else {
             return Ok(None);
         };
-        Ok(lsp_location(&location, &self.documents, &encoding)
-            .await
-            .map(GotoDefinitionResponse::Scalar))
+        Ok(Some(GotoDefinitionResponse::Scalar(navigation::location(
+            &document, &location, &encoding,
+        )?)))
     }
 
     async fn goto_implementation(
@@ -926,11 +989,12 @@ impl LanguageServer for Backend {
         ) else {
             return Ok(None);
         };
-        let implementations = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .implementations(&document.snapshot_id, uri.as_str(), offset);
+        let implementations = document
+            .view
+            .as_ref()
+            .map_or(Ok(Availability::Invalid), |view| {
+                view.implementations(&document.snapshot_id, uri.as_str(), offset)
+            });
         let Some(implementations) = document.navigation(
             implementations,
             self.report_navigation_errors.load(Ordering::Relaxed),
@@ -938,141 +1002,124 @@ impl LanguageServer for Backend {
         else {
             return Ok(None);
         };
-        let mut locations = Vec::new();
-        for implementation in implementations {
-            if let Some(location) = lsp_location(&implementation, &self.documents, &encoding).await
-            {
-                locations.push(location);
-            }
-        }
+        let locations = implementations
+            .iter()
+            .map(|location| navigation::location(&document, location, &encoding))
+            .collect::<Result<_>>()?;
         Ok(Some(GotoImplementationResponse::Array(locations)))
     }
 
     async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<LspLocation>>> {
-        let uri = params.text_document_position.text_document.uri;
-        let Some(document) = self.semantic_document(&uri).await else {
-            return Ok(None);
-        };
-        let encoding = self
-            .position_encoding
-            .lock()
-            .expect("position encoding lock")
-            .clone();
-        let Some(offset) = byte_offset(
-            &document.text,
-            params.text_document_position.position,
-            &encoding,
-        ) else {
-            return Ok(None);
-        };
-        let (references, definition) = {
-            let tooling = self.tooling.lock().expect("tooling engine lock");
-            let report_blockers = self.report_navigation_errors.load(Ordering::Relaxed);
-            let Some(references) = document.navigation(
-                tooling.references(&document.snapshot_id, uri.as_str(), offset),
-                report_blockers,
-            )?
-            else {
-                return Ok(None);
-            };
-            let definition = if params.context.include_declaration {
-                None
-            } else {
-                document.navigation(
-                    tooling.definition(&document.snapshot_id, uri.as_str(), offset),
-                    report_blockers,
-                )?
-            };
-            (references, definition)
-        };
-        let mut locations = Vec::new();
-        for location in references {
-            if definition
-                .as_ref()
-                .is_some_and(|definition| *definition == location)
-            {
-                continue;
-            }
-            if let Some(location) = lsp_location(&location, &self.documents, &encoding).await {
-                locations.push(location);
-            }
-        }
-        Ok(Some(locations))
+        self.find_references(params).await
+    }
+
+    async fn prepare_call_hierarchy(
+        &self,
+        params: CallHierarchyPrepareParams,
+    ) -> Result<Option<Vec<CallHierarchyItem>>> {
+        self.prepare_calls(params).await
+    }
+
+    async fn incoming_calls(
+        &self,
+        params: CallHierarchyIncomingCallsParams,
+    ) -> Result<Option<Vec<CallHierarchyIncomingCall>>> {
+        self.incoming(params).await
+    }
+
+    async fn outgoing_calls(
+        &self,
+        params: CallHierarchyOutgoingCallsParams,
+    ) -> Result<Option<Vec<CallHierarchyOutgoingCall>>> {
+        self.outgoing(params).await
     }
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
         let uri = params.text_document_position.text_document.uri;
+        let revision = self.overlay_revision.load(Ordering::Relaxed);
         let Some(document) = self.semantic_document(&uri).await else {
+            if self.overlay_revision.load(Ordering::Relaxed) != revision {
+                return Err(JsonRpcError::content_modified());
+            }
             return Ok(None);
         };
-        let documents = self.documents.read().await;
         let encoding = self
             .position_encoding
             .lock()
             .expect("position encoding lock")
             .clone();
-        let Some(offset) = byte_offset(
-            &document.text,
-            params.text_document_position.position,
-            &encoding,
-        ) else {
-            return Ok(None);
-        };
-        let proposal = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .propose_rename(
-                &document.snapshot_id,
-                &uri.to_string(),
-                offset,
-                &params.new_name,
-            )
-            .map_err(|error| {
-                JsonRpcError::invalid_params(format!("{}: {}", error.code, error.message))
-            })?;
-        let mut grouped = std::collections::BTreeMap::<String, Vec<_>>::new();
-        for replacement in proposal.replacements {
-            grouped
-                .entry(replacement.uri.clone())
-                .or_default()
-                .push(replacement);
+        // Preview can run a package consumer. Serialize with other mutations,
+        // without holding the documents lock while queued or on the worker.
+        let preparation = Arc::clone(&self.preparation).lock_owned().await;
+        if self.overlay_revision.load(Ordering::Relaxed) != revision {
+            return Err(JsonRpcError::content_modified());
         }
-        let mut edits = Vec::new();
-        for (uri_text, replacements) in grouped {
-            let Ok(edit_uri) = uri_text.parse::<Uri>() else {
+        let tooling = self.tooling.clone();
+        let documents = Arc::clone(&self.documents);
+        let result = tokio::task::spawn_blocking(move || {
+            let Some(offset) = byte_offset(
+                &document.text,
+                params.text_document_position.position,
+                &encoding,
+            ) else {
                 return Ok(None);
             };
-            let disk_text;
-            let (text, version) = if let Some(open) = documents.get(&edit_uri) {
-                (open.text.as_ref(), Some(open.version))
-            } else {
-                let Some(path) = edit_uri.to_file_path() else {
-                    return Ok(None);
-                };
-                let Ok(text) = std::fs::read_to_string(path) else {
-                    return Ok(None);
-                };
-                disk_text = text;
-                (disk_text.as_str(), None)
-            };
-            let text_edits = replacements
-                .into_iter()
-                .map(|replacement| {
-                    OneOf::Left(TextEdit {
-                        range: range_for_public_span(text, &replacement.span, &encoding),
-                        new_text: replacement.text,
-                    })
-                })
-                .collect();
-            edits.push(TextDocumentEdit {
-                text_document: OptionalVersionedTextDocumentIdentifier {
-                    uri: edit_uri,
-                    version,
-                },
-                edits: text_edits,
-            });
+            let mut proposal = tooling
+                .lock()
+                .expect("tooling engine lock")
+                .propose_rename(
+                    &document.snapshot_id,
+                    uri.as_str(),
+                    offset,
+                    &params.new_name,
+                )
+                .map_err(|error| {
+                    JsonRpcError::invalid_params(format!("{}: {}", error.code, error.message))
+                })?;
+            // From here on we only use the pinned view. Disk checks must
+            // not hold up preparation for other documents.
+            drop(preparation);
+            // Validation orders replacements by URI and offset. Convert spans
+            // against those exact source bytes, including for unopened files.
+            let mut edits = Vec::with_capacity(proposal.affected_files.len());
+            for group in proposal.replacements.chunk_by_mut(|a, b| a.uri == b.uri) {
+                let target = &group[0].uri;
+                let uri = target
+                    .parse::<Uri>()
+                    .map_err(|_| JsonRpcError::internal_error())?;
+                let source = document
+                    .tooling()?
+                    .snapshot_source(&document.snapshot_id, target)
+                    .map_err(|error| navigation::failure(&error))?;
+                // Only open buffers can carry a version. Check all other
+                // targets after preview, without holding the documents lock
+                // across disk I/O. The revision check covers opens and closes.
+                let version = documents.blocking_read().get(&uri).map(|doc| doc.version);
+                if version.is_none() && !matches_disk(&uri, source.text()) {
+                    return Err(JsonRpcError::content_modified());
+                }
+                let mut text_edits = Vec::with_capacity(group.len());
+                for replacement in group {
+                    text_edits.push(OneOf::Left(TextEdit {
+                        range: navigation::indexed_range(source, &replacement.span, &encoding)?,
+                        new_text: std::mem::take(&mut replacement.text),
+                    }));
+                }
+                edits.push(TextDocumentEdit {
+                    text_document: OptionalVersionedTextDocumentIdentifier { uri, version },
+                    edits: text_edits,
+                });
+            }
+            Ok::<_, JsonRpcError>(Some(edits))
+        })
+        .await
+        .map_err(|_| JsonRpcError::internal_error())?;
+        if self.overlay_revision.load(Ordering::Relaxed) != revision {
+            return Err(JsonRpcError::content_modified());
         }
+        let Some(edits) = result? else {
+            return Ok(None);
+        };
         Ok(Some(WorkspaceEdit {
             document_changes: Some(DocumentChanges::Edits(edits)),
             ..Default::default()
@@ -1087,10 +1134,10 @@ impl LanguageServer for Backend {
         let Some(document) = self.documents.read().await.get(&uri).cloned() else {
             return Ok(None);
         };
-        let syntax = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
+        let Some(view) = document.view.as_ref() else {
+            return Ok(None);
+        };
+        let syntax = view
             .syntax(&document.snapshot_id, &uri.to_string(), None)
             .ok();
         let Some(syntax) = syntax else {
@@ -1110,12 +1157,10 @@ impl LanguageServer for Backend {
         let Some(document) = self.documents.read().await.get(&uri).cloned() else {
             return Ok(None);
         };
-        let formatted = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .format(&document.snapshot_id, &uri.to_string())
-            .ok();
+        let Some(view) = document.view.as_ref() else {
+            return Ok(None);
+        };
+        let formatted = view.format(&document.snapshot_id, &uri.to_string()).ok();
         let Some(formatted) = formatted else {
             return Ok(None);
         };
@@ -1150,12 +1195,10 @@ impl LanguageServer for Backend {
         let Some(document) = self.documents.read().await.get(&uri).cloned() else {
             return Ok(None);
         };
-        let formatted = self
-            .tooling
-            .lock()
-            .expect("tooling engine lock")
-            .format(&document.snapshot_id, &uri.to_string())
-            .ok();
+        let Some(view) = document.view.as_ref() else {
+            return Ok(None);
+        };
+        let formatted = view.format(&document.snapshot_id, &uri.to_string()).ok();
         let Some(formatted) = formatted else {
             return Ok(None);
         };
@@ -1312,6 +1355,35 @@ fn semantic_hover(
     })
 }
 
+fn matches_disk(uri: &Uri, expected: &str) -> bool {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let Some(path) = uri.to_file_path() else {
+        return false;
+    };
+    // Checking the path before opening leaves a race with a FIFO swap.
+    // Open without waiting for a writer, then inspect that same descriptor.
+    let Ok(mut file) = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return false;
+    }
+    let mut buffer = [0; 8192];
+    for chunk in expected.as_bytes().chunks(buffer.len()) {
+        let bytes = &mut buffer[..chunk.len()];
+        if file.read_exact(bytes).is_err() || bytes != chunk {
+            return false;
+        }
+    }
+    matches!(file.read(&mut buffer[..1]), Ok(0))
+}
+
 struct SnapshotInputs {
     sources: Vec<EditorSource>,
     manifest: Option<terrane_compiler::tooling::SourceInput>,
@@ -1319,40 +1391,63 @@ struct SnapshotInputs {
     source_texts: HashMap<Uri, Arc<str>>,
 }
 
+fn load_editor_package(
+    manifest: &std::path::Path,
+) -> std::result::Result<terrane_compiler::Package, ProtocolError> {
+    let mut package = terrane_compiler::Package::load(manifest).map_err(|errors| {
+        ProtocolError::new(
+            "invalid-package",
+            errors
+                .into_iter()
+                .map(|error| {
+                    format!(
+                        "{}: {}",
+                        error.source.path().display(),
+                        error.diagnostic.message
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    })?;
+    for unit in &mut package.units {
+        unit.source
+            .canonicalize_path()
+            .map_err(|error| package_io_error(unit.source.path(), &error))?;
+    }
+    Ok(package)
+}
+
+fn package_io_error(path: &std::path::Path, error: &std::io::Error) -> ProtocolError {
+    ProtocolError::new("package-io", format!("{}: {error}", path.display()))
+}
+
 fn snapshot_inputs(
     current_uri: &Uri,
     current_text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
-) -> SnapshotInputs {
-    package_snapshot_inputs(current_uri, current_text, overlays).unwrap_or_else(|| SnapshotInputs {
-        sources: vec![EditorSource::overlay(
-            current_uri.to_string(),
-            Arc::clone(current_text),
-        )],
-        manifest: None,
-        testing: false,
-        source_texts: HashMap::new(),
-    })
-}
-
-fn nearest_manifest(path: &std::path::Path) -> Option<PathBuf> {
-    path.parent()?
-        .ancestors()
-        .map(|directory| directory.join(terrane_compiler::package::MANIFEST_FILE_NAME))
-        .find(|candidate| candidate.is_file())
-}
-
-fn package_snapshot_inputs(
-    current_uri: &Uri,
-    current_text: &Arc<str>,
-    overlays: &HashMap<Uri, Arc<str>>,
-) -> Option<SnapshotInputs> {
-    let current_path = std::fs::canonicalize(current_uri.to_file_path()?).ok()?;
-    let manifest_path = nearest_manifest(&current_path)?;
-    let mut package = terrane_compiler::Package::load(&manifest_path).ok()?;
-    for unit in &mut package.units {
-        unit.source.canonicalize_path().ok()?;
-    }
+) -> std::result::Result<SnapshotInputs, ProtocolError> {
+    let standalone = || {
+        Ok(SnapshotInputs {
+            sources: vec![EditorSource::overlay(
+                current_uri.to_string(),
+                Arc::clone(current_text),
+            )],
+            manifest: None,
+            testing: false,
+            source_texts: HashMap::new(),
+        })
+    };
+    let Some(current_path) = current_uri
+        .to_file_path()
+        .and_then(|path| std::fs::canonicalize(path).ok())
+    else {
+        return standalone();
+    };
+    let Some(manifest_path) = nearest_manifest(&current_path) else {
+        return standalone();
+    };
+    let package = load_editor_package(&manifest_path)?;
     let source_tier = |path: &std::path::Path| {
         package
             .testing
@@ -1364,8 +1459,10 @@ fn package_snapshot_inputs(
         .any(|unit| unit.source.path() == current_path)
     {
         None
+    } else if let Some(tier) = source_tier(&current_path) {
+        Some(tier)
     } else {
-        Some(source_tier(&current_path)?)
+        return standalone();
     };
     let overlays_by_path = overlays
         .iter()
@@ -1414,22 +1511,28 @@ fn package_snapshot_inputs(
             }
         }
     }
-    let manifest_path = std::fs::canonicalize(
-        package
-            .root
-            .join(terrane_compiler::package::MANIFEST_FILE_NAME),
-    )
-    .ok()?;
+    let manifest_path = std::fs::canonicalize(&manifest_path)
+        .map_err(|error| package_io_error(&manifest_path, &error))?;
     let manifest = terrane_compiler::tooling::SourceInput {
-        uri: Uri::from_file_path(&manifest_path)?.to_string(),
-        text: std::fs::read_to_string(manifest_path).ok()?,
+        uri: Uri::from_file_path(&manifest_path)
+            .ok_or_else(|| ProtocolError::new("invalid-manifest", "cannot form a manifest URI"))?
+            .to_string(),
+        text: std::fs::read_to_string(&manifest_path)
+            .map_err(|error| package_io_error(&manifest_path, &error))?,
     };
-    Some(SnapshotInputs {
+    Ok(SnapshotInputs {
         sources,
         manifest: Some(manifest),
         testing: test_tier.is_some(),
         source_texts,
     })
+}
+
+fn nearest_manifest(path: &std::path::Path) -> Option<PathBuf> {
+    path.parent()?
+        .ancestors()
+        .map(|directory| directory.join(terrane_compiler::package::MANIFEST_FILE_NAME))
+        .find(|candidate| candidate.is_file())
 }
 
 fn byte_offset(text: &str, position: Position, encoding: &PositionEncodingKind) -> Option<usize> {
@@ -1441,8 +1544,17 @@ fn byte_offset(text: &str, position: Position, encoding: &PositionEncodingKind) 
         .take(usize::try_from(position.line).ok()?)
         .map(str::len)
         .sum::<usize>();
+    line_offset(line, line_start, position.character, encoding)
+}
+
+fn line_offset(
+    line: &str,
+    line_start: usize,
+    column: u32,
+    encoding: &PositionEncodingKind,
+) -> Option<usize> {
     let line = line.trim_end_matches(['\r', '\n']);
-    let target = usize::try_from(position.character).ok()?;
+    let target = usize::try_from(column).ok()?;
     if target == 0 {
         return Some(line_start);
     }
@@ -1495,23 +1607,6 @@ fn range_for_public_span(
         position_for_offset(text, span.start, encoding),
         position_for_offset(text, span.end, encoding),
     )
-}
-
-async fn lsp_location(
-    location: &terrane_compiler::tooling::Location,
-    documents: &RwLock<HashMap<Uri, Document>>,
-    encoding: &PositionEncodingKind,
-) -> Option<LspLocation> {
-    let uri = location.uri.parse::<Uri>().ok()?;
-    let text = if let Some(document) = documents.read().await.get(&uri) {
-        Arc::clone(&document.text)
-    } else {
-        std::fs::read_to_string(uri.to_file_path()?).ok()?.into()
-    };
-    Some(LspLocation {
-        uri,
-        range: range_for_public_span(&text, &location.span, encoding),
-    })
 }
 
 fn tooling_lsp_diagnostic(
@@ -1695,13 +1790,35 @@ const fn token_type(kind: HighlightKind) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    #[tokio::test]
-    async fn nested_overlays_keep_their_consumer_owner() {
-        use std::fs;
+    #[tokio::test(flavor = "current_thread")]
+    async fn queued_edits_keep_one_waiter_and_analyze_the_latest_text() {
+        let (service, _socket) = tower_lsp_server::LspService::new(Backend::new);
+        let backend = service.inner();
+        let gate = backend.preparation.lock().await;
+        let uri = "untitled:burst.trn".parse::<Uri>().unwrap();
+        // This runtime belongs to the test. While the gate is held no
+        // preparation can finish, so a task per edit would stay observable.
+        let metrics = tokio::runtime::Handle::current().metrics();
+        let baseline = metrics.num_alive_tasks();
+        for version in 1..=128 {
+            let text = format!("namespace burst\nfunction main;\n    print; {version}\n");
+            backend.update_document(uri.clone(), text, version).await;
+        }
+        assert_eq!(metrics.num_alive_tasks() - baseline, 1);
+        drop(gate);
+        let document = backend.semantic_document(&uri).await.unwrap();
+        assert_eq!(document.analyzed_version, Some(128));
+        let source = document
+            .tooling()
+            .unwrap()
+            .snapshot_source(&document.snapshot_id, uri.as_str())
+            .unwrap();
+        assert!(source.text().ends_with("print; 128\n"));
+    }
 
-        let root = std::env::temp_dir().join(format!("terrane-lsp-owner-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+    fn write_nested_packages(root: &std::path::Path) -> PathBuf {
         let nested = root.join("src/inner");
         fs::create_dir_all(nested.join("src")).unwrap();
         fs::write(
@@ -1721,6 +1838,14 @@ declarations = ["/outer/inner/src::run"]
 "#,
         )
         .unwrap();
+        nested
+    }
+
+    #[tokio::test]
+    async fn nested_overlays_keep_their_consumer_owner() {
+        let root = std::env::temp_dir().join(format!("terrane-lsp-owner-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let nested = write_nested_packages(&root);
         let response = nested.join("response.json");
         let valid = r#"{"format":1,"diagnostics":[],"generated_sources":[]}"#;
         fs::write(&response, valid).unwrap();
@@ -1756,6 +1881,11 @@ declarations = ["/outer/inner/src::run"]
             backend.update_document(inner_uri.clone(), inner.into(), 1),
             backend.update_document(peer_uri.clone(), peer.into(), 1),
             async { drop(guard); },
+        );
+        tokio::join!(
+            backend.semantic_document(&outer_uri),
+            backend.semantic_document(&inner_uri),
+            backend.semantic_document(&peer_uri),
         );
         let documents = backend.documents.read().await;
         let nested_snapshot = &documents[&inner_uri].snapshot_id;
@@ -1795,6 +1925,7 @@ declarations = ["/outer/inner/src::run"]
         backend
             .update_document(inner_uri.clone(), inner.into(), 2)
             .await;
+        backend.semantic_document(&inner_uri).await.unwrap();
         assert!(
             backend.documents.read().await[&inner_uri]
                 .published_diagnostics
@@ -1813,6 +1944,11 @@ declarations = ["/outer/inner/src::run"]
             snapshot_id: String::new(),
             prepared_at: None,
             published_diagnostics: None,
+            readiness: Arc::default(),
+            status: None,
+            analyzed_version: None,
+            last_success: None,
+            view: None,
         };
         let invalid = document
             .navigation::<()>(Ok(Availability::Invalid), true)
@@ -1943,8 +2079,7 @@ declarations = ["/outer/inner/src::run"]
         let uri = child_uri.parse::<Uri>().expect("file URI");
         let SnapshotInputs {
             sources, manifest, ..
-        } = package_snapshot_inputs(&uri, &child_text, &HashMap::new())
-            .expect("package snapshot inputs");
+        } = snapshot_inputs(&uri, &child_text, &HashMap::new()).expect("package snapshot inputs");
         assert_eq!(sources.len(), 2);
         assert_eq!(
             sources
@@ -2003,7 +2138,7 @@ declarations = ["/outer/inner/src::run"]
         let uri = app_uri.parse::<Uri>().expect("file URI");
         let SnapshotInputs {
             sources, manifest, ..
-        } = package_snapshot_inputs(&uri, &app_text, &HashMap::new()).expect("package inputs");
+        } = snapshot_inputs(&uri, &app_text, &HashMap::new()).expect("package inputs");
         assert!(
             sources
                 .iter()
@@ -2046,7 +2181,7 @@ declarations = ["/outer/inner/src::run"]
         let overlays = HashMap::from([(value_uri.clone(), Arc::from(overlay_value))]);
         let SnapshotInputs {
             sources, manifest, ..
-        } = package_snapshot_inputs(&main_uri, &Arc::from(main_text), &overlays).unwrap();
+        } = snapshot_inputs(&main_uri, &Arc::from(main_text), &overlays).unwrap();
         let mut engine = terrane_compiler::tooling::ToolingEngine::default();
         let snapshot = engine
             .open_editor_snapshot(
@@ -2114,7 +2249,11 @@ declarations = ["/outer/inner/src::run"]
         let tooling = Mutex::new(terrane_compiler::tooling::ToolingEngine::default());
         let execution = analysis::ConsumerExecution::Enabled;
         let main: Arc<str> = main.into();
-        let prepared = analysis::snapshot(&main_uri, &main, &HashMap::new(), &tooling, &execution);
+        let tracker = Readiness::default();
+        let snapshot = |overlays: &HashMap<_, _>| {
+            analysis::snapshot(&main_uri, &main, overlays, &tooling, &execution, &tracker)
+        };
+        let prepared = snapshot(&HashMap::new());
         assert!(
             prepared.diagnostics.is_empty(),
             "{:?}",
@@ -2154,7 +2293,7 @@ declarations = ["/outer/inner/src::run"]
 
         let broken = policy.replace("return name", "return missing-name");
         let overlays = HashMap::from([(policy_uri, Arc::from(broken.as_str()))]);
-        let blocked = analysis::snapshot(&main_uri, &main, &overlays, &tooling, &execution);
+        let blocked = snapshot(&overlays);
         assert!(
             blocked.diagnostics.iter().any(|diagnostic| {
                 diagnostic.span.is_none()
@@ -2166,8 +2305,7 @@ declarations = ["/outer/inner/src::run"]
         );
         // Closing the overlay must restore the loaded helper. Its provenance
         // only covers this preparation, not the next read after an external edit.
-        let refresh =
-            || analysis::snapshot(&main_uri, &main, &HashMap::new(), &tooling, &execution);
+        let refresh = || snapshot(&HashMap::new());
         let restored = refresh();
         assert!(
             restored.diagnostics.is_empty(),

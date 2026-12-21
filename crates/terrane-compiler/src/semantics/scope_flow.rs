@@ -981,6 +981,7 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
         unit.flow_binding_ids.clear();
         unit.flow_binding_types.clear();
         unit.flow_availability.clear();
+        unit.uncertain_reads.take();
         unit.mutations.conditional_updates.clear();
         unit.flow_replacements.clear();
         unit.flow_read_bindings.clear();

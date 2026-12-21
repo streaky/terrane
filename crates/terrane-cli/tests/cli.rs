@@ -943,6 +943,74 @@ fn external_tooling_clients_receive_versioned_protocol_frames() {
 }
 
 #[test]
+fn semantic_queries_share_a_snapshot_and_report_partial_batches() {
+    use serde_json::{Value, json};
+    let directory = TemporaryDirectory::new("semantic-query");
+    fs::create_dir_all(directory.path()).unwrap();
+    let uri = "file:///workspace/client.trn";
+    let text = "namespace client\nfunction take; text string\n    print; text\nfunction main;\n    item string = 'hello'\n    take; item\n    print; item\n";
+    let selected = text.find("take").unwrap();
+    let at = |operation: &str, offset: usize| {
+        json!({
+            "schema_version":"1.0","request_id":operation,"operation":operation,
+            "snapshot_id":"$last","uri":uri,"offset":offset
+        })
+    };
+    let requests = json!([
+        {"schema_version":"1.0","request_id":"open","operation":"open-snapshot",
+         "sources":[{"uri":uri,"text":text}],"options":{"semantic":true}},
+        {"schema_version":"1.0","request_id":"status","operation":"analysis-status","snapshot_id":"$last"},
+        {"schema_version":"1.0","request_id":"batch","operation":"batch-query","snapshot_id":"$last",
+         "items":[{"id":"negative","uri":uri,"offset":-1},{"id":"invalid","uri":uri,"offset":text.len()+1},
+                  {"id":"callee","uri":uri,"offset":selected}],
+         "diagnostics":[uri,uri]},
+        at("prepare-call-hierarchy", selected),
+        at("incoming-calls", selected),
+        at("outgoing-calls", text.find("main").unwrap()),
+        at("explain-ownership", text.find("item\n").unwrap()),
+        at("change-impact", selected)
+    ]);
+    let file = directory.path().join("requests.json");
+    fs::write(&file, requests.to_string()).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .args(["query", "--request"])
+        .arg(file)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let frames = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(frames.len(), 8);
+    for frame in &frames {
+        assert!(frame["error"].is_null(), "{frame}");
+        assert_eq!(frame["snapshot_id"], frames[0]["snapshot_id"]);
+    }
+    let results = frames
+        .iter()
+        .map(|frame| &frame["result"])
+        .collect::<Vec<_>>();
+    assert_eq!(results[1]["state"], "ready");
+    assert_eq!(results[2]["complete"], false);
+    assert_eq!(results[2]["items"][0]["id"], "negative");
+    assert_eq!(results[2]["items"][0]["error"]["code"], "invalid-position");
+    assert_eq!(results[2]["items"][0]["complete"], false);
+    assert_eq!(
+        results[2]["items"][2]["references"]["known"][0]["span"]["start"],
+        text.rfind("take").unwrap()
+    );
+    assert_eq!(results[2]["items"][1]["error"]["code"], "invalid-position");
+    assert_eq!(results[2]["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(results[3]["known"]["name"], "take");
+    assert_eq!(results[4]["known"][0]["item"]["name"], "main");
+    assert_eq!(results[5]["known"][0]["item"], results[3]["known"]);
+    assert_eq!(results[6]["known"]["action"], "clone");
+    assert_eq!(results[7]["impact"]["known"]["callers"][0]["distance"], 1);
+}
+
+#[test]
 fn tooling_stdio_returns_envelopes_for_malformed_requests() {
     let binary = env!("CARGO_BIN_EXE_terrane");
     let request = serde_json::json!({

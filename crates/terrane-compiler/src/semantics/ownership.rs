@@ -2299,7 +2299,7 @@ pub(super) fn call_argument_borrow_authority(
     unit: &SemanticUnit,
     call: &SyntaxNode,
     argument: &SyntaxNode,
-) -> Option<ReferenceAuthority> {
+) -> Option<(ReferenceAuthority, Span)> {
     let (owner, path) = call_argument_owner_path(package, unit, argument)?;
     let mut result = None;
     let mut node = &unit.tree.root;
@@ -2311,9 +2311,9 @@ pub(super) fn call_argument_borrow_authority(
         {
             if let Some(authority) =
                 call_receiver_borrow_authority(package, unit, callee, owner, &path)
-                && result != Some(ReferenceAuthority::Exclusive)
+                && !matches!(result, Some((ReferenceAuthority::Exclusive, _)))
             {
-                result = Some(authority);
+                result = Some((authority, callee.span));
             }
             for (position, (value, loan)) in loans.take(target + 1).enumerate() {
                 let Some(authority) = loan else { continue };
@@ -2325,11 +2325,11 @@ pub(super) fn call_argument_borrow_authority(
                         // are checked in evaluation order after call selection.
                         return None;
                     }
-                } else if result != Some(ReferenceAuthority::Exclusive)
+                } else if !matches!(result, Some((ReferenceAuthority::Exclusive, _)))
                     && owner_place_path(package, unit, value, owner, &unit.reference_provenance)
                         .is_some_and(|earlier| reference_paths_overlap(&path, &earlier))
                 {
-                    result = Some(authority);
+                    result = Some((authority, value.span));
                 }
             }
         }
@@ -2344,6 +2344,25 @@ pub(super) fn call_argument_borrow_authority(
         node = child;
     }
     result
+}
+
+impl SemanticPackage {
+    pub(crate) fn ownership_lenders(
+        &self,
+        unit: &SemanticUnit,
+        value: &SyntaxNode,
+    ) -> impl Iterator<Item = Span> {
+        reaching_reference_provenances(
+            self,
+            unit,
+            value,
+            &unit.reference_provenance,
+            &unit.reference_assignment_provenance,
+            &unit.reference_return_lenders,
+        )
+        .into_iter()
+        .map(|provenance| provenance.owner)
+    }
 }
 
 fn argument_loans<'a>(
@@ -2590,7 +2609,7 @@ fn validate_call_argument_preservation(
     node: &SyntaxNode,
     value: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
-    if let Some(authority) = call_argument_borrow_authority(package, unit, node, value) {
+    if let Some((authority, _)) = call_argument_borrow_authority(package, unit, node, value) {
         if authority == ReferenceAuthority::Exclusive {
             return Err(failure(
                 &unit.source,

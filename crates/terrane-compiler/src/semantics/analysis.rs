@@ -202,6 +202,7 @@ fn new_unit(
         flow_binding_types: BTreeMap::new(),
         flow_replacements: BTreeMap::new(),
         flow_availability: BTreeMap::new(),
+        uncertain_reads: std::sync::OnceLock::new(),
         flow_read_bindings: BTreeMap::new(),
         async_callable_joined_reads: BTreeMap::new(),
         completion_capture_slots: BTreeSet::new(),

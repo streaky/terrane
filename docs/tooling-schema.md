@@ -152,6 +152,79 @@ directive. For a malformed directive it emits `DocumentationRecovery` over
 the consumed bytes and reports `L0016`. Neither token is an annotation argument
 list, comment trivia, or a syntax child node. Its text retains the authored bytes.
 
+### Analysis status and batch queries
+
+`analysis-status` accepts `snapshot_id` and returns `state` (`ready`, `blocked`
+or `not-yet-analyzed`), the package, manifest, tier and profile under `scope`,
+and the first blocking diagnostic when available. A CLI snapshot is immutable:
+open another after changing inputs. A ready snapshot is not a promise that
+every selected name resolves.
+
+`batch-query` accepts `snapshot_id`, up to 256 `items` and up to 256 source
+URIs in `diagnostics`. Each item has a string `id`, `uri`, and byte `offset`.
+Set `definition` or `references` to true to select one; neither or both requests
+both. `include_declaration` defaults to false. The following request can follow
+`open-snapshot` in the same CLI request array:
+
+```json
+{
+  "schema_version": "1.0",
+  "request_id": "review",
+  "operation": "batch-query",
+  "snapshot_id": "$last",
+  "items": [
+    {"id": "api", "uri": "file:///work/main.trn", "offset": 24},
+    {"id": "helper", "uri": "file:///work/main.trn", "offset": 82, "references": true}
+  ],
+  "diagnostics": ["file:///work/main.trn"]
+}
+```
+
+Answers retain input order and IDs. Read `error` and `complete` on each answer
+before using its availability-tagged `definition` and `references`. Only a
+complete `{"known":[]}` establishes zero references in this graph. An invalid
+position (including a negative byte offset) or unrelated URI does not discard
+other items. Invocation names follow the checked overload, including the
+distinction between safe and unsafe functions. Diagnostics are grouped
+once per distinct source, including on blocked snapshots. `limit` budgets
+reference locations across items in order (default 4096, maximum 16384). A
+truncated item is incomplete and may omit references if none fit. Diagnostics
+have an independent 16384-entry ceiling with `diagnostic-limit`. These limits
+do not change ordinary single-symbol requests.
+
+### Call hierarchy, ownership and change impact
+
+These operations take `snapshot_id`, `uri` and `offset` and use semantic
+snapshots. All locations refer to captured source, not subsequent disk contents.
+
+- `prepare-call-hierarchy` returns a callable's qualified identity, declaration
+  extent and name selection. `incoming-calls` and `outgoing-calls` group checked
+  invocations by `item`, preserving all `sites` in the caller. Each expansion
+  covers one hop including dependency source in this graph; imports and passing
+  a callback as a value are not calls. Over 10000 sites returns `result-limit`.
+- `explain-ownership` returns the action, reason, whether it was implicit,
+  location and labelled evidence for a checked use. A semantic copy is not
+  proof of a native allocation. A use without sufficient evidence is not guessed.
+- `change-impact` returns `analysis`, the availability-tagged `impact`, separate
+  `test_tiers` and `complete`. Callers have distances; a candidate test has one
+  shortest checked path from test to target. `unscoped_calls` (`unscopedCalls`
+  in LSP) lists invocations such as global initializers with no enclosing
+  callable. They are not synthetic callers. `non_call_references`,
+  `possible_calls` and `possible_implementations` are separate from direct
+  edges. Read `limitations` even on a complete search. Evidence is bounded to
+  10000 entries per graph, including path nodes. Production packages inspect
+  their own test roots by default. They read current test files, retain the
+  captured Terrane production and dependency sources, and inherit the original
+  consumer permission. Reopen the snapshot to pick up Terrane source changes.
+  Rust projections instead use current Cargo inputs and local Rust sources:
+  a native change can alter or block a tier without changing the production
+  snapshot. No test is run.
+  `include_tests: false` skips test reads.
+  An empty, skipped or blocked tier is distinguished from a ready tier with no
+  matches. A separate suite needs its own package context. External harnesses,
+  unopened applications and unproved dispatch paths can add further impact.
+  These results are not a safe test-selection filter or a proof of compatibility.
+
 ### Package declaration consumers
 
 Package manifests may explicitly configure trusted compile-time metadata consumers:
@@ -321,19 +394,87 @@ writes same-directory temporary files, then replaces originals. Stale content is
 Cross-file crash atomicity is not promised; a `partial-apply` error carries a structured
 `apply_report` with committed and uncommitted URIs and retained recovery paths.
 
-LSP clients do not call disk apply. The language server converts proposals to versioned workspace
-edits for the editor to apply. Rename engine errors surface as JSON-RPC invalid-params errors
-(`-32602`) whose message retains the tooling error code and explanation.
+LSP clients do not call disk apply. Rename uses the editor's document versions
+for open buffers, including unsaved changes. After preview, the server checks
+each unopened target against the captured bytes. If a target is missing,
+unreadable, changed or no longer a regular file, the whole edit fails with
+`ContentModified` (`-32801`). A named pipe does not need a writer to be rejected.
+Unopened files have no editor version; changes after this check, including
+before the client applies the edit, cannot be ruled out. Rename engine errors
+surface as JSON-RPC invalid-params errors (`-32602`) whose message retains the
+tooling error code and explanation.
 
 ## Language-server surface
 
 The language server advertises the standard diagnostics, completion, hover, definition, references,
-implementation, rename, document-symbol, formatting, code-action, signature-help, parameter-inlay-hint,
+implementation, call hierarchy, rename, document-symbol, formatting, code-action, signature-help, parameter-inlay-hint,
 and semantic-token capabilities. Its source code action formats the current document. Ordinary `didOpen` and `didChange`
 analysis snapshots do not compile generated Rust. The custom `terrane/generatedRust` request accepts
 a text-document position, lazily opens a short-lived generated snapshot from the exact current package
 and editor overlays, returns the same availability-tagged exact-build generated locations as
 `generated-rust`, and closes that generated snapshot before responding.
+
+`terrane/analysisStatus` takes `textDocument` and does not start or wait for
+analysis. It reports `not-open`, `queued`, `preparing`, `stale`, `ready`,
+`blocked`, `failed` or `not-yet-analyzed`, with `retry`, `phase`, scope,
+version and snapshot information, blocker/error, active `queries` and the
+`lastQuery` timing and outcome. `refreshDue` means an external-input check is
+due, not that the document is invalid. A client timeout is not evidence of
+failed preparation. Request cancellation stops that waiter, not the shared pass.
+When too many requests are outstanding, additional ordinary requests can
+return `Server busy` (`-32000`). Wait for outstanding work before retrying.
+Status, cancellation and batches with `waitMs: 0` have reserved transport
+capacity. Successive edits to a queued document keep its place and prepare
+the latest text rather than adding a waiting task for every edit.
+Requests waiting for the previous text stop waiting on edit or close, without
+waiting for the replacement analysis. A batch with an obsolete anchor version
+returns `ContentModified`; an unversioned batch can return pending status.
+Read `state` independently of `lastQuery.outcome`: `completed` describes a
+successful RPC, including a pending or unavailable answer. A document can
+already be `ready` while a query or its shared preparation finishes publishing.
+An edit anywhere in the open overlays can conservatively make that view stale.
+Progress describes phases, not a measured percentage or a trace of every wait.
+
+`terrane/batchQuery` uses one open `textDocument` as its context. It takes the
+same items as `batch-query` with a negotiated LSP `position` instead of `offset`,
+optional `uri` (defaults to the anchor), `includeDeclaration`, and optional
+expected open `version` on the anchor and individual items. `diagnostics` is an
+array of URIs. Set `waitMs` to bound the preparation wait. Zero starts or joins
+an outstanding refresh and returns status without `items`. That is not a search
+result. If already ready, a zero-wait batch either starts the query immediately
+or returns `Server busy` (`-32000`) instead of waiting for a worker. `waitMs`
+is not a deadline for executing the search. An obsolete anchor
+version returns `ContentModified`, including while preparation is pending or
+failed. An item version must match the exact open URI and captured text, not
+just an alias of the same file. Mismatches report `stale-version` on that item.
+Rename rejects a superseded preview with `ContentModified` instead of
+returning edits for old bytes.
+
+`terrane/explainOwnership` and `terrane/changeImpact` take `textDocument`,
+`position` and optional `version`. Read `explanation` or `impact` respectively.
+Impact also reports `testTiers`, `dependants` and `dependantScope`. Pass
+`includeTests: false` or `includeDependants: false` to limit work. Incoming
+hierarchy and impact include open production packages that already resolved the
+target as a dependency, not every directory in a workspace. Standard
+`textDocument/prepareCallHierarchy` items carry opaque `data`: pass it unchanged
+to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`. Prepare again
+after `ContentModified`. References, hierarchy, batch, impact and explanation
+accept `workDoneToken` for phase progress. Keep the expanded item's original
+application context. A caller reached via several applications may be shown
+once, not once per path. Dependants are reported separately, not as a single
+workspace-wide snapshot. Example batch request:
+
+```json
+{
+  "textDocument": {"uri": "file:///work/main.trn"},
+  "waitMs": 250,
+  "items": [
+    {"id": "api", "position": {"line": 1, "character": 9}},
+    {"id": "use", "position": {"line": 4, "character": 8}, "definition": true}
+  ],
+  "diagnostics": ["file:///work/main.trn"]
+}
+```
 
 When opened separately, a `.trn/terrane-projection.generated.trn` report with the
 generator header and valid unit markers is parsed with generated declaration
