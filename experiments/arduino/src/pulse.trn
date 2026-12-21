@@ -1,0 +1,11 @@
+namespace example/pulse
+
+# One byte is an eight-beat loop. Play the most significant bit first.
+function level uint8; pattern uint8
+    if pattern >= 128
+        return 1
+    return 0
+
+function advance uint8; pattern uint8
+    shifted = pattern.add.wrap; pattern
+    return shifted | (level; pattern)
