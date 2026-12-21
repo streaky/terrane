@@ -236,7 +236,7 @@ impl ToolingEngine {
         offset: usize,
         include_tests: bool,
         overlays: &ImpactOverlays,
-        canceled: impl Fn() -> bool,
+        canceled: impl Fn() -> bool + Sync,
     ) -> Result<ImpactReport, ProtocolError> {
         let analysis = self.analysis_status(snapshot_id)?;
         let mut impact = self.change_impact_cancellable(snapshot_id, uri, offset, &canceled)?;
@@ -365,7 +365,7 @@ impl Snapshot {
         tier: TestTier,
         target: &Location,
         overlays: TierOverlays<'_>,
-        canceled: &dyn Fn() -> bool,
+        canceled: &(dyn Fn() -> bool + Sync),
     ) -> Result<TierImpact, ProtocolError> {
         let _shared = crate::shared_cache::preparation_scope();
         let Some(inputs) = self.compose_tier(tier, overlays)? else {

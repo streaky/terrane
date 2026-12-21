@@ -120,8 +120,9 @@ mod prelude {
 }
 
 pub(crate) use analysis::{
-    ProjectionReport, analyze_declarations, analyze_declarations_observing_projection,
-    analyze_observing_projection, analyze_retaining_projection,
+    AnalysisRecovery, ProjectionReport, analyze_declarations,
+    analyze_declarations_observing_projection, analyze_observing_projection, analyze_with_recovery,
+    recover_source_bindings,
 };
 pub use analysis::{analyze, dependency_projection_demands};
 pub(crate) use bindings::{

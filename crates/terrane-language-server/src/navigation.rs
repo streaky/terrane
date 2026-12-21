@@ -251,15 +251,43 @@ impl Backend {
             .ok_or_else(Error::content_modified)?
             .revision;
         let current = self.overlay_revision.clone();
+        let documents = self.documents.clone();
+        let anchor = query.anchor.clone();
+        let view = query.document.view.clone();
+        // A change outside this graph can advance the workspace revision
+        // without displacing this view. Only lock documents on contention.
+        let unchanged =
+            |document: Option<&Document>, view: Option<&Arc<ToolingEngine>>, current: usize| {
+                document.is_some_and(|doc| {
+                    doc.prepared_at.is_some_and(|last| last.revision == current)
+                        && doc
+                            .view
+                            .as_ref()
+                            .zip(view)
+                            .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+                })
+            };
         let result = self
             .query_worker(admission, move || {
-                if current.load(Ordering::Relaxed) != revision {
+                if current.load(Ordering::Relaxed) != revision
+                    && !unchanged(
+                        documents.blocking_read().get(&query.anchor),
+                        query.document.view.as_ref(),
+                        current.load(Ordering::Relaxed),
+                    )
+                {
                     return Err(Error::content_modified());
                 }
                 work(query)
             })
             .await;
-        if self.overlay_revision.load(Ordering::Relaxed) != revision {
+        if self.overlay_revision.load(Ordering::Relaxed) != revision
+            && !unchanged(
+                self.documents.read().await.get(&anchor),
+                view.as_ref(),
+                self.overlay_revision.load(Ordering::Relaxed),
+            )
+        {
             return Err(Error::content_modified());
         }
         result

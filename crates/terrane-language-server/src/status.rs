@@ -242,7 +242,7 @@ impl Backend {
     async fn prepare_queued(&self, uri: Uri, tracker: Arc<Readiness>) {
         let pass = PreparationGuard(tracker.clone());
         loop {
-            let preparation = Arc::clone(&self.preparation).lock_owned().await;
+            let preparation = self.preparation_for(&uri).await;
             // Only claim the latest text once admitted. A sibling may have
             // prepared it in the meantime. Finish or claim the slot under the
             // read lock so a concurrent edit cannot inherit a retiring worker.

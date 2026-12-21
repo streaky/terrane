@@ -68,6 +68,9 @@ security:
     - path: crates/terrane-language-server/src/lib.rs
       role: dependency
       detail: Resolves canonical manifests and shares fresh snapshots only within the owning manifest and source tier. The nested_overlays_keep_their_consumer_owner test queues overlapping packages with execution granted only to the nested one and checks refresh after closing an overlay.
+    - path: crates/terrane-language-server/src/preparation.rs
+      role: dependency
+      detail: Serializes mutable compiler work by canonical manifest. A shared queue is not an execution grant; each request checks the resolved manifest independently.
     - path: crates/terrane-compiler/src/tooling.rs
       role: dependency
       detail: Carries the permission into snapshot preparation and edit previews.
@@ -79,7 +82,7 @@ security:
       detail: Exercises real command consumers, test overlays, nested folders and a symlink into an added external checkout over stdio.
     - path: crates/terrane-language-server/tests/protocol/navigation.rs
       role: evidence
-      detail: Checks that queries cannot start an untrusted consumer, and that a trusted test tier sees its own unsaved sources without replacing the production view.
+      detail: Checks refusal of untrusted consumers, isolation of trusted test overlays and completion of an unrelated package search while a consumer is paused.
 provenance:
   specification: []
   conformance: []

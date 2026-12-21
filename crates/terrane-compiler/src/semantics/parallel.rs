@@ -16,6 +16,30 @@ where
     T: Send,
 {
     let workers = worker_count(jobs.len(), work);
+    map_with_workers(jobs, workers, operation)
+}
+
+/// A bounded set of independently searchable partitions. Small packages
+/// stay on the caller's thread with just one index.
+pub(crate) fn map_chunks<S: Sync, T: Send>(
+    sources: &[S],
+    work: usize,
+    operation: impl Fn(&[S]) -> T + Sync,
+) -> Vec<T> {
+    let workers = worker_count(sources.len(), work);
+    let width = sources.len().div_ceil(workers).max(1);
+    map_with_workers(sources.chunks(width), workers, operation)
+}
+
+fn map_with_workers<I, T>(
+    jobs: I,
+    workers: usize,
+    operation: impl Fn(I::Item) -> T + Sync,
+) -> Vec<T>
+where
+    I: ExactSizeIterator + Send,
+    T: Send,
+{
     if workers < 2 {
         return jobs.map(operation).collect();
     }
@@ -50,7 +74,7 @@ pub(super) fn source_work(units: &[super::SemanticUnit]) -> usize {
     units.iter().map(|unit| unit.source.text().len()).sum()
 }
 
-fn worker_count(len: usize, work: usize) -> usize {
+pub(crate) fn worker_count(len: usize, work: usize) -> usize {
     #[cfg(test)]
     let work_limit_active = crate::semantics::expressions::inference_work_limit_active();
     #[cfg(not(test))]

@@ -247,7 +247,7 @@ struct View<'a> {
     snapshot: &'a Snapshot,
     graph: &'a CallGraph,
     semantic: &'a SemanticPackage,
-    cancelled: &'a dyn Fn() -> bool,
+    cancelled: &'a (dyn Fn() -> bool + Sync),
 }
 
 impl View<'_> {
@@ -325,7 +325,7 @@ impl ToolingEngine {
         snapshot_id: &str,
         uri: &str,
         offset: usize,
-        cancelled: &dyn Fn() -> bool,
+        cancelled: &(dyn Fn() -> bool + Sync),
         query: impl FnOnce(&View<'_>, NodeId) -> Result<T, ProtocolError>,
     ) -> Result<Availability<T>, ProtocolError> {
         check_cancelled(cancelled)?;
@@ -379,7 +379,7 @@ impl ToolingEngine {
         snapshot_id: &str,
         uri: &str,
         offset: usize,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Availability<CallItem>, ProtocolError> {
         self.query_calls(snapshot_id, uri, offset, &cancelled, |view, id| {
             Ok(view.item(id))
@@ -404,7 +404,7 @@ impl ToolingEngine {
         snapshot_id: &str,
         uri: &str,
         offset: usize,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Availability<Vec<CallGroup>>, ProtocolError> {
         self.query_calls(snapshot_id, uri, offset, &cancelled, |view, id| {
             view.groups(&view.graph.nodes[id].incoming)
@@ -429,7 +429,7 @@ impl ToolingEngine {
         snapshot_id: &str,
         uri: &str,
         offset: usize,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Availability<Vec<CallGroup>>, ProtocolError> {
         self.query_calls(snapshot_id, uri, offset, &cancelled, |view, id| {
             view.groups(&view.graph.nodes[id].outgoing)
@@ -456,7 +456,7 @@ impl ToolingEngine {
         snapshot_id: &str,
         uri: &str,
         offset: usize,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Availability<ChangeImpact>, ProtocolError> {
         self.query_calls(snapshot_id, uri, offset, &cancelled, |view, id| {
             view.impact(id)
