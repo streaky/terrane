@@ -15,6 +15,8 @@ mod dispatch;
 mod freshness;
 #[path = "navigation.rs"]
 mod navigation;
+#[path = "recovery.rs"]
+mod recovery;
 
 const MAIN: &str = "namespace nested\nfrom /generated/result import answer\nfunction run int;\n    return answer;\nfunction main;\n    _ = run;\n";
 const TEST: &str = "namespace nested\nfrom /core/testing import test-package-root\nfunction test-command;\n    _ = test-package-root;\n    _ = run;\n";

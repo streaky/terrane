@@ -4,54 +4,113 @@
 
 use super::{
     BTreeMap, BTreeSet, Namespace, Package, PreparedSource, SemanticPackage, Symbol, SyntaxTree,
-    bootstrap_namespaces, bound_package, collect_top_level_globals, collect_unit_item,
-    compiler_namespace, declaration_from_syntax, declared_namespace,
-    index_enclosing_function_spans, new_unit, recover_lexical_scopes, resolve_imports,
-    visible_fallback_symbol,
+    bootstrap_namespaces, bound_package, collect_declaration, collect_top_level_globals,
+    collect_unit_item, compiler_namespace, declaration_from_syntax, declared_namespace,
+    imports_from_syntax, index_enclosing_function_spans, new_unit, recover_lexical_scopes,
+    resolve_imports, visible_fallback_symbol,
 };
 use std::sync::Arc;
 
-pub(crate) fn recover_source_bindings(
-    package: &Package,
-    projection: Option<&Arc<crate::rust_interop::projection::Projection>>,
-    syntax: impl Fn(u32) -> Option<SyntaxTree>,
-) -> Option<Box<SemanticPackage>> {
-    let (mut namespaces, mut units) = source_units(package, syntax);
-    if units.is_empty() {
-        return None;
-    }
-    let mut globals = BTreeMap::new();
-    let mut global_conflicts = BTreeSet::new();
-    collect_top_level_globals(&units, &mut globals, Some(&mut global_conflicts)).ok()?;
-    let mut imports = Vec::new();
-    let mut conflicts = BTreeSet::new();
-    for unit in &units {
-        for node in &unit.tree.root.children {
-            if collect_unit_item(unit, node, &mut namespaces, &mut globals, &mut imports).is_err()
-                && let Some(declaration) = declaration_from_syntax(unit, node)
-                && !declaration.global
-            {
+/// Pruned syntax cannot contribute uses, but the names it would introduce
+/// still prevent lookup from falling through to an outer declaration.
+#[derive(Default)]
+struct Gaps {
+    names: BTreeSet<(String, String)>,
+    globals: BTreeSet<String>,
+    wildcards: BTreeSet<String>,
+}
+
+impl Gaps {
+    fn reject(&mut self, unit: &super::SemanticUnit, node: &super::SyntaxNode) {
+        if let Some(declaration) = declaration_from_syntax(unit, node) {
+            if declaration.global {
+                self.globals.insert(declaration.name);
+            } else {
                 let name = if declaration.unsafe_ {
                     format!("unsafe::{}", declaration.name)
                 } else {
                     declaration.name
                 };
-                conflicts.insert((unit.namespace.clone(), name));
+                self.names.insert((unit.namespace.clone(), name));
             }
+        } else if node.kind == super::SyntaxKind::ImportDeclaration
+            && let Ok(imports) = imports_from_syntax(unit, node)
+        {
+            for import in imports {
+                self.unresolved(&import);
+            }
+        } else {
+            // Without a name we cannot exclude any inherited spelling.
+            self.wildcards.insert(unit.namespace.clone());
+        }
+    }
+
+    fn unresolved(&mut self, import: &super::Import) {
+        if import.namespace_wide {
+            self.wildcards.insert(import.namespace.clone());
+        } else {
+            self.names
+                .insert((import.namespace.clone(), import.alias.clone()));
+        }
+    }
+}
+
+pub(crate) fn recover_source_bindings(
+    package: &Package,
+    projection: Option<&Arc<crate::rust_interop::projection::Projection>>,
+    syntax: impl Fn(u32) -> Option<SyntaxTree>,
+    complete: impl Fn(&super::SyntaxNode) -> bool,
+) -> Option<Box<SemanticPackage>> {
+    let mut gaps = Gaps::default();
+    let (mut namespaces, mut units) = source_units(package, syntax);
+    if units.is_empty() {
+        return None;
+    }
+    let mut globals = BTreeMap::new();
+    collect_top_level_globals(&units, &mut globals, Some(&mut gaps.globals)).ok()?;
+    let mut imports = Vec::new();
+    for unit in &mut units {
+        let mut rejected = BTreeSet::new();
+        for node in &unit.tree.root.children {
+            let intact = complete(node);
+            let result = if intact {
+                collect_unit_item(unit, node, &mut namespaces, &mut globals, &mut imports)
+            } else {
+                // Keep a declaration's real identity and visibility, but not
+                // a navigable span. Even a wildcard import in a different
+                // namespace must see that this name shadows an outer one.
+                rejected.insert(node.span.start);
+                if node.kind != super::SyntaxKind::ImportDeclaration
+                    && declaration_from_syntax(unit, node).is_some()
+                {
+                    collect_declaration(unit, node, &mut namespaces, &mut globals)
+                } else {
+                    Ok(())
+                }
+            };
+            if !intact || result.is_err() {
+                gaps.reject(unit, node);
+            }
+        }
+        if !rejected.is_empty() {
+            unit.tree
+                .root
+                .children
+                .retain(|node| !rejected.contains(&node.span.start));
         }
     }
     // Mask both sides of a collision. Deleting the first symbol would instead
     // let a same-spelled ancestor or prelude object take its place.
     // Keep source spans through declaration collection, which uses them to
     // distinguish repeat writes from duplicates.
-    for name in global_conflicts {
-        if let Some(symbol) = globals.get_mut(&name) {
+    for name in &gaps.globals {
+        if let Some(symbol) = globals.get_mut(name) {
             symbol.declaration_span = None;
             symbol.binding_span = None;
         }
     }
-    for (namespace, name) in conflicts {
-        mask(&mut namespaces, &globals, &namespace, &name);
+    for (namespace, name) in &gaps.names {
+        mask(&mut namespaces, &globals, namespace, name);
     }
     let prelude = BTreeMap::new();
     let enabled = BTreeSet::new();
@@ -64,10 +123,14 @@ pub(crate) fn recover_source_bindings(
             &enabled,
         )
         .is_err()
-            && !import.namespace_wide
         {
-            mask(&mut namespaces, &globals, &import.namespace, &import.alias);
+            gaps.unresolved(import);
         }
+    }
+    // Imports can themselves supply a previously missing name. Do not let
+    // processing order restore a spelling already known to be ambiguous.
+    for (namespace, name) in gaps.names {
+        mask(&mut namespaces, &globals, &namespace, &name);
     }
     for unit in &mut units {
         recover_lexical_scopes(unit, &namespaces, &globals, &prelude);
@@ -76,7 +139,7 @@ pub(crate) fn recover_source_bindings(
         Some(retained) => Arc::clone(retained),
         None => Arc::new(crate::rust_interop::projection::resolve(&package.root, &[], None).ok()?),
     };
-    Some(Box::new(bound_package(
+    let mut semantic = bound_package(
         package,
         projection,
         units,
@@ -84,7 +147,9 @@ pub(crate) fn recover_source_bindings(
         globals,
         prelude,
         Vec::new(),
-    )))
+    );
+    semantic.unresolved_wildcards = gaps.wildcards;
+    Some(Box::new(semantic))
 }
 
 fn source_units(
@@ -136,20 +201,28 @@ fn mask(
     namespace: &str,
     name: &str,
 ) {
-    let prelude = BTreeMap::new();
-    let Some(mut symbol) = namespaces[namespace]
-        .symbols
-        .get(name)
-        .or_else(|| visible_fallback_symbol(namespace, name, namespaces, globals, &prelude, false))
-        .cloned()
-    else {
-        return;
-    };
-    symbol.declaration_span = None;
-    symbol.binding_span = None;
-    namespaces
+    if let Some(symbol) = namespaces
         .get_mut(namespace)
-        .unwrap()
-        .symbols
-        .insert(name.to_owned(), symbol);
+        .and_then(|scope| scope.symbols.get_mut(name))
+    {
+        symbol.declaration_span = None;
+        symbol.binding_span = None;
+    } else if let Some(mut symbol) = visible_fallback_symbol(
+        namespace,
+        name,
+        namespaces,
+        globals,
+        &BTreeMap::new(),
+        false,
+    )
+    .cloned()
+    {
+        symbol.declaration_span = None;
+        symbol.binding_span = None;
+        namespaces
+            .get_mut(namespace)
+            .unwrap()
+            .symbols
+            .insert(name.to_owned(), symbol);
+    }
 }

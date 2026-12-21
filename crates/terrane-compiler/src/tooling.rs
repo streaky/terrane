@@ -1169,28 +1169,24 @@ impl ToolingEngine {
             }
         }
         let mut recovered = recovery.bindings;
-        // A declaration error can also stop the consumer preparation phase.
-        // Do not bypass a permission denial or failed consumer invocation.
-        let consumer_blocked = preparation_failed
-            && analysis_blocker
-                .as_ref()
-                .is_none_or(|diagnostic| matches!(diagnostic.code.as_str(), "S2060" | "S2061"));
-        if semantic_invalid && recovered.is_none() && !consumer_blocked {
+        // Missing consumer output can shadow an authored name. This depends
+        // on whether preparation completed, not which diagnostic won.
+        let consumers_ready = authored_package.consumer_configs.is_empty() || expanded.is_some();
+        if semantic_invalid && recovered.is_none() && consumers_ready {
             let by_file: BTreeMap<_, _> = documents
                 .values()
                 .map(|document| (document.source.id(), document))
                 .collect();
-            recovered =
-                crate::semantics::recover_source_bindings(package, projection.as_ref(), |id| {
-                    let document = by_file.get(&id)?;
-                    let mut tree = (*document.tree).clone();
-                    if syntax_invalid {
-                        tree.root.children.retain(|node| {
-                            syntax_state(node, &document.diagnostics) == SyntaxState::Complete
-                        });
-                    }
-                    Some(tree)
-                });
+            recovered = crate::semantics::recover_source_bindings(
+                package,
+                projection.as_ref(),
+                |id| Some((*by_file.get(&id)?.tree).clone()),
+                |node| {
+                    !syntax_invalid
+                        || syntax_state(node, &by_file[&node.span.file].diagnostics)
+                            == SyntaxState::Complete
+                },
+            );
         }
         let generated = if options.generated {
             semantic.as_ref().and_then(|semantic| {

@@ -90,11 +90,12 @@ unopened tests in the selected tier and uses the test profile, source roles, dep
 consumers. Production-only input and overlays outside the composed graph, including a second
 test tier, are rejected with `invalid-manifest`.
 
-Consumer execution is disabled by default. A semantic snapshot for a package with configured
-consumers reports `S2060` without permission and retains syntax tooling, but semantic facts are
-unavailable for the whole package, including authored declarations. Omitting generated declarations
-could change resolution and types; trust does not silently substitute an incomplete semantic graph.
-Edit previews retain their snapshot's execution permission.
+Consumer execution is disabled by default. Without permission, a semantic
+snapshot for a package with configured consumers reports `S2060`. Syntax
+tooling remains available. If syntax errors prevent preparation, permission
+is missing, or preparation fails, semantic navigation is unavailable even for
+authored declarations: a generated name could change which object a use
+denotes. Edit previews retain their snapshot's execution permission.
 
 ### `close-snapshot`
 
@@ -160,7 +161,8 @@ and the first blocking diagnostic when available. A CLI snapshot is immutable:
 open another after changing inputs. A ready snapshot is not a promise that
 every selected name resolves. Conversely, a blocked graph can still answer
 read-only navigation for bindings established from intact current sources,
-including across dependencies. No last-good snapshot or text match is used.
+including across dependencies. An incomplete declaration or import cannot
+expose an outer name in its place. No last-good snapshot or text match is used.
 Those batch items are incomplete. Missing evidence is not a known empty list;
 rename, call hierarchy, impact and ownership still require checked facts.
 

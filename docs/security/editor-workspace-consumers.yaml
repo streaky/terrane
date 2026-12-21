@@ -73,7 +73,7 @@ security:
       detail: Serializes mutable compiler work by canonical manifest. A shared queue is not an execution grant; each request checks the resolved manifest independently.
     - path: crates/terrane-compiler/src/tooling.rs
       role: dependency
-      detail: Carries the permission into snapshot preparation and edit previews.
+      detail: Carries the permission into snapshot preparation and edit previews. Rejects partial source recovery when configured consumers have not supplied their declarations.
     - path: crates/terrane-compiler/src/compiler.rs
       role: dependency
       detail: Rejects configured consumers before execution when permission is absent.
@@ -83,6 +83,9 @@ security:
     - path: crates/terrane-language-server/tests/protocol/navigation.rs
       role: evidence
       detail: Checks refusal of untrusted consumers, isolation of trusted test overlays and completion of an unrelated package search while a consumer is paused.
+    - path: crates/terrane-language-server/tests/protocol/recovery.rs
+      role: evidence
+      detail: Exercises a skipped consumer whose generated declaration would shadow a parent name, and overlapping consumers in nested packages sharing a Rust-backed Terrane dependency.
 provenance:
   specification: []
   conformance: []

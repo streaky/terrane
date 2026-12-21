@@ -1199,6 +1199,7 @@ fn bound_package(
         namespaces,
         globals,
         prelude_bindings,
+        unresolved_wildcards: BTreeSet::new(),
         descriptor_constructs,
         units,
         descriptor_index: None,
@@ -1986,21 +1987,25 @@ impl SemanticPackage {
         name: &str,
         prelude: bool,
     ) -> Option<&Symbol> {
-        namespace_chain(namespace)
-            .find_map(|path| {
-                self.symbol(&path, name).filter(|symbol| {
-                    visible_from(symbol, namespace)
-                        && (symbol.kind != SymbolKind::Binding
-                            || symbol.constant
-                            || symbol.global
-                            || symbol.namespace == namespace)
-                })
-            })
-            .or_else(|| {
-                self.globals
-                    .get(name)
-                    .filter(|symbol| visible_from(symbol, namespace))
-            })
+        for path in namespace_chain(namespace) {
+            let wildcard = self.unresolved_wildcards.contains(&path);
+            if let Some(symbol) = self.symbol(&path, name).filter(|symbol| {
+                (!wildcard || symbol.namespace == path)
+                    && visible_from(symbol, namespace)
+                    && (symbol.kind != SymbolKind::Binding
+                        || symbol.constant
+                        || symbol.global
+                        || symbol.namespace == namespace)
+            }) {
+                return Some(symbol);
+            }
+            if wildcard {
+                return None;
+            }
+        }
+        self.globals
+            .get(name)
+            .filter(|symbol| visible_from(symbol, namespace))
             .or_else(|| self.symbol("/core/types", name))
             .or_else(|| prelude.then(|| self.prelude_bindings.get(name)).flatten())
     }

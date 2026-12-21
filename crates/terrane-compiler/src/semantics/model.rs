@@ -116,6 +116,8 @@ pub struct SemanticPackage {
     pub native_probe_telemetry: NativeProbeTelemetry,
     pub(super) native_capabilities: BTreeMap<String, NativeTypeCapabilities>,
     pub namespaces: BTreeMap<String, Namespace>,
+    /// Only partial source navigation can encounter unavailable wildcard exports.
+    pub(super) unresolved_wildcards: BTreeSet<String>,
     pub globals: BTreeMap<String, Symbol>,
     pub prelude_bindings: BTreeMap<String, Symbol>,
     pub descriptor_constructs: BTreeMap<String, Symbol>,

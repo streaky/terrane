@@ -1154,6 +1154,82 @@ mod tests {
     }
 
     #[test]
+    fn damaged_bindings_do_not_expose_ancestor_references() {
+        let parent = "namespace app\nfunction answer int;\n    return 1\nfunction outer int;\n    return answer;\n";
+        let child = "namespace app/sub\nfunction main;\n    _ = answer;\n    _ = intact;\nfunction intact int;\n    return 7\n";
+        let child_uri = "file:///workspace/sub.trn";
+        for (item_text, known_child) in [
+            ("function answer int;\n    return 2", true),
+            ("function answer int;\n    return missing-name", true),
+            ("function answer int;\n    return 'unfinished", false),
+            ("from /app/lib import answer as", false),
+            ("import /missing", false),
+            ("import /other", false),
+            ("from /other import answer", false),
+            ("function ;", false),
+        ] {
+            let broken = format!("namespace app/sub\n{item_text}\n");
+            let damaged = if item_text.contains("/other") {
+                "namespace other\npublic function answer int;\n    return 'unfinished\n"
+            } else {
+                "namespace other\npublic function answer int;\n    return 4\n"
+            };
+            let (engine, id) = open(&[
+                (URI, parent),
+                (child_uri, child),
+                (LIB, &broken),
+                (
+                    "file:///workspace/exports.trn",
+                    "namespace app/lib\npublic function answer int;\n    return 3\n",
+                ),
+                ("file:///workspace/damaged.trn", damaged),
+            ]);
+            let use_at = child.find("answer").unwrap();
+            let result = engine
+                .batch_query(
+                    &id,
+                    &[
+                        item("use", child_uri, use_at),
+                        item("outer", URI, parent.find("answer").unwrap()),
+                        item("intact", child_uri, child.find("intact").unwrap()),
+                    ],
+                    &[],
+                    None,
+                )
+                .unwrap();
+            let selected = &result.items[0];
+            if known_child {
+                assert!(
+                    matches!(&selected.definition, Some(Availability::Known(site)) if site.uri == LIB),
+                    "{item_text}: {selected:?}"
+                );
+                assert_eq!(known(selected)[0].uri, child_uri);
+                assert_eq!(known(selected)[0].span.start, use_at);
+            } else {
+                assert_eq!(
+                    selected.definition,
+                    Some(Availability::Invalid),
+                    "{item_text}"
+                );
+                assert_eq!(
+                    selected.references,
+                    Some(Availability::Invalid),
+                    "{item_text}"
+                );
+                assert!(!selected.complete);
+            }
+            let outer = known(&result.items[1]);
+            assert_eq!(outer.len(), 1, "{item_text}: {outer:?}");
+            assert_eq!(outer[0].uri, URI);
+            assert_eq!(outer[0].span.start, parent.rfind("answer").unwrap());
+            assert!(
+                matches!(&result.items[2].definition, Some(Availability::Known(site)) if site.uri == child_uri && site.span.start == child.rfind("intact").unwrap()),
+                "{item_text}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
     fn recovery_excludes_shadowed_ambiguous_and_broken_names() {
         let app = "namespace app\nfunction first;\n    _ = answer;\nfunction collision; answer int\n    _ = answer\nfunction shadow;\n    answer int = 2\n    _ = answer\nfunction bad;\n    print; 'unfinished\n";
         let lib = "namespace app\nfunction answer int;\n    return 42\n";
