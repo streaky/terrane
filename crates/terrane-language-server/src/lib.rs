@@ -203,6 +203,7 @@ pub struct Backend {
     completion_markdown: Arc<AtomicBool>,
     report_navigation_errors: Arc<AtomicBool>,
     query_workers: Arc<Semaphore>,
+    syntax_workers: Arc<Semaphore>,
     preparation: Arc<Semaphore>,
     // Order diagnostic notifications (including the close clear) with document edits.
     publication: Arc<tokio::sync::Mutex<()>>,
@@ -223,6 +224,7 @@ impl Backend {
             completion_markdown: Arc::new(AtomicBool::new(false)),
             report_navigation_errors: Arc::new(AtomicBool::new(false)),
             query_workers: Arc::new(Semaphore::new(4)),
+            syntax_workers: Arc::new(Semaphore::new(2)),
             preparation: Arc::new(Semaphore::new(preparation::WORKERS)),
             publication: Arc::new(tokio::sync::Mutex::new(())),
         }
@@ -1807,7 +1809,7 @@ mod tests {
         let source = "namespace app\nfunction main;\n  print; 1\n";
         backend.update_document(uri.clone(), source.into(), 1).await;
         backend.semantic_document(&uri).await.unwrap();
-        let gate = backend.query_workers.acquire_many(4).await.unwrap();
+        let gate = backend.syntax_workers.acquire_many(2).await.unwrap();
         let params =
             serde_json::from_value(serde_json::json!({"textDocument":{"uri":uri}})).unwrap();
         let (tokens, edits, ()) = tokio::join!(biased;

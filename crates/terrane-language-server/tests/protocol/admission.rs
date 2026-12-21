@@ -45,7 +45,8 @@ fn hot_batch_refuses_to_queue_behind_impact_workers() {
     let main = uri(&root.join("src/main.trn"));
     let mut session =
         Session::start(json!({"initializationOptions":{"allowConsumerExecution":true}}));
-    assert_eq!(session.open(&main, MAIN), json!([]));
+    let unformatted = MAIN.replace("function main;", "function main;   ");
+    assert_eq!(session.open(&main, &unformatted), json!([]));
     fs::write(root.join("pause"), "").unwrap();
     for id in 2..=5 {
         send(
@@ -73,6 +74,28 @@ fn hot_batch_refuses_to_queue_behind_impact_workers() {
         busy["error"]["message"],
         "Server busy; retry after outstanding requests finish"
     );
+
+    // All four impact searches are still paused. Syntax requests must answer
+    // before we release them, using the open buffer rather than the disk file.
+    let document = json!({"textDocument":{"uri":main}});
+    let tokens = session.request("textDocument/semanticTokens/full", &document);
+    assert_eq!(tokens["result"]["resultId"], "1", "{tokens}");
+    assert_eq!(tokens["result"]["data"][2], "namespace".len(), "{tokens}");
+    let symbols = session.request("textDocument/documentSymbol", &document);
+    assert!(
+        symbols["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "run")
+    );
+    let formatted = session.request(
+        "textDocument/formatting",
+        &json!({"textDocument":{"uri":main},"options":{"tabSize":4,"insertSpaces":true}}),
+    );
+    let text = formatted["result"][0]["newText"].as_str().unwrap();
+    assert!(text.contains("function main;\n"), "{formatted}");
+
     assert!(
         Command::new("timeout")
             .current_dir(root)

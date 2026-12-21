@@ -159,11 +159,10 @@ impl Backend {
             .ok_or_else(Error::content_modified)?;
         let retained = self.query(anchor.clone(), document, trace.clone());
         trace.phase("resolving-target");
-        let target = self
-            .query_worker(Admission::Queue, move || {
-                retained.checked_item(&identity, &item)
-            })
-            .await?;
+        let target = Self::run_worker(self.query_workers.clone(), Admission::Queue, move || {
+            retained.checked_item(&identity, &item)
+        })
+        .await?;
         let query = self.current(&anchor, None, trace).await?;
         if query.id() != snapshot_id {
             return Err(Error::content_modified());

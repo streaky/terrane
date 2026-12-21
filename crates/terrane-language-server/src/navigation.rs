@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use terrane_compiler::SourceFile;
 use terrane_compiler::tooling::{Availability, Location, ProtocolError, PublicSpan, ToolingEngine};
+use tokio::sync::Semaphore;
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
 use tower_lsp_server::ls_types::{
     Location as LspLocation, Position, PositionEncodingKind, ProgressToken, Range, ReferenceParams,
@@ -214,14 +215,13 @@ impl Backend {
         }
     }
 
-    async fn query_worker<R: Send + 'static>(
-        &self,
+    async fn run_worker<R: Send + 'static>(
+        workers: Arc<Semaphore>,
         admission: Admission,
         work: impl FnOnce() -> Result<R> + Send + 'static,
     ) -> Result<R> {
         // Waiters for document preparation do not spend worker capacity.
         // The worker owns the permit even if its request is canceled.
-        let workers = self.query_workers.clone();
         let permit = match admission {
             Admission::Queue => workers
                 .acquire_owned()
@@ -239,8 +239,8 @@ impl Backend {
         .map_err(|_| Error::internal_error())?
     }
 
-    /// Run syntax work with the same bounded admission as semantic queries,
-    /// without requiring a prepared graph for lexical highlighting.
+    /// A separate limit keeps syntax responsive when searches occupy every
+    /// semantic worker. Highlighting needs only the current buffer.
     pub(super) async fn syntax_worker<R: Send + 'static>(
         &self,
         uri: Uri,
@@ -249,7 +249,7 @@ impl Backend {
         work: impl FnOnce(&Uri, &Arc<str>) -> Option<R> + Send + 'static,
     ) -> Result<Option<R>> {
         let documents = self.documents.clone();
-        self.query_worker(Admission::Queue, move || {
+        Self::run_worker(self.syntax_workers.clone(), Admission::Queue, move || {
             let current = || {
                 documents
                     .blocking_read()
@@ -296,20 +296,19 @@ impl Backend {
                             .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
                 })
             };
-        let result = self
-            .query_worker(admission, move || {
-                if current.load(Ordering::Relaxed) != revision
-                    && !unchanged(
-                        documents.blocking_read().get(&query.anchor),
-                        query.document.view.as_ref(),
-                        current.load(Ordering::Relaxed),
-                    )
-                {
-                    return Err(Error::content_modified());
-                }
-                work(query)
-            })
-            .await;
+        let result = Self::run_worker(self.query_workers.clone(), admission, move || {
+            if current.load(Ordering::Relaxed) != revision
+                && !unchanged(
+                    documents.blocking_read().get(&query.anchor),
+                    query.document.view.as_ref(),
+                    current.load(Ordering::Relaxed),
+                )
+            {
+                return Err(Error::content_modified());
+            }
+            work(query)
+        })
+        .await;
         if self.overlay_revision.load(Ordering::Relaxed) != revision
             && !unchanged(
                 self.documents.read().await.get(&anchor),

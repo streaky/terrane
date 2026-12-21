@@ -441,6 +441,9 @@ omits these fields.
 
 Independent packages can prepare concurrently. Large reference requests can
 search across source files in parallel, retaining deterministic location order.
+Highlighting, document symbols and formatting have separate capacity from
+semantic searches. Highlighting uses the open buffer directly; symbols and
+formatting may still need to rebuild an evicted view.
 Standard references can return a partial list on a blocked graph. Use
 `terrane/batchQuery` for explicit completeness. `reportNavigationErrors: true`
 reports an error when a blocker prevents an answer, not when locations are available.
