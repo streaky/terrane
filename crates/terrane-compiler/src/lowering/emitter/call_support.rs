@@ -515,6 +515,28 @@ impl<'facts> Emitter<'facts> {
                 _ => unreachable!("fallible adaptive helper handled above"),
             };
         }
+        let can_fail = family.fixed_helper_can_fail(child);
+        // Wrapping division, remainder and shifts still have Terrane error edges.
+        // The other wrapping operations need only the receiver's native width.
+        if child == "wrap" && !can_fail {
+            let ty = rust_type(receiver_type);
+            let method = match family {
+                ArithmeticFamily::Add => "wrapping_add",
+                ArithmeticFamily::Subtract => "wrapping_sub",
+                ArithmeticFamily::Multiply => "wrapping_mul",
+                ArithmeticFamily::Negate => "wrapping_neg",
+                _ => unreachable!("fallible wrapping operation"),
+            };
+            let expression = match argument {
+                Some(rhs) => format!("{ty}::{method}({receiver}, {rhs})"),
+                None => format!("{ty}::{method}({receiver})"),
+            };
+            return if self.discarded_call == Some(call.span) {
+                format!("{{ let _ = {expression}; }}")
+            } else {
+                expression
+            };
+        }
         let operation = match family {
             ArithmeticFamily::Add => "addition",
             ArithmeticFamily::Subtract => "subtraction",
@@ -544,7 +566,7 @@ impl<'facts> Emitter<'facts> {
                 argument.unwrap()
             )
         };
-        if family.fixed_helper_can_fail(child) {
+        if can_fail {
             self.fallible(expression, call)
         } else {
             expression

@@ -19,3 +19,5 @@ true127
 -32
 -21
 32
+-128-128255
+operand evaluated

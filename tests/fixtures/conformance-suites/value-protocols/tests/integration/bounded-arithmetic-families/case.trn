@@ -37,3 +37,11 @@ function test-scenario;
   print; (( -7).divide; 3), (( -7).remainder; 3)
   print; ((7).divide; -3), ((7).remainder; -3)
   print; (( -7).divide; -3), (( -7).remainder; -3)
+  maximum int8 = 127
+  zero uint8 = 0
+  print; (maximum.add.wrap; 1), (minimum.negate.wrap;), (zero.subtract.wrap; 1)
+  maximum.add.wrap; (marked-operand;)
+
+function marked-operand int8;
+  print; 'operand evaluated'
+  return 1

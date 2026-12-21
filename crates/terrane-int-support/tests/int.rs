@@ -114,7 +114,6 @@ fn shifts_bound_materialization_and_collapse_oversized_right_counts() {
 #[test]
 fn fixed_width_operation_families_pin_overflow_modes() {
     assert_eq!(i8::MAX.checked_addition(1), None);
-    assert_eq!(i8::MAX.wrapping_addition(1), i8::MIN);
     assert_eq!(i8::MAX.saturating_addition(1), i8::MAX);
     assert_eq!(i8::MAX.overflowing_addition(1), (i8::MIN, true));
 

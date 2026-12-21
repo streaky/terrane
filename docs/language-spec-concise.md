@@ -432,6 +432,7 @@ negative_shift: throws negative-shift-count
 - Small multiplication computes exact `i128` intermediate; wider operations preserve exactness.
 - Division by zero throws `division-by-zero`.
 - Fixed widths require explicit `checked`/`wrap`/`saturate`/`overflowing` family children, never host build-mode behavior; fixed-width shift counts need their own source-language contract rather than inherited host behavior.
+- Fixed-width `add.wrap`, `subtract.wrap`, `multiply.wrap` and signed `negate.wrap` lower directly to wrapping primitives. Wrapping division, remainder and shifts still check divisors or shift counts.
 
 
 - A constant expression is a literal, unary-negated literal, parenthesised constant, or compile-time arithmetic combination. Its whole-number/decimal spelling does not fix a type. Typed binding initialization or assignment, a parameter default, a declared argument or return, a declared element or field, and a typed numeric operand supply context.
