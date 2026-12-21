@@ -1,5 +1,8 @@
 # Terrane
 
+> [!WARNING]
+> **Experimental Arduino demo — UNO R4 WiFi only.** The [Arduino experiment](experiments/arduino/README.md) uses this board’s built-in 12×8 LED matrix. Other UNO models and ESP32 boards aren’t supported. Uploading replaces the current sketch. Normal Linux builds don’t require Arduino hardware or tools.
+
 ![High-level source. Native output.](docs/assets/readme-hero.svg)
 
 Terrane is an experimental programming language for writing native software. You write indentation-sensitive source with static types, value semantics, and explicit contracts. Terrane emits readable Rust, then Cargo and rustc build a native executable. There’s no interpreter or VM, and you can inspect the code that actually gets compiled.
