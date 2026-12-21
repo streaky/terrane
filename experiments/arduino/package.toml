@@ -1,0 +1,16 @@
+package = "example/pulse"
+artifact = "library"
+prelude = false
+
+[namespaces]
+"example/pulse" = "src"
+
+[profile]
+name = "pulse"
+capabilities = []
+panic = "abort"
+
+[testing.profile]
+name = "host"
+capabilities = ["clocks", "process"]
+panic = "unwind"

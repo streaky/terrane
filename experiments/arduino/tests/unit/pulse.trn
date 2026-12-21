@@ -1,0 +1,14 @@
+namespace example/pulse
+
+from /core/errors import throwable
+from /core/testing import assert-equal-int
+
+function test-every-pulse-pattern none throws throwable;
+    sample = 0
+    while sample < 256
+        pattern uint8 = sample
+        high = sample / 128
+        assert-equal-int; (level; pattern), high
+        assert-equal-int; (advance; pattern), (sample * 2) % 256 + high
+        sample++
+    return none
