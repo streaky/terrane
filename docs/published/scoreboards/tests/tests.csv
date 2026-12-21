@@ -3346,7 +3346,6 @@ id,target,kind,name,active
 3366,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::tests::wider_primitives_project_without_narrowing,1
 3367,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::names_describe_arguments,1
 3368,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::names_disambiguate_collisions,1
-3369,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::type_rendering::tests::never_type_compiles,0
 3370,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::types::tests::result_error_prefers_rustdoc_identity,1
 3371,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::work::resolved_build_is_not_interface_demand,1
 3372,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::work::reuse_graph,1
@@ -4163,3 +4162,44 @@ id,target,kind,name,active
 4186,unittests src/lib.rs [terrane_language_server],libtest,tests::nested_overlays_keep_their_consumer_owner,1
 4187,tests/compilation_cache.rs [compilation_cache],libtest,shared_preparation_rechecks_each_case,1
 4188,tests/shared_cache.rs [shared_cache],libtest,failed_background_collection_stays_due_until_success,1
+4189,tests/cli.rs [cli],libtest,semantic_queries_share_a_snapshot_and_report_partial_batches,1
+4190,tests/protocol.rs [protocol],libtest,workspace::dispatch::rename_discards_edits_when_the_document_changes,1
+4191,tests/protocol.rs [protocol],libtest,workspace::freshness::batch_versions_belong_to_exact_open_uris,1
+4192,tests/protocol.rs [protocol],libtest,workspace::freshness::forged_hierarchy_does_not_refresh_a_consumer,1
+4193,tests/protocol.rs [protocol],libtest,workspace::freshness::obsolete_batch_anchor_beats_pending_and_failed_status,1
+4194,tests/protocol.rs [protocol],libtest,workspace::freshness::refreshed_test_tier_is_not_a_production_dependant,1
+4195,tests/protocol.rs [protocol],libtest,workspace::navigation::batch_keeps_zero_missing_and_stale_distinct,1
+4196,tests/protocol.rs [protocol],libtest,workspace::navigation::failed_manifest_and_stale_overlay_are_not_empty_results,1
+4197,tests/protocol.rs [protocol],libtest,workspace::navigation::hierarchy_retains_callers_and_rejects_stale_items,1
+4198,tests/protocol.rs [protocol],libtest,workspace::navigation::live_status_and_cancel_do_not_own_shared_preparation,1
+4199,tests/protocol.rs [protocol],libtest,workspace::navigation::test_impact_respects_overlays_blockers_and_authority,1
+4200,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::aliases_share_targets_but_not_shadowed_uses,1
+4201,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::bad_positions_do_not_mask_valid_or_unresolved_answers,1
+4202,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::bounded_results_distinguish_truncation_from_zero,1
+4203,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::canceled_search_does_not_publish_partial_hits,1
+4204,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::concrete_calls_do_not_count_as_interface_references,1
+4205,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::diagnostics_budget_is_global_and_independent,1
+4206,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::invalid_semantics_keep_source_diagnostics,1
+4207,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::reference_budgets_at_zero_default_and_maximum,1
+4208,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::safe_and_unsafe_uses_select_distinct_declarations,1
+4209,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::aliases_repeated_sites_and_cycles,1
+4210,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::callback_values_are_not_direct_edges,1
+4211,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::discovered_tests_have_shortest_witnesses,1
+4212,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::global_initializer_is_evidence_not_a_caller,1
+4213,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::hierarchy_and_impact_at_and_over_limit,1
+4214,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::interface_and_implementation_are_distinct,1
+4215,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::test_views_keep_the_captured_dependency_graph,1
+4216,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::adapter_clones_but_invocation_consumes,1
+4217,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::callable_carriers_clone_even_on_last_use,1
+4218,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::cleanup_and_disjoint_branches,1
+4219,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::explicit_move_and_parameter_loans,1
+4220,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::later_read_changes_move_to_clone,1
+4221,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::shared_handle_is_not_a_payload_copy,1
+4222,unittests src/lib.rs [terrane_compiler],libtest,tooling::ownership::tests::uncertain_storage_does_not_change_other_reads,1
+4223,unittests src/lib.rs [terrane_compiler],libtest,tooling::query_index::tests::cancellation_releases_a_waiter_not_the_builder,1
+4224,tests/protocol.rs [protocol],libtest,workspace::admission::hot_batch_refuses_to_queue_behind_impact_workers,1
+4225,tests/protocol.rs [protocol],libtest,workspace::dispatch::rename_rechecks_unopened_targets_after_preview,1
+4226,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::long_sums_share_selector_contexts,1
+4227,unittests src/lib.rs [terrane_language_server],libtest,tests::queued_edits_keep_one_waiter_and_analyze_the_latest_text,1
+4228,tests/protocol.rs [protocol],libtest,workspace::dispatch::queued_batches_wake_on_edit_and_close,1
+4229,tests/protocol.rs [protocol],libtest,workspace::dispatch::rename_rejects_fifo_without_a_writer,1
