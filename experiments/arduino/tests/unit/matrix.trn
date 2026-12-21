@@ -1,0 +1,25 @@
+namespace example/pulse
+
+from /core/errors import throwable
+from /core/testing import assert-equal-int
+
+function test-matrix-edges none throws throwable;
+    # First and last rows occupy opposite ends of the 96-bit driver frame.
+    assert-equal-int; (scroll; 0, 1), 0x001_000_000_000_000_000_000_000
+    assert-equal-int; (scroll; 0, 128), 1
+    assert-equal-int; (scroll; 0x800_800_800_800_800_800_800_800, 0), 0
+    assert-equal-int; (scroll; 0xfff_fff_fff_fff_fff_fff_fff_fff, 0), 0xffe_ffe_ffe_ffe_ffe_ffe_ffe_ffe
+    return none
+
+function test-two-glyphs-fill-the-matrix none throws throwable;
+    frame uint128 = 0
+    position = 0
+    while position < 12
+        code uint8 = 84
+        if position >= 6
+            code = 42
+        frame = scroll; frame, (glyph; code, position % 6)
+        position++
+    # Twelve columns: a T, a gutter, a heart, and a gutter.
+    assert-equal-int; frame, 0xf80_214_23e_23e_23e_21c_208_000
+    return none
