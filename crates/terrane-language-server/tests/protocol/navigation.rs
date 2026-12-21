@@ -286,6 +286,7 @@ fn live_status_and_cancel_do_not_own_shared_preparation() {
         .output()
         .unwrap();
     assert_eq!(ready.stdout, b"ready");
+    search_independent_package(&mut session, root);
     let doc = json!({"textDocument":{"uri":main}});
     send(
         &mut session.stdin,
@@ -349,4 +350,22 @@ fn live_status_and_cancel_do_not_own_shared_preparation() {
         2
     );
     session.shutdown();
+}
+
+fn search_independent_package(session: &mut Session, root: &std::path::Path) {
+    // A cold document in another package must complete while this consumer
+    // is still waiting on its FIFO. No latency threshold or sleep needed.
+    let peer = root.join("peer");
+    fs::create_dir_all(peer.join("src")).unwrap();
+    fs::write(
+        peer.join("package.toml"),
+        "package = 'peer'\n[namespaces]\npeer = 'src'\n",
+    )
+    .unwrap();
+    let text = "namespace peer\nfunction run int;\n    return 42\nfunction main;\n    _ = run;\n";
+    fs::write(peer.join("src/main.trn"), text).unwrap();
+    let other = uri(&peer.join("src/main.trn"));
+    assert_eq!(session.open(&other, text), json!([]));
+    let found = session.references(&other, 4);
+    assert_eq!(found["result"].as_array().unwrap().len(), 2, "{found}");
 }

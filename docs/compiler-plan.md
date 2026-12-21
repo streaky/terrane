@@ -5308,9 +5308,17 @@ uses the normal locked compiler pipeline.
 
 Extend the existing language server to consume this shared snapshot/query engine. Preserve and
 complete standard LSP diagnostics, synchronization, semantic tokens, completion, hover, signature
-help, symbols, definitions, implementations, references, rename, code actions, and source/Rust
-navigation. LSP positions convert at the negotiated encoding boundary while compiler spans remain
-UTF-8 bytes. The server and CLI must not maintain independent parser or resolver state.
+help, symbols, definitions, implementations, references, rename, formatting, and source/Rust
+navigation. Code actions are intentionally disabled until the server can offer useful diagnostic
+fixes. Use Format Document or edit directly in the meantime. LSP positions convert at the
+negotiated encoding boundary while compiler spans remain UTF-8 bytes. The server and CLI must
+not maintain independent parser or resolver state.
+
+Preparation is serialized per package, not per dependency graph. Keep separate limits for
+package preparation and interactive queries so a waiting consumer cannot starve navigation.
+The source-worker cap is per operation, not a process-wide CPU budget. Concurrent large
+graphs can oversubscribe the host. Revisit a shared compute budget if measurements show
+contention delaying interactive queries; do not hold a compute permit across consumer I/O.
 
 #### Structural edits and source formatting
 

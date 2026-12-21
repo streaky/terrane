@@ -19,42 +19,83 @@ pub(super) fn collect_lexical_scopes(
         prelude_bindings,
     };
     for node in &unit.tree.root.children {
-        match node.kind {
-            SyntaxKind::ClassDeclaration
-            | SyntaxKind::InterfaceDeclaration
-            | SyntaxKind::TraitDeclaration => {
-                if let Some(block) = node
-                    .children
-                    .iter()
-                    .find(|child| child.kind == SyntaxKind::Block)
-                {
-                    for method in &block.children {
-                        if matches!(
-                            method.kind,
-                            SyntaxKind::FunctionDeclaration | SyntaxKind::Binding
-                        ) {
-                            add_lexical_scope(unit, context, &mut scopes, method, None)?;
-                        } else {
-                            collect_expression_scopes(unit, context, &mut scopes, method)?;
-                        }
-                    }
-                }
-            }
-            _ if is_function_node(node) => {
-                add_lexical_scope(unit, context, &mut scopes, node, None)?;
-            }
-            // Top-level source blocks are not independent lexical environments.
-            SyntaxKind::Block => {
-                for child in &node.children {
-                    if is_function_node(child) {
-                        add_lexical_scope(unit, context, &mut scopes, child, None)?;
-                    }
-                }
-            }
-            _ => collect_expression_scopes(unit, context, &mut scopes, node)?,
-        }
+        collect_item_scopes(unit, context, &mut scopes, node)?;
     }
     Ok(scopes)
+}
+
+/// Roll back a failed scope and its nested scopes as one unit. Keeping the
+/// body without its locals could bind a use to a same-named outer symbol.
+pub(super) fn recover_lexical_scopes(
+    unit: &mut SemanticUnit,
+    namespaces: &BTreeMap<String, Namespace>,
+    globals: &BTreeMap<String, Symbol>,
+    prelude_bindings: &BTreeMap<String, Symbol>,
+) {
+    let context = LexicalScopeContext {
+        namespaces,
+        globals,
+        prelude_bindings,
+    };
+    let mut scopes = Vec::new();
+    let mut rejected = BTreeSet::new();
+    for node in &unit.tree.root.children {
+        let start = scopes.len();
+        if collect_item_scopes(unit, &context, &mut scopes, node).is_err() {
+            scopes.truncate(start);
+            rejected.insert(node.span.start);
+        }
+    }
+    if !rejected.is_empty() {
+        unit.tree
+            .root
+            .children
+            .retain(|node| !rejected.contains(&node.span.start));
+    }
+    unit.scopes = scopes;
+}
+
+fn collect_item_scopes(
+    unit: &SemanticUnit,
+    context: &LexicalScopeContext<'_>,
+    scopes: &mut Vec<LexicalScope>,
+    node: &SyntaxNode,
+) -> Result<(), SemanticFailure> {
+    match node.kind {
+        SyntaxKind::ClassDeclaration
+        | SyntaxKind::InterfaceDeclaration
+        | SyntaxKind::TraitDeclaration => {
+            if let Some(block) = node
+                .children
+                .iter()
+                .find(|child| child.kind == SyntaxKind::Block)
+            {
+                for method in &block.children {
+                    if matches!(
+                        method.kind,
+                        SyntaxKind::FunctionDeclaration | SyntaxKind::Binding
+                    ) {
+                        add_lexical_scope(unit, context, scopes, method, None)?;
+                    } else {
+                        collect_expression_scopes(unit, context, scopes, method)?;
+                    }
+                }
+            }
+        }
+        _ if is_function_node(node) => {
+            add_lexical_scope(unit, context, scopes, node, None)?;
+        }
+        // Top-level source blocks are not independent lexical environments.
+        SyntaxKind::Block => {
+            for child in &node.children {
+                if is_function_node(child) {
+                    add_lexical_scope(unit, context, scopes, child, None)?;
+                }
+            }
+        }
+        _ => collect_expression_scopes(unit, context, scopes, node)?,
+    }
+    Ok(())
 }
 
 fn collect_expression_scopes(

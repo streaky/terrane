@@ -1,7 +1,7 @@
 use super::{Availability, ToolingEngine};
 use crate::tooling::{SnapshotOptions, SourceInput, path_uri, tests::TemporaryDirectory};
-use std::cell::Cell;
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn source(uri: &str, text: &str) -> SourceInput {
     SourceInput {
@@ -279,11 +279,10 @@ fn aliases_repeated_sites_and_cycles() {
         .unwrap()
         .snapshot_id;
     let selected = app.find("read-value;").unwrap();
-    let checks = Cell::new(0);
+    let checks = AtomicUsize::new(0);
     let error = engine
         .incoming_calls_cancellable(&snapshot, uri, selected, || {
-            checks.set(checks.get() + 1);
-            checks.get() == 5
+            checks.fetch_add(1, Ordering::Relaxed) == 4
         })
         .unwrap_err();
     assert_eq!(error.code, "canceled");

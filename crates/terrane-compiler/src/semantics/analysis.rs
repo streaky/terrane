@@ -716,17 +716,24 @@ pub(crate) enum ProjectionReport {
     Skip,
 }
 
+/// Binding evidence is only for navigation, never lowering or edit validation.
+#[derive(Default)]
+pub(crate) struct AnalysisRecovery {
+    pub(crate) projection: Option<std::sync::Arc<crate::rust_interop::projection::Projection>>,
+    pub(crate) bindings: Option<Box<SemanticPackage>>,
+}
+
 pub(crate) fn analyze_observing_projection(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<SemanticPackage, SemanticFailure> {
-    analyze_retaining_projection(package, observe, None, ProjectionReport::Publish)
+    analyze_with_recovery(package, observe, None, ProjectionReport::Publish)
 }
 
-pub(crate) fn analyze_retaining_projection(
+pub(crate) fn analyze_with_recovery(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
-    retain: Option<&mut Option<std::sync::Arc<crate::rust_interop::projection::Projection>>>,
+    retain: Option<&mut AnalysisRecovery>,
     report: ProjectionReport,
 ) -> Result<SemanticPackage, SemanticFailure> {
     let units = parse_authored_units(package)?;
@@ -795,12 +802,12 @@ fn analyze_parsed_with_projection(
     units: Vec<SemanticUnit>,
     persist_inventory: bool,
     declarations_only: bool,
-    retain: Option<&mut Option<std::sync::Arc<crate::rust_interop::projection::Projection>>>,
+    mut retain: Option<&mut AnalysisRecovery>,
 ) -> Result<SemanticPackage, SemanticFailure> {
     crate::rust_interop::projection::core_native::augment(&mut projection);
     let projection = std::sync::Arc::new(projection);
-    if let Some(slot) = retain {
-        *slot = Some(std::sync::Arc::clone(&projection));
+    if let Some(slot) = retain.as_deref_mut() {
+        slot.projection = Some(std::sync::Arc::clone(&projection));
     }
     debug_assert!(
         projection.inventories_are_sorted(),
@@ -852,14 +859,7 @@ fn analyze_parsed_with_projection(
 
     let mut namespaces = bootstrap_namespaces();
     for unit in &units {
-        let bundled = unit.bundled;
-        if !bundled
-            && (unit.namespace == "/core"
-                || unit.namespace.starts_with("/core/")
-                || unit.namespace == "/deps"
-                || unit.namespace.starts_with("/deps/")
-                || crate::bundled::source(&unit.namespace).is_some())
-        {
+        if !unit.bundled && compiler_namespace(&unit.namespace) {
             let span = unit
                 .tree
                 .root
@@ -914,7 +914,7 @@ fn analyze_parsed_with_projection(
     }
     let mut imports = projected_names.imports;
     let mut globals = BTreeMap::<String, Symbol>::new();
-    collect_top_level_globals(&units, &mut globals)?;
+    collect_top_level_globals(&units, &mut globals, None)?;
     for unit in &units {
         collect_unit(unit, &mut namespaces, &mut globals, &mut imports)?;
     }
@@ -1127,7 +1127,7 @@ fn analyze_parsed_with_projection(
         });
     }
     let mut import_warnings = resolve_imports(
-        imports,
+        &imports,
         &mut namespaces,
         &globals,
         &prelude_bindings,
@@ -1141,9 +1141,52 @@ fn analyze_parsed_with_projection(
                 .flat_map(|scope| scope.import_warnings.iter().cloned()),
         );
     }
+    let mut semantic = bound_package(
+        package,
+        projection,
+        units,
+        namespaces,
+        globals,
+        prelude_bindings,
+        import_warnings,
+    );
+    declarations.finish();
+    if declarations_only {
+        let declarations = crate::compilation_progress::start(
+            "preparing consumer declaration metadata",
+            package.root.display(),
+        );
+        super::objects::prepare_type_declarations(&mut semantic)?;
+        super::annotations::populate_declaration_metadata(&mut semantic)?;
+        declarations.finish();
+    } else if let Err(failure) = check_bound_package(package, &mut semantic) {
+        if let Some(slot) = retain {
+            slot.bindings = Some(Box::new(semantic));
+        }
+        return Err(failure);
+    }
+    Ok(semantic)
+}
+
+fn compiler_namespace(namespace: &str) -> bool {
+    matches!(namespace, "/core" | "/deps")
+        || namespace.starts_with("/core/")
+        || namespace.starts_with("/deps/")
+        || crate::bundled::source(namespace).is_some()
+}
+
+fn bound_package(
+    package: &Package,
+    projection: std::sync::Arc<crate::rust_interop::projection::Projection>,
+    units: Vec<SemanticUnit>,
+    namespaces: BTreeMap<String, Namespace>,
+    globals: BTreeMap<String, Symbol>,
+    prelude_bindings: BTreeMap<String, Symbol>,
+    import_warnings: Vec<Diagnostic>,
+) -> SemanticPackage {
     let descriptor_constructs = bootstrap_descriptor_constructs();
 
-    let mut semantic = SemanticPackage {
+    SemanticPackage {
         identity: package.identity.clone(),
         prelude: package.prelude,
         reflection: package.reflection,
@@ -1156,6 +1199,7 @@ fn analyze_parsed_with_projection(
         namespaces,
         globals,
         prelude_bindings,
+        unresolved_wildcards: BTreeSet::new(),
         descriptor_constructs,
         units,
         descriptor_index: None,
@@ -1170,50 +1214,48 @@ fn analyze_parsed_with_projection(
         referenced_functions: BTreeSet::new(),
         import_warnings,
         bootstrap_version: BOOTSTRAP_VERSION,
-    };
-    declarations.finish();
-    if declarations_only {
-        let declarations = crate::compilation_progress::start(
-            "preparing consumer declaration metadata",
-            package.root.display(),
-        );
-        super::objects::prepare_type_declarations(&mut semantic)?;
-        super::annotations::populate_declaration_metadata(&mut semantic)?;
-        declarations.finish();
-        return Ok(semantic);
     }
+}
+
+mod recovery;
+pub(crate) use recovery::recover_source_bindings;
+
+fn check_bound_package(
+    package: &Package,
+    semantic: &mut SemanticPackage,
+) -> Result<(), SemanticFailure> {
     let stage = crate::compilation_progress::start("type inference", package.root.display());
     // Typed modifier identity is required before pipeline initializer inference.
     // The declaration-only evaluator reads schema declarations and constants,
     // not executable initializer effects.
-    super::objects::prepare_type_declarations(&mut semantic)?;
-    if super::modifiers::has_applications(&semantic) {
-        super::annotations::populate_declaration_metadata(&mut semantic)?;
-        super::modifiers::resolve_declaration_modifiers(&mut semantic)?;
-        super::pipeline_syntax::normalize(&mut semantic)?;
+    super::objects::prepare_type_declarations(semantic)?;
+    if super::modifiers::has_applications(semantic) {
+        super::annotations::populate_declaration_metadata(semantic)?;
+        super::modifiers::resolve_declaration_modifiers(semantic)?;
+        super::pipeline_syntax::normalize(semantic)?;
     }
-    super::throw_construction::normalize(&mut semantic);
-    super::interpolation::normalize_keys(&mut semantic)?;
+    super::throw_construction::normalize(semantic);
+    super::interpolation::normalize_keys(semantic)?;
     for unit in &mut semantic.units {
         unit.shared_reference_operands.take();
     }
-    super::mutation::prepare_sites(&mut semantic);
-    validate_initializer_dependencies(&semantic)?;
-    validate_projected_static_declines(&semantic)?;
-    super::ownership::validate_reference_expression_sites(&semantic)?;
-    let interface_slots = analyze_types(&mut semantic)?;
-    super::mutation::record_shared_arguments(&mut semantic);
-    super::written_types::validate(&semantic)?;
-    validate_global_writes(&semantic)?;
+    super::mutation::prepare_sites(semantic);
+    validate_initializer_dependencies(semantic)?;
+    validate_projected_static_declines(semantic)?;
+    super::ownership::validate_reference_expression_sites(semantic)?;
+    let interface_slots = analyze_types(semantic)?;
+    super::mutation::record_shared_arguments(semantic);
+    super::written_types::validate(semantic)?;
+    validate_global_writes(semantic)?;
     stage.finish();
-    super::documents::validate_package_document_codecs(&semantic)?;
+    super::documents::validate_package_document_codecs(semantic)?;
     let references = crate::compilation_progress::start(
         "validating references and enum matches",
         package.root.display(),
     );
     // Reaching facts resolve loop-carried locals before source-order name checks.
-    validate_references(&semantic)?;
-    super::enums::validate_enum_matches(&mut semantic)?;
+    validate_references(semantic)?;
+    super::enums::validate_enum_matches(semantic)?;
     if semantic.execution_strategy == crate::execution::ExecutionStrategy::Local {
         for unit in &semantic.units {
             if let Some(destructor) = unit
@@ -1235,32 +1277,42 @@ fn analyze_parsed_with_projection(
         "ownership, provenance, and effects",
         package.root.display(),
     );
-    validate_shared_ownership_cycles(&semantic)?;
-    validate_error_clauses(&semantic)?;
-    analyze_reference_provenance(&mut semantic)?;
-    super::scoped_regions::record_native_lender_owners(&mut semantic);
-    let overrides = super::objects::override_effect_edges(&semantic);
-    infer_throwing_effects(&mut semantic, &overrides)?;
-    interface_slots.validate_effects(&semantic)?;
+    validate_shared_ownership_cycles(semantic)?;
+    validate_error_clauses(semantic)?;
+    analyze_reference_provenance(semantic)?;
+    super::scoped_regions::record_native_lender_owners(semantic);
+    let overrides = super::objects::override_effect_edges(semantic);
+    infer_throwing_effects(semantic, &overrides)?;
+    interface_slots.validate_effects(semantic)?;
     stage.finish();
-    record_binding_mutability(&mut semantic);
-    populate_function_aliases(&mut semantic);
+    record_binding_mutability(semantic);
+    populate_function_aliases(semantic);
     let stage =
         crate::compilation_progress::start("final semantic validation", package.root.display());
-    refresh_typed_bindings_after_effect_inference(&mut semantic)?;
-    super::pipelines::validate(&semantic)?;
-    super::interpolation::validate(&semantic)?;
-    super::objects::validate_closed_interface_bindings(&semantic)?;
-    super::ownership::record_callable_drop_facts(&mut semantic);
+    validate_final_semantics(semantic, super::bindings::FutureOverrides::new(&overrides))?;
+    stage.finish();
+    super::mutation::finalize(semantic);
+    Ok(())
+}
+
+fn validate_final_semantics(
+    semantic: &mut SemanticPackage,
+    mut futures: super::bindings::FutureOverrides<'_>,
+) -> Result<(), SemanticFailure> {
+    refresh_typed_bindings_after_effect_inference(semantic)?;
+    super::pipelines::validate(semantic)?;
+    super::interpolation::validate(semantic)?;
+    super::objects::validate_closed_interface_bindings(semantic)?;
+    super::ownership::record_callable_drop_facts(semantic);
     // Refreshing inferred types rebuilds bindings; restore their mutation facts.
-    record_binding_mutability(&mut semantic);
+    record_binding_mutability(semantic);
     // Exact callable captures can make an environment noncopyable. Validate
     // transfers only after effect inference has refreshed binding types.
-    if let Err(ownership) = validate_moves(&semantic) {
+    if let Err(ownership) = validate_moves(semantic) {
         // A required destination's repeated write takes precedence over a moved
         // operand of that same assignment. Keep unrelated initialization errors
         // in their established phase after call and availability validation.
-        if let Err(initialization) = super::initialization::validate(&mut semantic)
+        if let Err(initialization) = super::initialization::validate(semantic)
             && initialization.diagnostics.iter().any(|diagnostic| {
                 diagnostic.code == "T0222"
                     && diagnostic.primary.is_some_and(|target| {
@@ -1278,28 +1330,27 @@ fn analyze_parsed_with_projection(
         }
         return Err(ownership);
     }
-    super::ownership::validate_native_captures(&semantic)?;
-    analyze_selections(&mut semantic)?;
-    validate_class_field_initializers(&semantic)?;
-    validate_constant_reassignment(&semantic)?;
-    validate_global_definite_assignment(&semantic)?;
-    validate_definite_assignment(&mut semantic)?;
+    super::ownership::validate_native_captures(semantic)?;
+    analyze_selections(semantic)?;
+    validate_class_field_initializers(semantic)?;
+    validate_constant_reassignment(semantic)?;
+    validate_global_definite_assignment(semantic)?;
+    validate_definite_assignment(semantic)?;
     // Preserve source availability errors before checking backend storage support.
-    super::bindings::validate_namespace_storage(&semantic)?;
-    record_binding_events(&mut semantic);
-    super::ownership::validate_return_preservation(&semantic)?;
+    super::bindings::validate_namespace_storage(semantic)?;
+    record_binding_events(semantic);
+    super::ownership::validate_return_preservation(semantic)?;
     // Callable values and pending tasks carry the producer's execution
     // contract. A newly local producer may change a caller on the next pass.
-    let mut futures = super::bindings::FutureOverrides::new(&overrides);
-    while infer_task_transferability(&mut semantic, &mut futures) {
-        refresh_typed_bindings_after_effect_inference(&mut semantic)?;
-        record_binding_mutability(&mut semantic);
-        record_binding_events(&mut semantic);
+    while infer_task_transferability(semantic, &mut futures) {
+        refresh_typed_bindings_after_effect_inference(semantic)?;
+        record_binding_mutability(semantic);
+        record_binding_events(semantic);
     }
-    validate_projected_callback_arguments(&semantic)?;
-    validate_calls(&semantic)?;
-    super::reference_validation::validate_reference_writes(&semantic)?;
-    let unreachable_units = validate_control_flow(&semantic)?;
+    validate_projected_callback_arguments(semantic)?;
+    validate_calls(semantic)?;
+    super::reference_validation::validate_reference_writes(semantic)?;
+    let unreachable_units = validate_control_flow(semantic)?;
     // Return checking completes the conversion inventory. Earlier native and
     // callable flow queries can have observed only a prefix of its edges.
     if semantic.class_dispatch.get().is_some()
@@ -1313,58 +1364,56 @@ fn analyze_parsed_with_projection(
         if let Some(index) = &mut semantic.descriptor_index {
             index.concrete_field_loan_classes.take();
         }
-        super::ownership::record_callable_drop_facts(&mut semantic);
+        super::ownership::record_callable_drop_facts(semantic);
     }
     // A read needs the selected parameter slot and the complete dispatch
     // inventory: an override can store an input its base implementation ignores.
     super::parallel::try_for_each_unit(
         semantic.units.iter(),
         super::parallel::source_work(&semantic.units),
-        |unit| super::collections::validate_read_requirements(&semantic, unit),
+        |unit| super::collections::validate_read_requirements(semantic, unit),
     )?;
     // Direct loans already have provenance. Diagnose consumption of their
     // owner before asking whether a borrow can survive suspension.
-    validate_referenced_replacements(&semantic)?;
-    super::generic_recursion::validate(&semantic)?;
-    validate_discarded_temporary_mutations(&semantic)?;
-    super::initialization::validate(&mut semantic)?;
-    validate_suspension_ownership(&semantic)?;
-    validate_task_consumption(&semantic)?;
-    super::task_groups::validate_task_groups(&semantic)?;
-    validate_task_transferability(&semantic)?;
-    super::objects::validate_interface_storage(&semantic)?;
+    validate_referenced_replacements(semantic)?;
+    super::generic_recursion::validate(semantic)?;
+    validate_discarded_temporary_mutations(semantic)?;
+    super::initialization::validate(semantic)?;
+    validate_suspension_ownership(semantic)?;
+    validate_task_consumption(semantic)?;
+    super::task_groups::validate_task_groups(semantic)?;
+    validate_task_transferability(semantic)?;
+    super::objects::validate_interface_storage(semantic)?;
     // Async result types and aggregate loans need the same complete dispatch
     // inventory, including argument and return upcasts.
-    if super::scoped_regions::record_async_result_lenders(&mut semantic) {
-        refresh_typed_bindings_after_effect_inference(&mut semantic)?;
-        record_binding_mutability(&mut semantic);
-        record_binding_events(&mut semantic);
-        super::scoped_regions::record_async_callable_storage(&mut semantic);
+    if super::scoped_regions::record_async_result_lenders(semantic) {
+        refresh_typed_bindings_after_effect_inference(semantic)?;
+        record_binding_mutability(semantic);
+        record_binding_events(semantic);
+        super::scoped_regions::record_async_callable_storage(semantic);
     }
-    super::scoped_regions::record_completion_capture_slots(&mut semantic)?;
-    super::scoped_regions::record_field_observations(&mut semantic);
-    super::scoped_regions::record_shared_async_views(&mut semantic)?;
+    super::scoped_regions::record_completion_capture_slots(semantic)?;
+    super::scoped_regions::record_field_observations(semantic);
+    super::scoped_regions::record_shared_async_views(semantic)?;
     super::parallel::try_for_each_unit(
         semantic.units.iter(),
         super::parallel::source_work(&semantic.units),
-        |unit| super::scoped_regions::validate_aggregate_loan_invalidations(&semantic, unit),
+        |unit| super::scoped_regions::validate_aggregate_loan_invalidations(semantic, unit),
     )?;
     for (unit, unreachable_spans) in semantic.units.iter_mut().zip(unreachable_units) {
         unit.unreachable_spans = unreachable_spans;
         unit.evaluation_steps = collect_evaluation_steps(&unit.source, &unit.tree.root);
     }
-    record_function_references(&mut semantic);
+    record_function_references(semantic);
     // Refresh metadata after inferred result/field types, escaping throwables
     // and exact invocation modes settle. This is not the early schema snapshot.
     // Metadata refresh replaces constant-read facts; resolving modifiers again
     // restores the compile-time reads made by their argument payloads.
-    super::annotations::populate_declaration_metadata(&mut semantic)?;
-    super::modifiers::resolve_declaration_modifiers(&mut semantic)?;
-    super::scoped_regions::validate_scoped_regions(&semantic)?;
-    super::statement_owners::record(&mut semantic);
-    stage.finish();
-    super::mutation::finalize(&mut semantic);
-    Ok(semantic)
+    super::annotations::populate_declaration_metadata(semantic)?;
+    super::modifiers::resolve_declaration_modifiers(semantic)?;
+    super::scoped_regions::validate_scoped_regions(semantic)?;
+    super::statement_owners::record(semantic);
+    Ok(())
 }
 
 pub(super) fn identity_implements(package: &SemanticPackage, identity: &str, target: &str) -> bool {
@@ -1938,21 +1987,25 @@ impl SemanticPackage {
         name: &str,
         prelude: bool,
     ) -> Option<&Symbol> {
-        namespace_chain(namespace)
-            .find_map(|path| {
-                self.symbol(&path, name).filter(|symbol| {
-                    visible_from(symbol, namespace)
-                        && (symbol.kind != SymbolKind::Binding
-                            || symbol.constant
-                            || symbol.global
-                            || symbol.namespace == namespace)
-                })
-            })
-            .or_else(|| {
-                self.globals
-                    .get(name)
-                    .filter(|symbol| visible_from(symbol, namespace))
-            })
+        for path in namespace_chain(namespace) {
+            let wildcard = self.unresolved_wildcards.contains(&path);
+            if let Some(symbol) = self.symbol(&path, name).filter(|symbol| {
+                (!wildcard || symbol.namespace == path)
+                    && visible_from(symbol, namespace)
+                    && (symbol.kind != SymbolKind::Binding
+                        || symbol.constant
+                        || symbol.global
+                        || symbol.namespace == namespace)
+            }) {
+                return Some(symbol);
+            }
+            if wildcard {
+                return None;
+            }
+        }
+        self.globals
+            .get(name)
+            .filter(|symbol| visible_from(symbol, namespace))
             .or_else(|| self.symbol("/core/types", name))
             .or_else(|| prelude.then(|| self.prelude_bindings.get(name)).flatten())
     }

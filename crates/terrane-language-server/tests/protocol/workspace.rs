@@ -15,6 +15,8 @@ mod dispatch;
 mod freshness;
 #[path = "navigation.rs"]
 mod navigation;
+#[path = "recovery.rs"]
+mod recovery;
 
 const MAIN: &str = "namespace nested\nfrom /generated/result import answer\nfunction run int;\n    return answer;\nfunction main;\n    _ = run;\n";
 const TEST: &str = "namespace nested\nfrom /core/testing import test-package-root\nfunction test-command;\n    _ = test-package-root;\n    _ = run;\n";
@@ -287,7 +289,7 @@ fn opening_only_the_source_directory_does_not_authorize_its_parent() {
 }
 
 #[test]
-fn navigation_blockers_are_diagnostics_unless_the_client_requests_errors() {
+fn navigation_reports_only_blockers_that_prevent_an_answer() {
     let fixture = fresh_fixture();
     let src = fixture.0.join("src");
     fs::create_dir(&src).unwrap();
@@ -320,6 +322,25 @@ fn navigation_blockers_are_diagnostics_unless_the_client_requests_errors() {
                 .next()
                 .unwrap();
             assert!(blocker.contains("helper.trn"), "{diagnostics}");
+            if broken == "return missing-name" {
+                let definition = session.request("textDocument/definition", &position);
+                assert_eq!(
+                    definition["result"]["uri"],
+                    uri(&src.join("helper.trn")),
+                    "{definition}"
+                );
+                let uses = session.references(&main, 2);
+                assert_eq!(uses["result"].as_array().unwrap().len(), 2, "{uses}");
+                assert!(
+                    uses["result"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|site| site["uri"] == main)
+                );
+                session.shutdown();
+                continue;
+            }
             for response in [
                 session.request("textDocument/definition", &position),
                 session.request("textDocument/implementation", &position),
@@ -340,6 +361,98 @@ fn navigation_blockers_are_diagnostics_unless_the_client_requests_errors() {
             }
             session.shutdown();
         }
+    }
+}
+
+#[test]
+fn unrelated_errors_keep_current_dependency_and_local_references() {
+    let fixture = fresh_fixture();
+    let library = fixture.0.join("lib");
+    let app = fixture.0.join("app");
+    fs::create_dir_all(library.join("src")).unwrap();
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(
+        library.join("package.toml"),
+        "package = 'example/lib'\nartifact = 'library'\n[namespaces]\n'example/lib' = 'src'\n",
+    )
+    .unwrap();
+    fs::write(app.join("package.toml"),
+        "package = 'app'\n[namespaces]\napp = 'src'\n[terrane-dependencies.example.lib]\npath = '../lib'\n").unwrap();
+    let lib = library.join("src/export.trn");
+    let file = app.join("src/main.trn");
+    let text = "namespace app\nfrom /example/lib import answer as get-answer\nfunction main;\n    _ = get-answer;\n    _ = local;\nfunction local int;\n    return 1\n";
+    fs::write(&file, text).unwrap();
+    let main = uri(&file);
+    for (index, broken) in [
+        "function broken int;\n    return missing-name\n",
+        "function broken int;\n    return 'unfinished\n",
+        "from /unavailable import missing\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let exported = format!(
+            "namespace example/lib\n{}public function answer int;\n    return 42\n",
+            "\n".repeat(index)
+        );
+        fs::write(&lib, &exported).unwrap();
+        fs::write(
+            library.join("src/broken.trn"),
+            format!("namespace example/lib\n{broken}"),
+        )
+        .unwrap();
+        let mut session =
+            Session::start(json!({"initializationOptions":{"reportNavigationErrors":true}}));
+        let diagnostics = session.open(&main, text);
+        assert!(
+            diagnostics[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("broken.trn"),
+            "{diagnostics}"
+        );
+        let selected = json!({"textDocument":{"uri":main},"position":{"line":3,"character":9}});
+        let definition = session.request("textDocument/definition", &selected);
+        assert_eq!(
+            definition["result"]["uri"],
+            uri(&lib),
+            "{broken}: {definition}"
+        );
+        assert_eq!(
+            definition["result"]["range"]["start"],
+            json!({"line":index+1,"character":16})
+        );
+        let sites = session.references(&main, 3);
+        assert!(
+            sites["result"].as_array().is_some_and(|sites| sites
+                .iter()
+                .any(|site| site["uri"] == main && site["range"]["start"]["line"] == 3)),
+            "{sites}"
+        );
+        let local = session.references(&main, 4);
+        assert_eq!(local["result"].as_array().unwrap().len(), 2, "{local}");
+        let batch = session.request(
+            "terrane/batchQuery",
+            &json!({"textDocument":{"uri":main},
+            "items":[{"id":"alias","position":{"line":3,"character":9}}]}),
+        );
+        assert_eq!(batch["result"]["analysis"]["state"], "blocked", "{batch}");
+        assert_eq!(batch["result"]["complete"], false, "{batch}");
+        let answer = &batch["result"]["items"][0];
+        assert_eq!(answer["complete"], false);
+        assert_eq!(answer["definition"]["known"], definition["result"]);
+        assert!(
+            answer["references"]["known"]
+                .as_array()
+                .is_some_and(|sites| !sites.is_empty())
+        );
+        let rename = session.request(
+            "textDocument/rename",
+            &json!({"textDocument":{"uri":main},
+            "position":{"line":4,"character":9},"newName":"renamed"}),
+        );
+        assert_eq!(rename["error"]["code"], -32602, "{rename}");
+        session.shutdown();
     }
 }
 

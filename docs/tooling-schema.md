@@ -90,11 +90,12 @@ unopened tests in the selected tier and uses the test profile, source roles, dep
 consumers. Production-only input and overlays outside the composed graph, including a second
 test tier, are rejected with `invalid-manifest`.
 
-Consumer execution is disabled by default. A semantic snapshot for a package with configured
-consumers reports `S2060` without permission and retains syntax tooling, but semantic facts are
-unavailable for the whole package, including authored declarations. Omitting generated declarations
-could change resolution and types; trust does not silently substitute an incomplete semantic graph.
-Edit previews retain their snapshot's execution permission.
+Consumer execution is disabled by default. Without permission, a semantic
+snapshot for a package with configured consumers reports `S2060`. Syntax
+tooling remains available. If syntax errors prevent preparation, permission
+is missing, or preparation fails, semantic navigation is unavailable even for
+authored declarations: a generated name could change which object a use
+denotes. Edit previews retain their snapshot's execution permission.
 
 ### `close-snapshot`
 
@@ -158,7 +159,12 @@ list, comment trivia, or a syntax child node. Its text retains the authored byte
 or `not-yet-analyzed`), the package, manifest, tier and profile under `scope`,
 and the first blocking diagnostic when available. A CLI snapshot is immutable:
 open another after changing inputs. A ready snapshot is not a promise that
-every selected name resolves.
+every selected name resolves. Conversely, a blocked graph can still answer
+read-only navigation for bindings established from intact current sources,
+including across dependencies. An incomplete declaration or import cannot
+expose an outer name in its place. No last-good snapshot or text match is used.
+Those batch items are incomplete. Missing evidence is not a known empty list;
+rename, call hierarchy, impact and ownership still require checked facts.
 
 `batch-query` accepts `snapshot_id`, up to 256 `items` and up to 256 source
 URIs in `diagnostics`. Each item has a string `id`, `uri`, and byte `offset`.
@@ -407,8 +413,9 @@ tooling error code and explanation.
 ## Language-server surface
 
 The language server advertises the standard diagnostics, completion, hover, definition, references,
-implementation, call hierarchy, rename, document-symbol, formatting, code-action, signature-help, parameter-inlay-hint,
-and semantic-token capabilities. Its source code action formats the current document. Ordinary `didOpen` and `didChange`
+implementation, call hierarchy, rename, document-symbol, formatting, signature-help, parameter-inlay-hint,
+and semantic-token capabilities. Code actions are disabled (`textDocument/codeAction`
+returns `MethodNotFound`); use `textDocument/formatting`. Ordinary `didOpen` and `didChange`
 analysis snapshots do not compile generated Rust. The custom `terrane/generatedRust` request accepts
 a text-document position, lazily opens a short-lived generated snapshot from the exact current package
 and editor overlays, returns the same availability-tagged exact-build generated locations as
@@ -421,6 +428,11 @@ version and snapshot information, blocker/error, active `queries` and the
 `lastQuery` timing and outcome. `refreshDue` means an external-input check is
 due, not that the document is invalid. A client timeout is not evidence of
 failed preparation. Request cancellation stops that waiter, not the shared pass.
+Independent packages can prepare concurrently. Large reference requests can
+search across source files in parallel, retaining deterministic location order.
+Standard references can return a partial list on a blocked graph. Use
+`terrane/batchQuery` for explicit completeness. `reportNavigationErrors: true`
+reports an error when a blocker prevents an answer, not when locations are available.
 When too many requests are outstanding, additional ordinary requests can
 return `Server busy` (`-32000`). Wait for outstanding work before retrying.
 Status, cancellation and batches with `waitMs: 0` have reserved transport

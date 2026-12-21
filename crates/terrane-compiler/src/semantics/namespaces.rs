@@ -112,14 +112,20 @@ pub(super) fn is_reserved_namespace_segment(component: &str) -> bool {
 pub(super) fn collect_top_level_globals(
     units: &[SemanticUnit],
     globals: &mut BTreeMap<String, Symbol>,
+    mut conflicts: Option<&mut BTreeSet<String>>,
 ) -> Result<(), SemanticFailure> {
     let mut namespaces = BTreeMap::new();
     for unit in units {
         for node in &unit.tree.root.children {
             if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-                && declaration_from_syntax(unit, node).is_some_and(|declaration| declaration.global)
+                && let Some(declaration) = declaration_from_syntax(unit, node)
+                && declaration.global
+                && let Err(error) = collect_declaration(unit, node, &mut namespaces, globals)
             {
-                collect_declaration(unit, node, &mut namespaces, globals)?;
+                let Some(conflicts) = &mut conflicts else {
+                    return Err(error);
+                };
+                conflicts.insert(declaration.name);
             }
         }
     }
@@ -225,23 +231,34 @@ pub(super) fn collect_unit(
     imports: &mut Vec<Import>,
 ) -> Result<(), SemanticFailure> {
     for node in &unit.tree.root.children {
-        match node.kind {
-            SyntaxKind::Binding
-            | SyntaxKind::Assignment
-            | SyntaxKind::FunctionDeclaration
-            | SyntaxKind::ClassDeclaration
-            | SyntaxKind::InterfaceDeclaration
-            | SyntaxKind::TraitDeclaration
-            | SyntaxKind::EnumDeclaration => {
-                collect_declaration(unit, node, namespaces, globals)?;
-            }
-            SyntaxKind::ImportDeclaration => imports.extend(imports_from_syntax(unit, node)?),
-            _ => {}
-        }
-        collect_nested_declarations(unit, node, namespaces, globals)?;
+        collect_unit_item(unit, node, namespaces, globals, imports)?;
     }
     Ok(())
 }
+
+pub(super) fn collect_unit_item(
+    unit: &SemanticUnit,
+    node: &SyntaxNode,
+    namespaces: &mut BTreeMap<String, Namespace>,
+    globals: &mut BTreeMap<String, Symbol>,
+    imports: &mut Vec<Import>,
+) -> Result<(), SemanticFailure> {
+    match node.kind {
+        SyntaxKind::Binding
+        | SyntaxKind::Assignment
+        | SyntaxKind::FunctionDeclaration
+        | SyntaxKind::ClassDeclaration
+        | SyntaxKind::InterfaceDeclaration
+        | SyntaxKind::TraitDeclaration
+        | SyntaxKind::EnumDeclaration => {
+            collect_declaration(unit, node, namespaces, globals)?;
+        }
+        SyntaxKind::ImportDeclaration => imports.extend(imports_from_syntax(unit, node)?),
+        _ => {}
+    }
+    collect_nested_declarations(unit, node, namespaces, globals)
+}
+
 pub(super) fn collect_nested_declarations(
     unit: &SemanticUnit,
     node: &SyntaxNode,
@@ -804,7 +821,7 @@ pub(super) fn materialize_projected_public_aliases(
 }
 
 pub(super) fn resolve_imports(
-    imports: Vec<Import>,
+    imports: &[Import],
     namespaces: &mut BTreeMap<String, Namespace>,
     globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
@@ -812,7 +829,7 @@ pub(super) fn resolve_imports(
 ) -> Result<Vec<Diagnostic>, SemanticFailure> {
     let mut warnings = Vec::new();
     for import in imports {
-        let exports = imported_objects(&import, namespaces)?;
+        let exports = imported_objects(import, namespaces)?;
         for (name, mut export) in exports {
             let existing = namespaces
                 .get(&import.namespace)
@@ -823,11 +840,11 @@ pub(super) fn resolve_imports(
                     continue;
                 }
                 if !import.namespace_wide {
-                    return Err(import_collision_failure(&import, &name));
+                    return Err(import_collision_failure(import, &name));
                 }
                 if existing.namespace == import.namespace {
                     warnings.push(import_declaration_precedence_warning(
-                        &import, &name, &existing, &export,
+                        import, &name, &existing, &export,
                     ));
                     continue;
                 }

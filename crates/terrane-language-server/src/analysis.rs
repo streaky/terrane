@@ -1,7 +1,7 @@
 use super::{Analysis, GeneratedRustResponse, SnapshotInputs, snapshot_inputs, status::Readiness};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use terrane_compiler::tooling::{
     Availability, DiagnosticProjection, ProtocolError, SnapshotOptions, SourceInput, ToolingEngine,
 };
@@ -71,30 +71,75 @@ impl ConsumerExecution {
 }
 //# SECURITY-END [editor.workspace-consumers]
 
+impl super::Backend {
+    /// Remain current across unrelated edits without accepting a newly
+    /// opened alias for a previously unopened input. Canonical path lookup
+    /// belongs on the preparation worker, outside the document lock.
+    pub(super) fn validated_revision(
+        &self,
+        revision: usize,
+        overlays: &HashMap<Uri, Arc<str>>,
+        analysis: &Analysis,
+    ) -> usize {
+        use std::sync::atomic::Ordering;
+        if revision == self.overlay_revision.load(Ordering::Relaxed) {
+            return revision;
+        }
+        let Some(view) = &analysis.view else {
+            return revision;
+        };
+        let current = self.documents.blocking_read();
+        let now = self.overlay_revision.load(Ordering::Relaxed);
+        for (uri, text) in overlays {
+            if !current
+                .get(uri)
+                .is_some_and(|doc| Arc::ptr_eq(text, &doc.text))
+                && view
+                    .exact_snapshot_source(&analysis.snapshot_id, uri.as_str())
+                    .is_some()
+            {
+                return revision;
+            }
+        }
+        let opened: Vec<_> = current
+            .keys()
+            .filter(|uri| !overlays.contains_key(*uri))
+            .cloned()
+            .collect();
+        drop(current);
+        for uri in opened {
+            if view
+                .snapshot_source(&analysis.snapshot_id, uri.as_str())
+                .is_ok()
+            {
+                return revision;
+            }
+        }
+        now
+    }
+}
+
 pub(super) fn snapshot(
     uri: &Uri,
     text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
-    tooling: &Mutex<ToolingEngine>,
+    tooling: &mut ToolingEngine,
     execution: &ConsumerExecution,
     readiness: &Readiness,
 ) -> Analysis {
     let uri_text = uri.to_string();
     readiness.phase("loading-package");
-    {
-        let tooling = tooling.lock().expect("tooling engine lock");
-        if let Some(metadata) = tooling.generated_source_snapshot(&uri_text, text) {
-            let diagnostics = tooling
-                .editor_diagnostics(&metadata.snapshot_id, &uri_text)
-                .expect("retained generated source");
-            return Analysis {
-                view: tooling.query_view(&metadata.snapshot_id).ok(),
-                status: tooling.analysis_status(&metadata.snapshot_id),
-                snapshot_id: metadata.snapshot_id,
-                source_texts: HashMap::new(),
-                diagnostics,
-            };
-        }
+    if let Some(metadata) = tooling.generated_source_snapshot(&uri_text, text) {
+        let diagnostics = tooling
+            .editor_diagnostics(&metadata.snapshot_id, &uri_text)
+            .expect("retained generated source");
+        return Analysis {
+            view: tooling.query_view(&metadata.snapshot_id).ok(),
+            status: tooling.analysis_status(&metadata.snapshot_id),
+            snapshot_id: metadata.snapshot_id,
+            source_texts: HashMap::new(),
+            diagnostics,
+        };
     }
     let SnapshotInputs {
         sources,
@@ -107,7 +152,6 @@ pub(super) fn snapshot(
     };
     let trusted = execution.allows(manifest.as_ref());
     readiness.phase("waiting-for-compiler");
-    let mut tooling = tooling.lock().expect("tooling engine lock");
     let metadata = match tooling.open_editor_snapshot_with_progress(
         sources,
         manifest,
@@ -155,7 +199,7 @@ pub(super) fn generated_rust(
     uri: &Uri,
     text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
-    tooling: &Mutex<ToolingEngine>,
+    tooling: &mut ToolingEngine,
     execution: &ConsumerExecution,
     offset: usize,
 ) -> Option<GeneratedRustResponse> {
@@ -167,7 +211,6 @@ pub(super) fn generated_rust(
         ..
     } = snapshot_inputs(uri, text, overlays).ok()?;
     let trusted = execution.allows(manifest.as_ref());
-    let mut tooling = tooling.lock().expect("tooling engine lock");
     let metadata = tooling
         .open_editor_snapshot(
             sources,

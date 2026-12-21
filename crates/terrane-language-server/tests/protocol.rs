@@ -336,9 +336,10 @@ fn shared_snapshot_serves_navigation_formatting_and_utf8_positions() {
         initialized["result"]["capabilities"]["implementationProvider"],
         true
     );
-    assert_eq!(
-        initialized["result"]["capabilities"]["codeActionProvider"],
-        true
+    assert!(
+        initialized["result"]["capabilities"]
+            .get("codeActionProvider")
+            .is_none()
     );
     send(
         &mut stdin,
@@ -504,8 +505,7 @@ fn shared_snapshot_serves_navigation_formatting_and_utf8_positions() {
         }),
     );
     let actions = receive_response(&mut stdout, 7);
-    assert_eq!(actions["result"][0]["kind"], "source");
-    assert_eq!(actions["result"][0]["title"], "Format Terrane document");
+    assert_eq!(actions["error"]["code"], -32601, "{actions}");
 
     send(
         &mut stdin,

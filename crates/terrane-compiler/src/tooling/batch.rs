@@ -9,6 +9,7 @@ use super::{
     semantic_fact_unavailable, target_at,
 };
 use crate::Span;
+use crate::semantics::parallel;
 use crate::syntax::{SyntaxKind, SyntaxNode};
 
 pub const MAX_BATCH_ITEMS: usize = 256;
@@ -76,12 +77,17 @@ fn checkpoint(cancelled: &dyn Fn() -> bool) -> Result<(), ProtocolError> {
 /// ancestor links so a left-associated expression retains each edge once.
 #[derive(Debug, Default)]
 pub(super) struct ReferenceIndex {
+    shards: Vec<ReferenceShard>,
+    aliases: HashMap<Box<str>, Vec<Box<str>>>,
+}
+
+#[derive(Debug, Default)]
+struct ReferenceShard {
     names: HashMap<Box<str>, Vec<Span>>,
     invocations: HashMap<Span, Vec<Span>>,
     parents: HashMap<Span, usize>,
     links: Vec<ParentLink>,
-    aliases: HashMap<Box<str>, Vec<Box<str>>>,
-    uris: HashMap<u32, String>,
+    files: HashMap<u32, (String, usize)>,
 }
 
 #[derive(Debug)]
@@ -95,7 +101,8 @@ struct Indexer<'a> {
     semantic: &'a crate::SemanticPackage,
     unit: &'a crate::SemanticUnit,
     cancelled: &'a dyn Fn() -> bool,
-    index: &'a mut ReferenceIndex,
+    partial: bool,
+    index: &'a mut ReferenceShard,
 }
 
 impl Indexer<'_> {
@@ -107,15 +114,22 @@ impl Indexer<'_> {
     ) -> Result<(), ProtocolError> {
         checkpoint(self.cancelled)?;
         let selected = if node.kind == SyntaxKind::CallExpression {
-            selected_invocation(self.semantic, self.unit, node).map(|function| {
-                let site = calls::callee_span(node);
-                self.index
-                    .invocations
-                    .entry(function.span)
-                    .or_default()
-                    .push(site);
-                site
-            })
+            selected_invocation(self.semantic, self.unit, node)
+                .map(|function| {
+                    let site = calls::callee_span(node);
+                    self.index
+                        .invocations
+                        .entry(function.span)
+                        .or_default()
+                        .push(site);
+                    site
+                })
+                .or_else(|| {
+                    (self.partial
+                        && crate::syntax::call_is_unsafe(node)
+                        && !node.children.is_empty())
+                    .then(|| calls::callee_span(node))
+                })
         } else {
             enclosing_site
         };
@@ -133,7 +147,10 @@ impl Indexer<'_> {
                 } else {
                     self.index.names.insert(name.into(), vec![child.span]);
                 }
-                if node.kind == SyntaxKind::ObjectImport || is_member_span(node, child.span) {
+                if node.kind == SyntaxKind::ObjectImport
+                    || is_member_span(node, child.span)
+                    || (self.partial && node.kind == SyntaxKind::FunctionDeclaration)
+                {
                     self.index.parents.insert(child.span, parent);
                     needed = true;
                 }
@@ -149,12 +166,12 @@ impl Indexer<'_> {
     }
 }
 
-impl ReferenceIndex {
+impl ReferenceShard {
     // Memoize only paths selected by this search. Replaying each path from
     // the root independently would still take quadratic time on long chains.
     fn context<'a>(
         &self,
-        document: &'a ParsedDocument,
+        root: &'a SyntaxNode,
         id: usize,
         resolved: &mut HashMap<usize, &'a SyntaxNode>,
     ) -> &'a SyntaxNode {
@@ -162,9 +179,9 @@ impl ReferenceIndex {
             return node;
         }
         let node = match self.links[id] {
-            ParentLink::Root => &document.tree.root,
+            ParentLink::Root => root,
             ParentLink::Child { parent, index } => {
-                let parent = self.context(document, parent, resolved);
+                let parent = self.context(root, parent, resolved);
                 parent
                     .children
                     .get(index)
@@ -175,32 +192,55 @@ impl ReferenceIndex {
         resolved.insert(id, node);
         node
     }
+}
 
+impl ReferenceIndex {
     fn build(
         snapshot: &Snapshot,
         semantic: &crate::SemanticPackage,
-        cancelled: &dyn Fn() -> bool,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<Self, ProtocolError> {
-        let mut index = Self::default();
         let visible: HashMap<_, _> = semantic
             .units
             .iter()
-            .filter(|unit| !unit.source_path.starts_with("<terrane>"))
-            .map(|unit| (unit.source.id(), unit))
+            .enumerate()
+            .filter(|(_, unit)| !unit.source_path.starts_with("<terrane>"))
+            .map(|(id, unit)| (unit.source.id(), id))
             .collect();
-        for (uri, document) in &snapshot.documents {
-            if let Some(unit) = visible.get(&document.source.id()) {
-                index.uris.insert(document.source.id(), uri.clone());
+        let sources: Vec<_> = snapshot
+            .documents
+            .iter()
+            .filter_map(|(uri, document)| {
+                Some((uri, document, *visible.get(&document.source.id())?))
+            })
+            .collect();
+        let shards = parallel::map_chunks(&sources, snapshot.bytes, |chunk| {
+            let mut shard = ReferenceShard::default();
+            for &(uri, document, id) in chunk {
+                let unit = &semantic.units[id];
+                shard.files.insert(document.source.id(), (uri.clone(), id));
                 Indexer {
                     document,
                     semantic,
                     unit,
                     cancelled,
-                    index: &mut index,
+                    partial: snapshot.semantic_invalid,
+                    index: &mut shard,
                 }
-                .visit(&document.tree.root, None, ParentLink::Root)?;
+                .visit(
+                    snapshot.navigation_root(document, unit),
+                    None,
+                    ParentLink::Root,
+                )?;
             }
-        }
+            Ok::<_, ProtocolError>(shard)
+        })
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+        let mut index = Self {
+            shards,
+            aliases: HashMap::new(),
+        };
         // Most scope entries are ordinary declarations. Retain only alternate
         // spellings and import bindings, not every complete symbol or contract.
         for (spelling, symbol) in semantic
@@ -211,7 +251,7 @@ impl ReferenceIndex {
                 semantic
                     .units
                     .iter()
-                    .filter(|unit| index.uris.contains_key(&unit.source.id()))
+                    .filter(|unit| visible.contains_key(&unit.source.id()))
                     .flat_map(|unit| {
                         unit.scopes
                             .iter()
@@ -226,7 +266,10 @@ impl ReferenceIndex {
             let name = spelling.strip_prefix("unsafe::").unwrap_or(spelling);
             if (name != symbol.name
                 || symbol.binding_span.is_some() && symbol.binding_span != symbol.declaration_span)
-                && index.names.contains_key(name)
+                && index
+                    .shards
+                    .iter()
+                    .any(|shard| shard.names.contains_key(name))
             {
                 index
                     .aliases
@@ -242,6 +285,7 @@ impl ReferenceIndex {
 struct Target {
     name: String,
     function: Option<Span>,
+    origin: Option<Span>,
     declaration: Option<Location>,
     first_reference: Option<usize>,
 }
@@ -257,9 +301,10 @@ impl Plan {
     fn intern(&mut self, snapshot: &Snapshot, target: SemanticTarget) -> usize {
         let function = target.function.as_ref().map(|function| function.span);
         if let Some(existing) = self.identities.get(&target.identity)
-            && let Some(&id) = existing
-                .iter()
-                .find(|&&id| self.targets[id].function == function)
+            && let Some(&id) = existing.iter().find(|&&id| {
+                self.targets[id].function == function
+                    && self.targets[id].origin == target.declaration_span
+            })
         {
             return id;
         }
@@ -268,6 +313,7 @@ impl Plan {
             declaration: declaration_location(snapshot, &target),
             name: target.name,
             function,
+            origin: target.declaration_span,
             first_reference: None,
         });
         self.identities.entry(target.identity).or_default().push(id);
@@ -322,10 +368,10 @@ impl Plan {
         &self,
         snapshot: &'a Snapshot,
         limit: usize,
-        include: impl Fn(Span) -> bool,
-        cancelled: &dyn Fn() -> bool,
+        include: impl Fn(Span) -> bool + Sync,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<Hits<'a>, ProtocolError> {
-        let mut hits = Hits::default();
+        let mut hits = Hits::new(limit);
         if !self
             .targets
             .iter()
@@ -333,13 +379,66 @@ impl Plan {
         {
             return Ok(hits);
         }
-        let Some(semantic) = &snapshot.semantic else {
+        let Some(semantic) = snapshot.navigation_bindings() else {
             return Ok(hits);
         };
         let index = snapshot.reference_index.get_or_build(cancelled, || {
             ReferenceIndex::build(snapshot, semantic, cancelled)
         })?;
         checkpoint(cancelled)?;
+        let names = self.spellings(index);
+        // Checked calls are direct lookups. Only fan out a warm search when
+        // there is substantial unresolved candidate work left to do.
+        let work = if index.shards.len() > 1 {
+            index
+                .shards
+                .iter()
+                .map(|shard| {
+                    names
+                        .iter()
+                        .filter_map(|name| shard.names.get(*name))
+                        .map(|sites| std::mem::size_of_val(sites.as_slice()))
+                        .sum::<usize>()
+                })
+                .sum()
+        } else {
+            0
+        };
+        let search = |shard: &'a ReferenceShard, hits: &mut Hits<'a>| {
+            self.search_shard(snapshot, shard, &names, &include, cancelled, hits)
+        };
+        if parallel::worker_count(index.shards.len(), work) < 2 {
+            for shard in &index.shards {
+                search(shard, &mut hits)?;
+            }
+        } else {
+            let partitions = parallel::map_ordered(index.shards.iter(), work, |shard| {
+                let mut local = Hits::new(limit);
+                search(shard, &mut local)?;
+                Ok::<_, ProtocolError>(local)
+            });
+            // One bounded prefix per worker suffices for the global prefix.
+            for partition in partitions {
+                let local = partition?;
+                hits.truncated.extend(local.truncated);
+                for hit in local.uses {
+                    checkpoint(cancelled)?;
+                    hits.insert(hit);
+                }
+            }
+        }
+        Ok(hits)
+    }
+
+    fn search_shard<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+        index: &'a ReferenceShard,
+        names: &HashSet<&str>,
+        include: &impl Fn(Span) -> bool,
+        cancelled: &dyn Fn() -> bool,
+        hits: &mut Hits<'a>,
+    ) -> Result<(), ProtocolError> {
         for target in &self.targets {
             let (Some(rank), Some(function)) = (target.first_reference, target.function) else {
                 continue;
@@ -348,13 +447,13 @@ impl Plan {
                 for &span in sites {
                     checkpoint(cancelled)?;
                     if include(span) {
-                        hits.insert((rank, &index.uris[&span.file], span.start, span.end), limit);
+                        hits.insert((rank, &index.files[&span.file].0, span.start, span.end));
                     }
                 }
             }
         }
         let mut resolved = HashMap::new();
-        for spelling in self.spellings(index) {
+        for &spelling in names {
             let Some(candidates) = index.names.get(spelling) else {
                 continue;
             };
@@ -363,12 +462,17 @@ impl Plan {
                 if !include(span) {
                     continue;
                 }
-                let document = &snapshot.documents[&index.uris[&span.file]];
-                let parent = index
-                    .parents
-                    .get(&span)
-                    .map(|&id| index.context(document, id, &mut resolved));
-                let Some(candidate) = resolve_name_span(snapshot, document, span, parent) else {
+                let (uri, id) = &index.files[&span.file];
+                let document = &snapshot.documents[uri];
+                let unit = &snapshot
+                    .navigation_bindings()
+                    .expect("indexed bindings")
+                    .units[*id];
+                let parent = index.parents.get(&span).map(|&id| {
+                    index.context(snapshot.navigation_root(document, unit), id, &mut resolved)
+                });
+                let Some(candidate) = resolve_name_span(snapshot, document, unit, span, parent)
+                else {
                     continue;
                 };
                 let Some(ids) = self.identities.get(&candidate.identity) else {
@@ -379,9 +483,7 @@ impl Plan {
                     let Some(rank) = target.first_reference else {
                         continue;
                     };
-                    if let (Some(expected), Some(actual)) = (target.function, &candidate.function)
-                        && expected != actual.span
-                    {
+                    if target.origin != candidate.declaration_span {
                         continue;
                     }
                     let uri = document.identity.uri.as_str();
@@ -390,26 +492,34 @@ impl Plan {
                     }) {
                         continue;
                     }
-                    hits.insert((rank, uri, span.start, span.end), limit);
+                    hits.insert((rank, uri, span.start, span.end));
                 }
             }
         }
-        Ok(hits)
+        Ok(())
     }
 }
 
 /// A single bounded prefix in first-request order suffices: later duplicate
 /// items and optional declarations can only reduce the remaining budget.
-#[derive(Default)]
 struct Hits<'a> {
+    limit: usize,
     uses: BTreeSet<(usize, &'a str, usize, usize)>,
     truncated: HashSet<usize>,
 }
 
 impl<'a> Hits<'a> {
-    fn insert(&mut self, hit: (usize, &'a str, usize, usize), limit: usize) {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            uses: BTreeSet::new(),
+            truncated: HashSet::new(),
+        }
+    }
+
+    fn insert(&mut self, hit: (usize, &'a str, usize, usize)) {
         self.uses.insert(hit);
-        if self.uses.len() > limit
+        if self.uses.len() > self.limit
             && let Some((rank, ..)) = self.uses.pop_last()
         {
             self.truncated.insert(rank);
@@ -459,8 +569,8 @@ pub(super) fn non_call_references(
     snapshot: &Snapshot,
     span: Span,
     limit: usize,
-    include: impl Fn(Span) -> bool,
-    cancelled: &dyn Fn() -> bool,
+    include: impl Fn(Span) -> bool + Sync,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<(Availability<Vec<Location>>, bool), ProtocolError> {
     checkpoint(cancelled)?;
     let target = snapshot
@@ -492,7 +602,7 @@ impl ToolingEngine {
         uri: &str,
         offset: usize,
         include_declaration: bool,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Availability<Vec<Location>>, ProtocolError> {
         checkpoint(&cancelled)?;
         let snapshot = self.snapshot(snapshot_id)?;
@@ -510,6 +620,9 @@ impl ToolingEngine {
             .as_ref()
             .filter(|_| include_declaration);
         let (locations, _) = hits.project(0, declaration, &mut remaining, &cancelled)?;
+        if snapshot.semantic_invalid && locations.is_empty() {
+            return Ok(Availability::Invalid);
+        }
         Ok(Availability::Known(locations))
     }
 
@@ -538,7 +651,7 @@ impl ToolingEngine {
         items: &[BatchItem],
         diagnostics: &[String],
         limit: Option<usize>,
-        cancelled: impl Fn() -> bool,
+        cancelled: impl Fn() -> bool + Sync,
     ) -> Result<BatchResult, ProtocolError> {
         let mut remaining = limit.unwrap_or(DEFAULT_BATCH_LOCATIONS);
         if items.len() > MAX_BATCH_ITEMS
@@ -568,7 +681,7 @@ impl ToolingEngine {
                 id: item.id.clone(),
                 definition: None,
                 references: None,
-                complete: true,
+                complete: !snapshot.semantic_invalid,
                 error: None,
             };
             match selection {
@@ -599,8 +712,10 @@ impl ToolingEngine {
                                 .filter(|_| item.include_declaration);
                             let (locations, complete) =
                                 hits.project(rank, declaration, &mut remaining, &cancelled)?;
-                            answer.complete = complete;
-                            if complete || !locations.is_empty() {
+                            answer.complete = complete && !snapshot.semantic_invalid;
+                            if snapshot.semantic_invalid && complete && locations.is_empty() {
+                                answer.references = Some(Availability::Invalid);
+                            } else if complete || !locations.is_empty() {
                                 answer.references = Some(Availability::Known(locations));
                             }
                         } else {
@@ -742,8 +857,7 @@ mod tests {
             }
             let index = engine.snapshots[&snapshot].reference_index
                 .get_or_build(&|| false, || panic!("missing reference index")).unwrap();
-            eprintln!("{count} selectors: {} shared links, {} parent entries", index.links.len(), index.parents.len());
-            index.links.len()
+            index.shards.iter().map(|shard| shard.links.len()).sum::<usize>()
         });
         assert!(links[1] <= 2 * links[0], "retained links: {links:?}");
     }
@@ -1025,7 +1139,10 @@ mod tests {
             .batch_query(&snapshot, &[query], &[URI.into(), URI.into()], None)
             .unwrap();
         assert_eq!(result.items[0].references, Some(Availability::Invalid));
-        assert_eq!(result.items[0].definition, Some(Availability::Invalid));
+        assert!(
+            matches!(&result.items[0].definition, Some(Availability::Known(site)) if site.span.start == text.find("main").unwrap())
+        );
+        assert!(!result.complete && !result.items[0].complete);
         let [source] = result.diagnostics.as_slice() else {
             panic!()
         };
@@ -1037,15 +1154,206 @@ mod tests {
     }
 
     #[test]
+    fn damaged_bindings_do_not_expose_ancestor_references() {
+        let parent = "namespace app\nfunction answer int;\n    return 1\nfunction outer int;\n    return answer;\n";
+        let child = "namespace app/sub\nfunction main;\n    _ = answer;\n    _ = intact;\nfunction intact int;\n    return 7\n";
+        let child_uri = "file:///workspace/sub.trn";
+        for (item_text, known_child) in [
+            ("function answer int;\n    return 2", true),
+            ("function answer int;\n    return missing-name", true),
+            ("function answer int;\n    return 'unfinished", false),
+            ("from /app/lib import answer as", false),
+            ("import /missing", false),
+            ("import /other", false),
+            ("from /other import answer", false),
+            ("function ;", false),
+        ] {
+            let broken = format!("namespace app/sub\n{item_text}\n");
+            let damaged = if item_text.contains("/other") {
+                "namespace other\npublic function answer int;\n    return 'unfinished\n"
+            } else {
+                "namespace other\npublic function answer int;\n    return 4\n"
+            };
+            let (engine, id) = open(&[
+                (URI, parent),
+                (child_uri, child),
+                (LIB, &broken),
+                (
+                    "file:///workspace/exports.trn",
+                    "namespace app/lib\npublic function answer int;\n    return 3\n",
+                ),
+                ("file:///workspace/damaged.trn", damaged),
+            ]);
+            let use_at = child.find("answer").unwrap();
+            let result = engine
+                .batch_query(
+                    &id,
+                    &[
+                        item("use", child_uri, use_at),
+                        item("outer", URI, parent.find("answer").unwrap()),
+                        item("intact", child_uri, child.find("intact").unwrap()),
+                    ],
+                    &[],
+                    None,
+                )
+                .unwrap();
+            let selected = &result.items[0];
+            if known_child {
+                assert!(
+                    matches!(&selected.definition, Some(Availability::Known(site)) if site.uri == LIB),
+                    "{item_text}: {selected:?}"
+                );
+                assert_eq!(known(selected)[0].uri, child_uri);
+                assert_eq!(known(selected)[0].span.start, use_at);
+            } else {
+                assert_eq!(
+                    selected.definition,
+                    Some(Availability::Invalid),
+                    "{item_text}"
+                );
+                assert_eq!(
+                    selected.references,
+                    Some(Availability::Invalid),
+                    "{item_text}"
+                );
+                assert!(!selected.complete);
+            }
+            let outer = known(&result.items[1]);
+            assert_eq!(outer.len(), 1, "{item_text}: {outer:?}");
+            assert_eq!(outer[0].uri, URI);
+            assert_eq!(outer[0].span.start, parent.rfind("answer").unwrap());
+            assert!(
+                matches!(&result.items[2].definition, Some(Availability::Known(site)) if site.uri == child_uri && site.span.start == child.rfind("intact").unwrap()),
+                "{item_text}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn recovery_excludes_shadowed_ambiguous_and_broken_names() {
+        let app = "namespace app\nfunction first;\n    _ = answer;\nfunction collision; answer int\n    _ = answer\nfunction shadow;\n    answer int = 2\n    _ = answer\nfunction bad;\n    print; 'unfinished\n";
+        let lib = "namespace app\nfunction answer int;\n    return 42\n";
+        let (engine, id) = open(&[(URI, app), (LIB, lib)]);
+        let offset = app.find("answer").unwrap();
+        let found = engine.references(&id, URI, offset).unwrap();
+        let Availability::Known(sites) = found else {
+            panic!("{found:?}")
+        };
+        assert_eq!(
+            sites
+                .iter()
+                .filter(|site| site.uri == URI)
+                .map(|site| site.span.start)
+                .collect::<Vec<_>>(),
+            [offset]
+        );
+        let collision = app.find("_ = answer\n").unwrap() + 4;
+        assert_eq!(
+            engine.definition(&id, URI, collision).unwrap(),
+            Availability::Invalid
+        );
+        let shadow = engine
+            .definition(&id, URI, app.rfind("answer").unwrap())
+            .unwrap();
+        assert!(
+            matches!(&shadow, Availability::Known(site) if site.uri == URI && site.span.start == app.rfind("answer int").unwrap()),
+            "{shadow:?}"
+        );
+        assert_eq!(
+            engine
+                .definition(&id, URI, app.find("bad").unwrap())
+                .unwrap(),
+            Availability::Invalid
+        );
+
+        let duplicate = format!("{lib}function answer int;\n    return 0\n");
+        let (engine, id) = open(&[(URI, app), (LIB, &duplicate)]);
+        assert_eq!(
+            engine.definition(&id, URI, offset).unwrap(),
+            Availability::Invalid
+        );
+        assert_eq!(
+            engine.references(&id, URI, offset).unwrap(),
+            Availability::Invalid
+        );
+
+        let globals = "namespace app\nglobal fixed int = 1\nglobal fixed int = 2\nfunction use;\n    _ = answer;\n    _ = fixed\n";
+        let (engine, id) = open(&[(URI, globals), (LIB, lib)]);
+        assert!(
+            matches!(engine.definition(&id, URI, globals.find("answer").unwrap()).unwrap(),
+            Availability::Known(site) if site.uri == LIB)
+        );
+        assert_eq!(
+            engine
+                .definition(&id, URI, globals.rfind("fixed").unwrap())
+                .unwrap(),
+            Availability::Invalid
+        );
+    }
+
+    #[test]
+    fn parallel_search_respects_order_limits_and_cancellation() {
+        // Enough source bytes and unresolved candidates for both parallel
+        // paths; the malformed function prevents checked-call shortcuts.
+        const USES: usize = 512;
+        let documents = (0..8)
+            .map(|index| {
+                (
+                    format!("file:///workspace/{index}.trn"),
+                    format!(
+                        "namespace app\nfunction use{index};\n{}",
+                        "    _ = answer;\n".repeat(USES)
+                    ),
+                )
+            })
+            .collect::<Vec<_>>();
+        let lib = "namespace app\nfunction answer int;\n    return 42\nfunction broken;\n    print; 'unfinished\n";
+        let mut sources = vec![(LIB, lib)];
+        sources.extend(
+            documents
+                .iter()
+                .rev()
+                .map(|(uri, text)| (uri.as_str(), text.as_str())),
+        );
+        let (engine, id) = open(&sources);
+        let selected = item("answer", LIB, lib.find("answer").unwrap());
+        let checks = std::sync::atomic::AtomicUsize::new(0);
+        let error = engine
+            .batch_query_cancellable(&id, std::slice::from_ref(&selected), &[], None, || {
+                checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 40
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "canceled");
+        let result = engine
+            .batch_query(&id, std::slice::from_ref(&selected), &[], Some(USES + 2))
+            .unwrap();
+        assert!(!result.complete);
+        let sites = known(&result.items[0]);
+        assert_eq!(sites.len(), USES + 2);
+        assert_eq!(sites[0].uri, documents[0].0);
+        assert_eq!(
+            sites[USES - 1].span.start,
+            documents[0].1.rfind("answer").unwrap()
+        );
+        assert_eq!(sites[USES].uri, documents[1].0);
+        assert_eq!(
+            sites[USES].span.start,
+            documents[1].1.find("answer").unwrap()
+        );
+        let all = engine.batch_query(&id, &[selected], &[], None).unwrap();
+        assert_eq!(known(&all.items[0]).len(), documents.len() * USES);
+        assert_eq!(&known(&all.items[0])[..USES + 2], sites);
+    }
+
+    #[test]
     fn canceled_search_does_not_publish_partial_hits() {
         let text =
             "namespace app\nfunction value int;\n    return 1\nfunction main;\n    _ = value;\n";
         let (engine, snapshot) = open(&[(URI, text)]);
         let offset = text.find("value").unwrap();
-        let count = std::cell::Cell::new(0);
+        let count = std::sync::atomic::AtomicUsize::new(0);
         let canceled = engine.reference_locations(&snapshot, URI, offset, true, || {
-            count.set(count.get() + 1);
-            count.get() > 4
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 4
         });
         assert_eq!(canceled.unwrap_err().code, "canceled");
         let Availability::Known(found) = engine.references(&snapshot, URI, offset).unwrap() else {
