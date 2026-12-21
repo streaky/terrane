@@ -1,0 +1,121 @@
+namespace example/pulse
+
+# The driver reads eight 12-bit rows, top left first. Move all rows left
+# together, masking off the bits that would spill into the preceding row.
+function scroll uint128; frame uint128, column uint8
+    shifted = (frame.add.wrap; frame) & 0xffe_ffe_ffe_ffe_ffe_ffe_ffe_ffe
+    edge uint128 = 1
+    bits = column
+    while bits != 0
+        if bits >= 128
+            shifted = shifted | edge
+        bits = bits.add.wrap; bits
+        edge = edge.multiply.wrap; 4096
+    return shifted
+
+# Five columns from left to right, bit zero at the top. The sixth is a gap.
+private function stripe uint8; offset uint8, a uint8, b uint8, c uint8, d uint8, e uint8
+    switch offset
+        case 0
+            return a
+        case 1
+            return b
+        case 2
+            return c
+        case 3
+            return d
+        case 4
+            return e
+        case else
+            return 0
+
+function glyph uint8; code uint8, offset uint8
+    switch code
+        case 65  # A
+            return stripe; offset, 0x7e, 0x09, 0x09, 0x09, 0x7e
+        case 66  # B
+            return stripe; offset, 0x7f, 0x49, 0x49, 0x49, 0x36
+        case 67  # C
+            return stripe; offset, 0x3e, 0x41, 0x41, 0x41, 0x22
+        case 68  # D
+            return stripe; offset, 0x7f, 0x41, 0x41, 0x22, 0x1c
+        case 69  # E
+            return stripe; offset, 0x7f, 0x49, 0x49, 0x49, 0x41
+        case 70  # F
+            return stripe; offset, 0x7f, 0x09, 0x09, 0x09, 0x01
+        case 71  # G
+            return stripe; offset, 0x3e, 0x41, 0x49, 0x49, 0x3a
+        case 72  # H
+            return stripe; offset, 0x7f, 0x08, 0x08, 0x08, 0x7f
+        case 73  # I
+            return stripe; offset, 0x00, 0x41, 0x7f, 0x41, 0x00
+        case 74  # J
+            return stripe; offset, 0x20, 0x40, 0x41, 0x3f, 0x01
+        case 75  # K
+            return stripe; offset, 0x7f, 0x08, 0x14, 0x22, 0x41
+        case 76  # L
+            return stripe; offset, 0x7f, 0x40, 0x40, 0x40, 0x40
+        case 77  # M
+            return stripe; offset, 0x7f, 0x02, 0x0c, 0x02, 0x7f
+        case 78  # N
+            return stripe; offset, 0x7f, 0x04, 0x08, 0x10, 0x7f
+        case 79  # O
+            return stripe; offset, 0x3e, 0x41, 0x41, 0x41, 0x3e
+        case 80  # P
+            return stripe; offset, 0x7f, 0x09, 0x09, 0x09, 0x06
+        case 81  # Q
+            return stripe; offset, 0x3e, 0x41, 0x51, 0x21, 0x5e
+        case 82  # R
+            return stripe; offset, 0x7f, 0x09, 0x19, 0x29, 0x46
+        case 83  # S
+            return stripe; offset, 0x46, 0x49, 0x49, 0x49, 0x31
+        case 84  # T
+            return stripe; offset, 0x01, 0x01, 0x7f, 0x01, 0x01
+        case 85  # U
+            return stripe; offset, 0x3f, 0x40, 0x40, 0x40, 0x3f
+        case 86  # V
+            return stripe; offset, 0x1f, 0x20, 0x40, 0x20, 0x1f
+        case 87  # W
+            return stripe; offset, 0x7f, 0x20, 0x18, 0x20, 0x7f
+        case 88  # X
+            return stripe; offset, 0x63, 0x14, 0x08, 0x14, 0x63
+        case 89  # Y
+            return stripe; offset, 0x03, 0x04, 0x78, 0x04, 0x03
+        case 90  # Z
+            return stripe; offset, 0x61, 0x51, 0x49, 0x45, 0x43
+        case 48  # 0
+            return stripe; offset, 0x3e, 0x51, 0x49, 0x45, 0x3e
+        case 49  # 1
+            return stripe; offset, 0x00, 0x42, 0x7f, 0x40, 0x00
+        case 50  # 2
+            return stripe; offset, 0x62, 0x51, 0x49, 0x49, 0x46
+        case 51  # 3
+            return stripe; offset, 0x22, 0x41, 0x49, 0x49, 0x36
+        case 52  # 4
+            return stripe; offset, 0x18, 0x14, 0x12, 0x7f, 0x10
+        case 53  # 5
+            return stripe; offset, 0x27, 0x45, 0x45, 0x45, 0x39
+        case 54  # 6
+            return stripe; offset, 0x3c, 0x4a, 0x49, 0x49, 0x30
+        case 55  # 7
+            return stripe; offset, 0x01, 0x71, 0x09, 0x05, 0x03
+        case 56  # 8
+            return stripe; offset, 0x36, 0x49, 0x49, 0x49, 0x36
+        case 57  # 9
+            return stripe; offset, 0x06, 0x49, 0x49, 0x29, 0x1e
+        case 33  # !
+            return stripe; offset, 0x00, 0x00, 0x5f, 0x00, 0x00
+        case 42  # * draws a heart
+            return stripe; offset, 0x1c, 0x3e, 0x7c, 0x3e, 0x1c
+        case 45  # -
+            return stripe; offset, 0x08, 0x08, 0x08, 0x08, 0x08
+        case 46  # .
+            return stripe; offset, 0x00, 0x60, 0x60, 0x00, 0x00
+        case 47  # /
+            return stripe; offset, 0x20, 0x10, 0x08, 0x04, 0x02
+        case 58  # :
+            return stripe; offset, 0x00, 0x36, 0x36, 0x00, 0x00
+        case 63  # ?
+            return stripe; offset, 0x02, 0x01, 0x59, 0x09, 0x06
+        case else
+            return 0
