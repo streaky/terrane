@@ -1,11 +1,22 @@
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use terrane_compiler::user_config;
 use terrane_language_server::Backend;
 use tokio::io::{stdin, stdout};
 use tokio::sync::Semaphore;
 use tower_lsp_server::jsonrpc::{Request, Response};
 use tower_lsp_server::{ExitedError, LspService, Server};
 use tower_service::Service;
+
+// Return unused pages even when the worker that freed a large graph goes
+// idle. Keep this choice local to the server, not compiler library clients.
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+fn active_bytes() -> u64 {
+    tikv_jemalloc_ctl::epoch::advance().expect("refresh allocator statistics");
+    tikv_jemalloc_ctl::stats::active::read().expect("read active heap size") as u64
+}
 
 const REQUESTS: usize = 32;
 const PROBES: usize = 4;
@@ -58,7 +69,9 @@ impl Service<Request> for Dispatch {
     }
 }
 
-#[tokio::main]
+// Compiler and index work runs on the bounded blocking pools. Protocol
+// dispatch needs no allocator arena and async worker per hardware thread.
+#[tokio::main(worker_threads = 2)]
 async fn main() {
     let (service, socket) = LspService::build(Backend::new)
         .custom_method("terrane/generatedRust", Backend::generated_rust)
@@ -67,6 +80,11 @@ async fn main() {
         .custom_method("terrane/explainOwnership", Backend::explain_ownership)
         .custom_method("terrane/changeImpact", Backend::change_impact)
         .finish();
+    let limit = user_config::lsp_memory_limit().unwrap_or_else(|error| {
+        eprintln!("Terrane: ~/.terrane/config.yaml: {error}; using 16GiB for lsp.memory-limit");
+        user_config::DEFAULT_LSP_MEMORY_LIMIT
+    });
+    service.inner().monitor_memory(limit, active_bytes);
     // Keep one slot free for control traffic even when hot probes are busy.
     Server::new(stdin(), stdout(), socket)
         .concurrency_level(REQUESTS + PROBES + 1)

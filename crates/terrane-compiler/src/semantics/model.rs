@@ -2200,11 +2200,95 @@ impl CheckedNativeCall {
     }
 }
 
+/// Namespace siblings read the same ordered contracts. Only file-specific
+/// imports or inference that actually differs need a private table.
+#[derive(Clone, Debug, Default)]
+pub struct FunctionContracts(std::sync::Arc<Vec<FunctionContract>>);
+
+impl From<Vec<FunctionContract>> for FunctionContracts {
+    fn from(contracts: Vec<FunctionContract>) -> Self {
+        Self(contracts.into())
+    }
+}
+
+impl std::ops::Deref for FunctionContracts {
+    type Target = [FunctionContract];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a FunctionContracts {
+    type Item = &'a FunctionContract;
+    type IntoIter = std::slice::Iter<'a, FunctionContract>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl FunctionContracts {
+    pub(super) fn edit(&mut self) -> &mut Vec<FunctionContract> {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl SemanticPackage {
+    /// Apply a span-based inference result once per distinct table.
+    pub(super) fn update_functions(&mut self, mut update: impl FnMut(&mut FunctionContract)) {
+        self.update_tables(
+            |unit| &mut unit.functions.0,
+            |functions| {
+                functions.iter_mut().for_each(&mut update);
+            },
+        );
+    }
+
+    pub(super) fn update_function_indices(&mut self, update: impl FnMut(&mut FunctionIndex)) {
+        self.update_tables(|unit| &mut unit.function_contracts_by_span, update);
+    }
+
+    // Release sibling references temporarily so package-wide passes can
+    // mutate in place. Other snapshots still get normal copy-on-write.
+    fn update_tables<T: Default + Clone>(
+        &mut self,
+        select: impl Fn(&mut SemanticUnit) -> &mut std::sync::Arc<T>,
+        mut update: impl FnMut(&mut T),
+    ) {
+        use std::sync::Arc;
+
+        let mut shared = std::collections::HashMap::<_, Vec<_>>::new();
+        for unit in &mut self.units {
+            let table = select(unit);
+            if let Some(unique) = Arc::get_mut(table) {
+                update(unique);
+            } else {
+                shared.entry(Arc::as_ptr(table)).or_default().push(table);
+            }
+        }
+        if shared.is_empty() {
+            return;
+        }
+        let empty = Arc::<T>::default();
+        for mut group in shared.into_values() {
+            let table = group.pop().expect("a shared function table");
+            for sibling in &mut group {
+                **sibling = empty.clone();
+            }
+            update(Arc::make_mut(table));
+            for sibling in group {
+                *sibling = table.clone();
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SemanticUnit {
     pub source: SourceFile,
     pub source_path: String,
-    pub tree: SyntaxTree,
+    pub tree: std::sync::Arc<SyntaxTree>,
     pub namespace: String,
     pub(super) prelude: bool,
     pub role: crate::SourceRole,
@@ -2244,7 +2328,7 @@ pub struct SemanticUnit {
     pub(crate) statement_owner_loans: BTreeMap<(u32, usize, usize), StatementOwnerLoan>,
     pub reference_return_lenders: BTreeMap<(u32, usize, usize), usize>,
     /// Function contracts declared by every source unit in this unit's namespace.
-    pub functions: Vec<FunctionContract>,
+    pub functions: FunctionContracts,
     pub source_enums: Vec<std::sync::Arc<SourceEnumContract>>,
     /// Canonical source enum contracts from all package units, retaining local ownership above.
     pub(crate) source_enum_registry: std::sync::Arc<[std::sync::Arc<SourceEnumContract>]>,
@@ -2257,8 +2341,7 @@ pub struct SemanticUnit {
     pub(super) projected_error_objects: std::sync::Arc<BTreeSet<ObjectIdentity>>,
     pub(super) projected_interfaces_requiring_application: std::sync::Arc<BTreeSet<ObjectIdentity>>,
     pub(super) function_aliases: std::sync::Arc<BTreeMap<String, Span>>,
-    pub(super) function_contracts_by_span:
-        BTreeMap<(u32, usize, usize), std::sync::Arc<FunctionContract>>,
+    pub(super) function_contracts_by_span: std::sync::Arc<FunctionIndex>,
     pub(crate) enclosing_function_spans: BTreeMap<usize, Option<Span>>,
     pub(super) descriptor_aliases: BTreeMap<String, Vec<DescriptorAlias>>,
     pub(super) projected_removals: Vec<crate::rust_interop::projection::RemovedItem>,
@@ -2466,11 +2549,76 @@ pub(super) fn visible_descriptor_aliases(
         .collect()
 }
 
+pub(super) type FunctionIndex = BTreeMap<(u32, usize, usize), std::sync::Arc<FunctionContract>>;
+pub(super) type SymbolTable = BTreeMap<String, Vec<Symbol>>;
+
+/// A function sees the surrounding namespace and its own declarations. Share
+/// the former across functions and source files. Nested scopes continue to
+/// reach it through their parent, never ahead of the parent's locals.
+#[derive(Clone, Debug, Default)]
+pub struct LexicalSymbols {
+    pub(super) inherited: Option<std::sync::Arc<SymbolTable>>,
+    pub(crate) local: SymbolTable,
+}
+
+impl LexicalSymbols {
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&[Symbol]> {
+        self.local
+            .get(name)
+            .or_else(|| self.inherited.as_ref()?.get(name))
+            .map(Vec::as_slice)
+    }
+
+    #[must_use]
+    pub fn contains_key(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    pub(super) fn history(&mut self, name: String) -> &mut Vec<Symbol> {
+        // A replacement must still resolve the previous symbol at earlier
+        // offsets. A wildcard import, in contrast, replaces the whole entry.
+        self.local.entry(name).or_insert_with_key(|name| {
+            self.inherited
+                .as_ref()
+                .and_then(|table| table.get(name))
+                .cloned()
+                .unwrap_or_default()
+        })
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &[Symbol]> {
+        self.iter().map(|(_, symbols)| symbols)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &[Symbol])> {
+        // Preserve ordered map traversal, preferring private history on ties.
+        let mut inherited = self
+            .inherited
+            .iter()
+            .flat_map(|table| table.iter())
+            .peekable();
+        let mut local = self.local.iter().peekable();
+        std::iter::from_fn(move || {
+            let (name, symbols) = match (inherited.peek(), local.peek()) {
+                (Some((a, _)), Some((b, _))) if a < b => inherited.next(),
+                (Some((a, _)), Some((b, _))) if a == b => {
+                    inherited.next();
+                    local.next()
+                }
+                (_, Some(_)) => local.next(),
+                _ => inherited.next(),
+            }?;
+            Some((name, symbols.as_slice()))
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct LexicalScope {
     pub span: Span,
     pub parent: Option<usize>,
-    pub symbols: BTreeMap<String, Vec<Symbol>>,
+    pub symbols: LexicalSymbols,
     pub(super) import_warnings: Vec<Diagnostic>,
 }
 

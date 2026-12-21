@@ -269,12 +269,8 @@ pub(super) fn synchronize_documents(
                 continue;
             }
             unit.source = document.source.clone().with_id(unit.source.id());
-            let lexed = crate::lexer::lex_recovering(&unit.source);
-            let parsed = crate::parser::parse(&unit.source, lexed.lexed);
-            document.tree = parsed.tree.into();
-            document.diagnostics = lexed.diagnostics;
-            document.diagnostics.extend(parsed.diagnostics);
-            document.source = unit.source.clone();
+            **document =
+                ParsedDocument::parse(unit.source.clone(), document.identity.uri.clone(), false);
             continue;
         }
         missing.push(&unit.source);

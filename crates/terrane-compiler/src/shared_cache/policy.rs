@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Read as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use terrane_document_support::Document;
 
 use super::{Kind, check_directory, lock_file};
+use crate::user_config;
 
 pub(super) struct Settings {
     pub directory: PathBuf,
@@ -43,47 +44,15 @@ impl Settings {
     }
 
     fn configure(&mut self, config: &Path) -> Result<(), String> {
-        const LIMIT: usize = 64 * 1024;
-        let file = match File::open(config) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.to_string()),
-        };
-        let mut text = String::new();
-        file.take(LIMIT as u64 + 1)
-            .read_to_string(&mut text)
-            .map_err(|e| e.to_string())?;
-        if text.trim().is_empty() {
-            return Ok(());
-        }
-        let Document::Map(mut document) =
-            terrane_document_support::parse_yaml_document(&text, 8, LIMIT, 0)
-                .map_err(|error| error.message)?
-        else {
-            return Err("expected a YAML mapping".into());
-        };
-        let Some(cache) = document.remove("cache") else {
-            return Ok(());
-        };
-        let Document::Map(values) = cache else {
-            return Err("cache must be a mapping".into());
-        };
-        for (name, value) in values {
+        for (name, value) in user_config::section(config, "cache")? {
             let Document::String(text) = value else {
                 return Err(format!("cache.{name} must be a string"));
             };
             match name.as_str() {
                 "directory" => self.directory = PathBuf::from(text),
                 "max-size" => {
-                    self.max_bytes = quantity(
-                        &text,
-                        &[
-                            ("GiB", 1 << 30),
-                            ("MiB", 1 << 20),
-                            ("KiB", 1 << 10),
-                            ("B", 1),
-                        ],
-                    )?;
+                    self.max_bytes = user_config::bytes(&text)
+                        .ok_or_else(|| format!("invalid cache limit `{text}`"))?;
                 }
                 "max-age" => self.max_age = duration(&text)?,
                 "gc-interval" => self.interval = duration(&text)?,
@@ -95,20 +64,8 @@ impl Settings {
 }
 
 fn duration(text: &str) -> Result<Duration, String> {
-    quantity(text, &[("d", 86_400), ("h", 3_600), ("m", 60)]).map(Duration::from_secs)
-}
-
-fn quantity(text: &str, units: &[(&str, u64)]) -> Result<u64, String> {
-    units
-        .iter()
-        .find_map(|(unit, multiplier)| {
-            text.strip_suffix(unit)?
-                .trim_end()
-                .parse::<u64>()
-                .ok()?
-                .checked_mul(*multiplier)
-        })
-        .filter(|n| *n > 0)
+    user_config::quantity(text, &[("d", 86_400), ("h", 3_600), ("m", 60)])
+        .map(Duration::from_secs)
         .ok_or_else(|| format!("invalid cache limit `{text}`"))
 }
 

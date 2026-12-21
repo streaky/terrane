@@ -555,7 +555,7 @@ pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {
         }
         for (unit, function, parameter) in pending.drain(..) {
             let unit = &mut package.units[unit];
-            let parameter = &mut unit.functions[function].parameters[parameter];
+            let parameter = &mut unit.functions.edit()[function].parameters[parameter];
             parameter.mutable = true;
             if unit.checked_calls.get().is_some() {
                 late_mutations.insert(parameter.span);
@@ -1755,7 +1755,7 @@ pub(crate) fn binding_stores_are_independent(
     {
         return false;
     }
-    if unit.functions.iter().any(|function| {
+    if unit.local_functions().any(|function| {
         function.captures.contains(&binding.name)
             && package
                 .resolve_name_at(unit, function.span.start, &binding.name)

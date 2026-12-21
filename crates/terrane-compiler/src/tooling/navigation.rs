@@ -167,6 +167,23 @@ impl ToolingEngine {
         })
     }
 
+    /// Exact dependency URIs for retaining open-package membership without
+    /// pinning the syntax, semantic graph, or any source bytes.
+    pub fn dependency_sources(&self, snapshot_id: &str) -> impl Iterator<Item = &str> {
+        self.snapshots
+            .get(snapshot_id)
+            .into_iter()
+            .flat_map(|snapshot| {
+                snapshot.documents.iter().filter_map(|(uri, document)| {
+                    snapshot
+                        .package
+                        .library_source_ids
+                        .contains(&document.source.id())
+                        .then_some(uri.as_str())
+                })
+            })
+    }
+
     /// Returns semantic availability independently of any particular symbol lookup.
     ///
     /// # Errors

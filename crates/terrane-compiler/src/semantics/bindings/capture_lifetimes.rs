@@ -304,7 +304,7 @@ pub(super) fn validate_owned_capture_lifetimes(
     unit: &SemanticUnit,
 ) -> Result<(), SemanticFailure> {
     let mut unproven = BTreeMap::new();
-    for contract in &unit.functions {
+    for contract in unit.local_functions() {
         for capture in &contract.captures {
             if let Some(binding) = captured_binding(package, unit, contract, capture)
                 && !crate::semantics::scoped_regions::field_has_native_loan(

@@ -32,6 +32,7 @@ struct Pass {
 pub(super) struct Readiness {
     pass: watch::Sender<Pass>,
     queries: Mutex<Queries>,
+    last_use: Mutex<Instant>,
 }
 
 impl Default for Readiness {
@@ -39,11 +40,24 @@ impl Default for Readiness {
         Self {
             pass: watch::channel(Pass::default()).0,
             queries: Mutex::default(),
+            last_use: Mutex::new(Instant::now()),
         }
     }
 }
 
 impl Readiness {
+    pub(super) fn touch(&self) {
+        *self.last_use.lock().expect("last use") = Instant::now();
+    }
+
+    pub(super) fn last_use(&self) -> Instant {
+        *self.last_use.lock().expect("last use")
+    }
+
+    pub(super) fn has_waiters(&self) -> bool {
+        self.pass.receiver_count() != 0
+    }
+
     // The documents write lock excludes the worker's transition from queued
     // to running. Keep the queue position, but never reuse a running pass:
     // it already owns the old text and reports progress against that edit.
@@ -219,7 +233,8 @@ impl Backend {
             "elapsedMs": pass.started.map_or(pass.elapsed, |time| time.elapsed()).as_millis(),
             "queuedMs": pass.queued.as_millis(),
             "requestedVersion": document.version, "analyzedVersion": document.analyzed_version,
-            "snapshotId": (!document.snapshot_id.is_empty()).then_some(&document.snapshot_id),
+            "snapshotId": document.view.as_ref().map(|_| &document.snapshot_id),
+            "evicted": document.evicted.is_some(),
             "lastSuccessfulSnapshotId": document.last_success.as_deref(),
             "scope": status.map(|status| &status.scope),
             "blocker": status.and_then(|status| status.blocker.as_ref()),
@@ -292,6 +307,7 @@ impl Backend {
         let (text, mut watch, generation) = {
             let documents = self.documents.read().await;
             let document = documents.get(uri)?;
+            document.readiness.touch();
             if document.prepared_for(self.overlay_revision.load(Ordering::Relaxed)) {
                 return Some(document.clone());
             }

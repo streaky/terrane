@@ -4,10 +4,23 @@ use super::modifiers::ModifierOperation;
 use super::prelude::*;
 
 pub(super) fn normalize(package: &mut SemanticPackage) -> Result<(), SemanticFailure> {
+    let files = package
+        .declaration_modifiers
+        .iter()
+        .filter(|(_, applications)| {
+            applications
+                .iter()
+                .any(|application| application.operation == ModifierOperation::PipelineSequential)
+        })
+        .map(|(span, _)| span.file)
+        .collect::<BTreeSet<_>>();
     for unit in &mut package.units {
+        if !files.contains(&unit.source.id()) {
+            continue;
+        }
         rewrite(
             &unit.source,
-            &mut unit.tree.root,
+            &mut std::sync::Arc::make_mut(&mut unit.tree).root,
             &package.declaration_modifiers,
             false,
         )?;

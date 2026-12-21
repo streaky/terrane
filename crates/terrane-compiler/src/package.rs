@@ -556,7 +556,7 @@ impl Package {
     }
 }
 
-fn overlay_tooling_sources(
+pub(crate) fn overlay_tooling_sources(
     package: &mut Package,
     mut overlays: BTreeMap<PathBuf, SourceFile>,
 ) -> Result<(), Vec<PackageLoadError>> {
@@ -605,6 +605,11 @@ fn package_manifest_root(manifest_path: &Path) -> &Path {
 
 fn load_package_graph(manifest_path: &Path) -> Result<Package, Vec<PackageLoadError>> {
     load_package_graph_from_parsed(manifest_path, read_package_manifest(manifest_path)?)
+}
+
+pub(crate) fn load_editor_graph(path: &Path) -> Result<(Package, String), Vec<PackageLoadError>> {
+    let (manifest, text) = read_manifest_text(path)?;
+    Ok((load_package_graph_from_parsed(path, manifest)?, text))
 }
 
 fn load_package_graph_from_parsed(
@@ -740,6 +745,12 @@ fn load_package_unit(manifest_path: &Path) -> Result<Package, Vec<PackageLoadErr
 }
 
 fn read_package_manifest(manifest_path: &Path) -> Result<ParsedManifest, Vec<PackageLoadError>> {
+    read_manifest_text(manifest_path).map(|(manifest, _)| manifest)
+}
+
+fn read_manifest_text(
+    manifest_path: &Path,
+) -> Result<(ParsedManifest, String), Vec<PackageLoadError>> {
     let text = fs::read_to_string(manifest_path).map_err(|error| {
         vec![PackageLoadError::unreadable(
             manifest_path.to_path_buf(),
@@ -748,7 +759,7 @@ fn read_package_manifest(manifest_path: &Path) -> Result<ParsedManifest, Vec<Pac
     })?;
     let manifest = parse_manifest(manifest_path, &text)?;
     validate_manifest_semantics(manifest_path, &text, &manifest)?;
-    Ok(manifest)
+    Ok((manifest, text))
 }
 
 fn compose_dependencies(

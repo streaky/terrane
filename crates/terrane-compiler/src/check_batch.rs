@@ -113,7 +113,7 @@ pub(crate) fn with_source_call_cache<T>(
 
 #[derive(Clone)]
 pub(crate) struct PreparedSource {
-    pub(crate) tree: SyntaxTree,
+    pub(crate) tree: Arc<SyntaxTree>,
     pub(crate) namespace: String,
     pub(crate) enclosing_function_spans: BTreeMap<usize, Option<Span>>,
     pub(crate) unsafe_rust_spans: Vec<Span>,
@@ -141,11 +141,12 @@ impl PreparedSource {
         if self.tree.root.span.file == file {
             return;
         }
-        rebind_node(&mut self.tree.root, file);
-        for token in &mut self.tree.lexed.tokens {
+        let tree = Arc::make_mut(&mut self.tree);
+        rebind_node(&mut tree.root, file);
+        for token in &mut tree.lexed.tokens {
             token.span.file = file;
         }
-        for trivia in &mut self.tree.lexed.trivia {
+        for trivia in &mut tree.lexed.trivia {
             trivia.span.file = file;
         }
         for span in self

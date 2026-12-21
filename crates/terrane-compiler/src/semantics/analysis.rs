@@ -87,6 +87,7 @@ fn parse_unit(
     expected_namespace: Option<&str>,
     prelude: bool,
     kind: ParseUnitKind,
+    syntax: Option<&Arc<SyntaxTree>>,
 ) -> Result<SemanticUnit, SemanticFailure> {
     let (role, bundled, cache_class) = match kind {
         ParseUnitKind::Authored(role) => (role, false, SourceCacheClass::Authored),
@@ -107,6 +108,7 @@ fn parse_unit(
             source,
             allow_implicit_script_namespace,
             source_path_on_disk.as_deref(),
+            syntax,
         )
     })?;
     if let Some(expected) = expected_namespace
@@ -161,7 +163,7 @@ fn new_unit(
         typed_bindings: Vec::new(),
         binding_index: std::sync::OnceLock::new(),
         mutations: super::mutation::MutationState::default(),
-        functions: Vec::new(),
+        functions: FunctionContracts::default(),
         source_enums: Vec::new(),
         source_enum_registry: std::sync::Arc::from([]),
         required_init_proofs: BTreeMap::new(),
@@ -180,7 +182,7 @@ fn new_unit(
         projected_error_objects: std::sync::Arc::default(),
         projected_interfaces_requiring_application: std::sync::Arc::default(),
         function_aliases: Arc::default(),
-        function_contracts_by_span: BTreeMap::new(),
+        function_contracts_by_span: Arc::default(),
         descriptor_aliases: BTreeMap::new(),
         projected_removals: Vec::new(),
         projected_member_inventory: std::sync::Arc::default(),
@@ -219,8 +221,9 @@ fn prepare_source_uncached(
     source: &SourceFile,
     allow_implicit_script_namespace: bool,
     source_path: Option<&std::path::Path>,
+    syntax: Option<&Arc<SyntaxTree>>,
 ) -> Result<PreparedSource, SemanticFailure> {
-    let tree = crate::syntax::snapshot::parse(source, source_path, || parse_syntax(source))
+    let tree = crate::syntax::snapshot::parse(source, source_path, syntax, || parse_syntax(source))
         .map_err(|diagnostics| SemanticFailure {
             source: source.clone(),
             diagnostics,
@@ -276,7 +279,12 @@ fn namespace_mismatch(
     .with_help(format!("declare `namespace {}`", expected.trim_start_matches('/')))
 }
 
-fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, SemanticFailure> {
+type ParsedSources<'a> = std::collections::HashMap<u32, (&'a SourceFile, &'a Arc<SyntaxTree>)>;
+
+fn parse_authored_units(
+    package: &Package,
+    syntax: Option<&ParsedSources<'_>>,
+) -> Result<Vec<SemanticUnit>, SemanticFailure> {
     let mut units = Vec::with_capacity(package.units.len());
     for unit in &package.units {
         let stage = crate::compilation_progress::start(
@@ -294,6 +302,12 @@ fn parse_authored_units(package: &Package) -> Result<Vec<SemanticUnit>, Semantic
             unit.expected_namespace.as_deref(),
             unit.prelude,
             kind,
+            syntax
+                .and_then(|trees| trees.get(&unit.source.id()))
+                .filter(|(source, _)| {
+                    source.path() == unit.source.path() && source.text() == unit.source.text()
+                })
+                .map(|(_, tree)| *tree),
         )?;
         stage.finish();
         units.push(parsed);
@@ -474,14 +488,14 @@ fn augment_units_with_projection_inner(
         let span = Span::new(published.source.id(), 0, published.source.text().len());
         let prepared = PreparedSource {
             namespace,
-            tree: SyntaxTree {
+            tree: Arc::new(SyntaxTree {
                 lexed: terrane_lexer::tokens::LexedSource {
                     tokens: Vec::new(),
                     trivia: Vec::new(),
                     logical_lines: Vec::new(),
                 },
                 root: SyntaxNode::new(SyntaxKind::CompilationUnit, span, 0..0, Vec::new()),
-            },
+            }),
             enclosing_function_spans: BTreeMap::new(),
             unsafe_rust_spans: Vec::new(),
         };
@@ -493,7 +507,7 @@ fn augment_units_with_projection_inner(
             SourceRole::Bundled,
             true,
         );
-        unit.functions = published.functions;
+        unit.functions = published.functions.into();
         unit.descriptors = published.descriptors;
         units.push(unit);
     }
@@ -537,6 +551,7 @@ fn augment_units_with_projection_inner(
                 Some(bundled.namespace),
                 package.prelude,
                 ParseUnitKind::Bundled,
+                None,
             )?);
         }
         index += 1;
@@ -633,7 +648,7 @@ pub fn dependency_projection_demands(
     package: &Package,
 ) -> Result<BTreeSet<(String, String)>, SemanticFailure> {
     Ok(
-        dependency_demands_from_units(&parse_authored_units(package)?)?
+        dependency_demands_from_units(&parse_authored_units(package, None)?)?
             .into_iter()
             .filter(|(namespace, _)| namespace.starts_with("/deps/"))
             .collect(),
@@ -727,7 +742,7 @@ pub(crate) fn analyze_observing_projection(
     package: &Package,
     observe: Option<&mut dyn FnMut(&str)>,
 ) -> Result<SemanticPackage, SemanticFailure> {
-    analyze_with_recovery(package, observe, None, ProjectionReport::Publish)
+    analyze_with_recovery(package, observe, None, ProjectionReport::Publish, None)
 }
 
 pub(crate) fn analyze_with_recovery(
@@ -735,8 +750,9 @@ pub(crate) fn analyze_with_recovery(
     observe: Option<&mut dyn FnMut(&str)>,
     retain: Option<&mut AnalysisRecovery>,
     report: ProjectionReport,
+    syntax: Option<&ParsedSources<'_>>,
 ) -> Result<SemanticPackage, SemanticFailure> {
-    let units = parse_authored_units(package)?;
+    let units = parse_authored_units(package, syntax)?;
     let stage = crate::compilation_progress::start(
         "resolving dependency projection",
         package.root.display(),
@@ -764,7 +780,7 @@ pub(crate) fn analyze_declarations_observing_projection(
     observe: Option<&mut dyn FnMut(&str)>,
     report: ProjectionReport,
 ) -> Result<SemanticPackage, SemanticFailure> {
-    let units = parse_authored_units(package)?;
+    let units = parse_authored_units(package, None)?;
     let projection = dependency_projection(package, native_runtime_demand(&units)?, observe)?;
     analyze_parsed_with_projection(
         package,
@@ -788,7 +804,7 @@ pub(super) fn analyze_with_projection(
     if projection.interface_inventory.is_empty() {
         projection.interface_inventory = NativeInterfaceInventory::produce(&projection);
     }
-    let units = parse_authored_units(package)?;
+    let units = parse_authored_units(package, None)?;
     analyze_parsed_with_projection(package, projection, units, false, false, None)
 }
 
@@ -1133,8 +1149,15 @@ fn analyze_parsed_with_projection(
         &prelude_bindings,
         &prelude_namespaces,
     )?;
+    let mut scope_cache = NamespaceScopes::default();
     for unit in &mut units {
-        unit.scopes = collect_lexical_scopes(unit, &namespaces, &globals, &prelude_bindings)?;
+        unit.scopes = collect_lexical_scopes(
+            unit,
+            &namespaces,
+            &globals,
+            &prelude_bindings,
+            &mut scope_cache,
+        )?;
         import_warnings.extend(
             unit.scopes
                 .iter()
@@ -1623,13 +1646,12 @@ pub(super) fn populate_namespace_function_contracts(package: &mut SemanticPackag
     for mut group in groups.into_values().filter(|group| group.len() > 1) {
         let mut merged = Vec::with_capacity(group.iter().map(|functions| functions.len()).sum());
         for functions in &mut group {
-            merged.append(functions);
+            merged.append(functions.edit());
         }
-        let last = group.pop().expect("shared namespace");
+        let merged = FunctionContracts::from(merged);
         for functions in group {
-            functions.clone_from(&merged);
+            *functions = merged.clone();
         }
-        *last = merged;
     }
 }
 
@@ -1640,6 +1662,9 @@ pub(super) fn populate_object_aliases(package: &mut SemanticPackage) {
         .flat_map(|unit| unit.descriptors.iter())
         .map(|contract| (contract.span, contract))
         .collect::<BTreeMap<_, _>>();
+    if contracts.is_empty() {
+        return;
+    }
     let mut aliases = Vec::new();
     for (index, unit) in package.units.iter().enumerate() {
         // Scope entries repeat a visible declaration at many use sites. Never
@@ -1658,7 +1683,7 @@ pub(super) fn populate_object_aliases(package: &mut SemanticPackage) {
             .chain(
                 unit.scopes
                     .iter()
-                    .flat_map(|scope| &scope.symbols)
+                    .flat_map(|scope| scope.symbols.iter())
                     .flat_map(|(name, symbols)| symbols.iter().map(move |symbol| (name, symbol))),
             )
         {
@@ -1722,13 +1747,13 @@ pub(super) fn populate_function_aliases(package: &mut SemanticPackage) {
                         }
                     }
                 }
-                (Arc::new(aliases), visible)
+                (Arc::new(aliases), Arc::new(visible))
             });
-        let mut contracts_by_span = visible.clone();
+        let mut contracts_by_span = Arc::clone(visible);
         for symbol in unit
             .scopes
             .iter()
-            .flat_map(|scope| scope.symbols.values())
+            .flat_map(|scope| scope.symbols.local.values())
             .flatten()
             .filter(|symbol| symbol.kind == SymbolKind::Function)
         {
@@ -1736,10 +1761,10 @@ pub(super) fn populate_function_aliases(package: &mut SemanticPackage) {
                 continue;
             };
             let key = span_key(span);
-            if let Some(contract) = contracts.get(&key) {
-                contracts_by_span
-                    .entry(key)
-                    .or_insert_with(|| Arc::clone(contract));
+            if !contracts_by_span.contains_key(&key)
+                && let Some(contract) = contracts.get(&key)
+            {
+                Arc::make_mut(&mut contracts_by_span).insert(key, Arc::clone(contract));
             }
         }
         unit.function_aliases = Arc::clone(aliases);
@@ -1954,7 +1979,7 @@ pub(super) fn populate_function_type_dependencies(package: &mut SemanticPackage)
                     .iter()
                     .any(|candidate| candidate.span == method.span && candidate.name == method.name)
                 {
-                    unit.functions.push(method.clone());
+                    unit.functions.edit().push(method.clone());
                 }
             }
         }
@@ -2094,6 +2119,7 @@ mod check_batch_tests {
             namespace,
             true,
             ParseUnitKind::Authored(SourceRole::Production),
+            None,
         )
     }
 
@@ -2278,7 +2304,7 @@ mod check_batch_tests {
                 role: SourceRole::Production,
             });
             package.library_source_ids.insert(id);
-            parse_authored_units(&package).unwrap().pop().unwrap()
+            parse_authored_units(&package, None).unwrap().pop().unwrap()
         };
         with_check_batch(|| {
             saturate_authored_cache();

@@ -52,7 +52,9 @@ impl SourceFile {
         Self::from_shared(id, path, text.into())
     }
 
-    pub(crate) fn from_shared(id: u32, path: PathBuf, text: Arc<str>) -> Self {
+    /// Construct unverified editor input without copying the buffer.
+    #[must_use]
+    pub fn from_shared(id: u32, path: PathBuf, text: Arc<str>) -> Self {
         let line_starts = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(offset, _)| offset + 1))
             .collect::<Vec<_>>();

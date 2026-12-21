@@ -4211,3 +4211,11 @@ id,target,kind,name,active
 4235,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::parallel_search_respects_order_limits_and_cancellation,1
 4236,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::recovery_excludes_shadowed_ambiguous_and_broken_names,1
 4237,unittests src/lib.rs [terrane_language_server],libtest,tests::queued_references_survive_only_unrelated_edits,1
+4238,tests/semantic_tokens.rs [semantic_tokens],libtest,deltas_count_utf16_from_previous_start_and_reset_after_blank_lines,1
+4239,tests/semantics.rs [semantics],libtest,sibling_closures_at_equal_offsets_keep_their_own_captures,1
+4240,unittests src/lib.rs [terrane_compiler],libtest,tooling::editor::tests::poisoned_slot_spares_other_packages_and_retries,1
+4241,unittests src/lib.rs [terrane_compiler],libtest,user_config::tests::editor_budget_is_independent_of_disk_collection,1
+4242,unittests src/lib.rs [terrane_language_server],libtest,memory::tests::cold_caller_survives_a_shared_library_edit,1
+4243,unittests src/lib.rs [terrane_language_server],libtest,memory::tests::pressure_preserves_queries_and_reloads_unsaved_buffers,1
+4244,unittests src/lib.rs [terrane_language_server],libtest,memory::tests::spikes_spare_recent_graphs_and_pressure_evicts_one_at_a_time,1
+4245,unittests src/lib.rs [terrane_language_server],libtest,tests::queued_syntax_rejects_replaced_buffers_without_blocking_edits,1

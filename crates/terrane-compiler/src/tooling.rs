@@ -20,6 +20,7 @@ mod call_arguments;
 mod calls;
 mod consumer_preparation;
 mod diagnostic_origins;
+mod editor;
 mod import_rename;
 mod navigation;
 mod ownership;
@@ -31,6 +32,7 @@ pub use crate::rust_interop::projection::NativeInterfaceInventory;
 pub use batch::{BatchAnswer, BatchDiagnostics, BatchItem, BatchResult, MAX_BATCH_ITEMS};
 pub use call_arguments::{CallArgumentContext, ParameterInlayHint};
 pub use calls::{CallGroup, CallItem, ChangeImpact, ImpactedCaller, ImpactedTest};
+pub use editor::{EditorPackage, EditorWorkspace};
 pub use navigation::{
     AnalysisScope, AnalysisState, AnalysisStatus, ImpactOverlays, ImpactReport, TierImpact,
 };
@@ -537,9 +539,23 @@ impl ProtocolError {
 #[derive(Clone, Debug)]
 struct ParsedDocument {
     source: SourceFile,
-    identity: SourceIdentity,
-    tree: std::sync::Arc<SyntaxTree>,
+    syntax: Arc<ParsedSyntax>,
     diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Debug)]
+struct ParsedSyntax {
+    text: Arc<str>,
+    identity: SourceIdentity,
+    tree: Arc<SyntaxTree>,
+}
+
+impl std::ops::Deref for ParsedDocument {
+    type Target = ParsedSyntax;
+
+    fn deref(&self) -> &Self::Target {
+        &self.syntax
+    }
 }
 
 impl ParsedDocument {
@@ -552,8 +568,7 @@ impl ParsedDocument {
         .then(|| Self {
             // Reuse only syntax, not the previous request's provenance or lease.
             source: source.clone(),
-            identity: document.identity.clone(),
-            tree: document.tree.clone(),
+            syntax: document.syntax.clone(),
             diagnostics: Vec::new(),
         })
     }
@@ -574,12 +589,15 @@ impl ParsedDocument {
             });
         }
         Self {
-            identity: SourceIdentity {
-                uri,
-                content_hash: hash_text(source.text()),
-            },
+            syntax: Arc::new(ParsedSyntax {
+                text: source.shared_text(),
+                identity: SourceIdentity {
+                    uri,
+                    content_hash: hash_text(source.text()),
+                },
+                tree: parsed.tree.into(),
+            }),
             source,
-            tree: parsed.tree.into(),
             diagnostics,
         }
     }
@@ -1125,11 +1143,19 @@ impl ToolingEngine {
             let mut observe = |local: &str| {
                 observed_inputs = projected_interfaces::projection_inputs(package, local);
             };
+            // Only intact, pre-normalization trees are valid compiler inputs.
+            // Retain the lossless editor tree when a semantic rewrite detaches.
+            let syntax = documents
+                .values()
+                .filter(|document| document.diagnostics.is_empty())
+                .map(|document| (document.source.id(), (&document.source, &document.tree)))
+                .collect();
             match crate::semantics::analyze_with_recovery(
                 package,
                 native.then_some(&mut observe as &mut dyn FnMut(&str)),
                 Some(&mut recovery),
                 crate::semantics::ProjectionReport::Skip,
+                Some(&syntax),
             ) {
                 Ok(semantic) => (Some(semantic), false),
                 Err(failure) => {
@@ -1180,7 +1206,7 @@ impl ToolingEngine {
             recovered = crate::semantics::recover_source_bindings(
                 package,
                 projection.as_ref(),
-                |id| Some((*by_file.get(&id)?.tree).clone()),
+                |id| Some(Arc::clone(&by_file.get(&id)?.tree)),
                 |node| {
                     !syntax_invalid
                         || syntax_state(node, &by_file[&node.span.file].diagnostics)
@@ -3725,6 +3751,7 @@ fn candidate_sources(
                 None,
                 None,
                 crate::semantics::ProjectionReport::Skip,
+                None,
             )
             .map_err(|failure| crate::CompilationFailure::new(failure.source, failure.diagnostics))
         }) {

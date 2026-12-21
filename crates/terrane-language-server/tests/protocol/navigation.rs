@@ -166,6 +166,11 @@ fn failed_manifest_and_stale_overlay_are_not_empty_results() {
     assert_eq!(ready["result"]["state"], "ready");
     assert_eq!(ready["result"]["analyzedVersion"], 2);
     assert_eq!(session.open("untitled:separate.trn", source), json!([]));
+    let unrelated = session.request("terrane/analysisStatus", &doc);
+    assert_eq!(unrelated["result"]["state"], "ready");
+    let alias = root.join("alias.trn");
+    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    assert_eq!(session.open(&uri(&alias), source), json!([]));
     let stale = session.request("terrane/analysisStatus", &doc);
     assert_eq!(stale["result"]["state"], "stale");
     assert_eq!(

@@ -58,7 +58,7 @@ impl Gaps {
 pub(crate) fn recover_source_bindings(
     package: &Package,
     projection: Option<&Arc<crate::rust_interop::projection::Projection>>,
-    syntax: impl Fn(u32) -> Option<SyntaxTree>,
+    syntax: impl Fn(u32) -> Option<Arc<SyntaxTree>>,
     complete: impl Fn(&super::SyntaxNode) -> bool,
 ) -> Option<Box<SemanticPackage>> {
     let mut gaps = Gaps::default();
@@ -93,7 +93,7 @@ pub(crate) fn recover_source_bindings(
             }
         }
         if !rejected.is_empty() {
-            unit.tree
+            Arc::make_mut(&mut unit.tree)
                 .root
                 .children
                 .retain(|node| !rejected.contains(&node.span.start));
@@ -132,8 +132,9 @@ pub(crate) fn recover_source_bindings(
     for (namespace, name) in gaps.names {
         mask(&mut namespaces, &globals, &namespace, &name);
     }
+    let mut scope_cache = super::NamespaceScopes::default();
     for unit in &mut units {
-        recover_lexical_scopes(unit, &namespaces, &globals, &prelude);
+        recover_lexical_scopes(unit, &namespaces, &globals, &prelude, &mut scope_cache);
     }
     let projection = match projection {
         Some(retained) => Arc::clone(retained),
@@ -154,7 +155,7 @@ pub(crate) fn recover_source_bindings(
 
 fn source_units(
     package: &Package,
-    syntax: impl Fn(u32) -> Option<SyntaxTree>,
+    syntax: impl Fn(u32) -> Option<Arc<SyntaxTree>>,
 ) -> (BTreeMap<String, Namespace>, Vec<super::SemanticUnit>) {
     let mut namespaces = bootstrap_namespaces();
     let mut units = Vec::with_capacity(package.units.len());

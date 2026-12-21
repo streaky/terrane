@@ -2870,22 +2870,22 @@ pub(super) fn infer_throwing_effects(
     let trait_slots = std::sync::Arc::new(trait_slots);
     for unit in &mut package.units {
         unit.trait_slot_effects = trait_slots.clone();
-        for contract in &mut unit.functions {
-            contract.escaping_throwables = inferred_throwables
-                .get(&key(contract.span))
-                .cloned()
-                .unwrap_or_default();
-            // A native member's paired ABI can be infallible even when its caller-side
-            // argument conversions are not. Its declared `throws` is produced separately.
-            if !contract
-                .owner_identity
-                .as_ref()
-                .is_some_and(|owner| owner.namespace.starts_with("/deps/"))
-            {
-                contract.throws = written_abis.contains(&contract.span)
-                    || !contract.escaping_throwables.is_empty();
-            }
-        }
     }
+    package.update_functions(|contract| {
+        contract.escaping_throwables = inferred_throwables
+            .get(&key(contract.span))
+            .cloned()
+            .unwrap_or_default();
+        // A native member's paired ABI can be infallible even when its caller-side
+        // argument conversions are not. Its declared `throws` is produced separately.
+        if !contract
+            .owner_identity
+            .as_ref()
+            .is_some_and(|owner| owner.namespace.starts_with("/deps/"))
+        {
+            contract.throws =
+                written_abis.contains(&contract.span) || !contract.escaping_throwables.is_empty();
+        }
+    });
     Ok(())
 }

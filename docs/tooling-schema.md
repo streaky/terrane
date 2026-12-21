@@ -428,8 +428,22 @@ version and snapshot information, blocker/error, active `queries` and the
 `lastQuery` timing and outcome. `refreshDue` means an external-input check is
 due, not that the document is invalid. A client timeout is not evidence of
 failed preparation. Request cancellation stops that waiter, not the shared pass.
+
+For an open document, `snapshotId` is the identifier of the retained view, or
+`null` when no view is available. `evicted: true` means the server released an
+idle view under memory pressure. Until refresh starts, that document reports
+`state: "stale"`, `retry: "refresh"` and `snapshotId: null`. The next request
+that needs analysis prepares it from the open buffers. `lastSuccessfulSnapshotId`
+is historical and does not pin a view. A view can also be absent before the
+first preparation, while a new edit is pending, or after a failure; check
+`evicted` rather than inferring it from `snapshotId`. A `not-open` response
+omits these fields.
+
 Independent packages can prepare concurrently. Large reference requests can
 search across source files in parallel, retaining deterministic location order.
+Highlighting, document symbols and formatting have separate capacity from
+semantic searches. Highlighting uses the open buffer directly; symbols and
+formatting may still need to rebuild an evicted view.
 Standard references can return a partial list on a blocked graph. Use
 `terrane/batchQuery` for explicit completeness. `reportNavigationErrors: true`
 reports an error when a blocker prevents an answer, not when locations are available.

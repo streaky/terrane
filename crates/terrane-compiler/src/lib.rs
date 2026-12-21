@@ -39,6 +39,7 @@ pub mod tooling;
 /// Publish the compiler-owned platform and signal crates into a generated support root.
 pub use platform_support::write_platform_support;
 pub mod types;
+pub mod user_config;
 
 pub use check_batch::{with_check_batch, with_shared_check_batch};
 pub use compilation_progress::with_compilation_progress;

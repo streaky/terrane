@@ -2003,7 +2003,7 @@ fn validate_owned_callable_captures(
     package: &SemanticPackage,
     unit: &SemanticUnit,
 ) -> Result<(), SemanticFailure> {
-    for contract in &unit.functions {
+    for contract in unit.local_functions() {
         if contract.captures.is_empty() {
             continue;
         }

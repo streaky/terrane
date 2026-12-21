@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use terrane_compiler::tooling::{
-    Availability, DiagnosticProjection, ProtocolError, SnapshotOptions, SourceInput, ToolingEngine,
+    Availability, DiagnosticProjection, EditorPackage, EditorWorkspace, ProtocolError,
+    SnapshotOptions, SourceInput, ToolingEngine,
 };
 use tower_lsp_server::ls_types::{InitializeParams, Uri};
 
@@ -58,7 +59,7 @@ impl ConsumerExecution {
         match self {
             Self::Disabled => false,
             Self::Enabled => true,
-            // package_snapshot_inputs supplies the canonical manifest URI, not
+            // EditorPackage supplies the canonical manifest URI, not
             // the client's potentially symlinked spelling of the open document.
             Self::Workspace(roots) => manifest
                 .and_then(|source| source.uri.parse::<Uri>().ok())
@@ -124,6 +125,7 @@ pub(super) fn snapshot(
     text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
     tooling: &mut ToolingEngine,
+    workspace: &EditorWorkspace,
     execution: &ConsumerExecution,
     readiness: &Readiness,
 ) -> Analysis {
@@ -134,6 +136,7 @@ pub(super) fn snapshot(
             .editor_diagnostics(&metadata.snapshot_id, &uri_text)
             .expect("retained generated source");
         return Analysis {
+            generated_source: true,
             view: tooling.query_view(&metadata.snapshot_id).ok(),
             status: tooling.analysis_status(&metadata.snapshot_id),
             snapshot_id: metadata.snapshot_id,
@@ -143,19 +146,19 @@ pub(super) fn snapshot(
     }
     let SnapshotInputs {
         sources,
-        manifest,
+        package,
         testing,
         source_texts,
     } = match snapshot_inputs(uri, text, overlays) {
         Ok(inputs) => inputs,
         Err(error) => return failed_analysis(error, HashMap::new()),
     };
-    let trusted = execution.allows(manifest.as_ref());
+    let trusted = execution.allows(package.as_ref().map(EditorPackage::manifest));
     readiness.phase("waiting-for-compiler");
-    let metadata = match tooling.open_editor_snapshot_with_progress(
+    let metadata = match workspace.open(
+        tooling,
         sources,
-        manifest,
-        None,
+        package,
         SnapshotOptions {
             semantic: true,
             allow_consumer_execution: trusted,
@@ -171,6 +174,7 @@ pub(super) fn snapshot(
         .editor_diagnostics(&metadata.snapshot_id, &uri_text)
         .expect("opened source belongs to its snapshot");
     Analysis {
+        generated_source: false,
         view: tooling.query_view(&metadata.snapshot_id).ok(),
         status: tooling.analysis_status(&metadata.snapshot_id),
         snapshot_id: metadata.snapshot_id,
@@ -181,6 +185,7 @@ pub(super) fn snapshot(
 
 fn failed_analysis(error: ProtocolError, source_texts: HashMap<Uri, Arc<str>>) -> Analysis {
     Analysis {
+        generated_source: false,
         view: None,
         snapshot_id: String::new(),
         source_texts,
@@ -200,22 +205,23 @@ pub(super) fn generated_rust(
     text: &Arc<str>,
     overlays: &HashMap<Uri, Arc<str>>,
     tooling: &mut ToolingEngine,
+    workspace: &EditorWorkspace,
     execution: &ConsumerExecution,
     offset: usize,
 ) -> Option<GeneratedRustResponse> {
     let uri_text = uri.to_string();
     let SnapshotInputs {
         sources,
-        manifest,
+        package,
         testing,
         ..
     } = snapshot_inputs(uri, text, overlays).ok()?;
-    let trusted = execution.allows(manifest.as_ref());
-    let metadata = tooling
-        .open_editor_snapshot(
+    let trusted = execution.allows(package.as_ref().map(EditorPackage::manifest));
+    let metadata = workspace
+        .open(
+            tooling,
             sources,
-            manifest,
-            None,
+            package,
             SnapshotOptions {
                 semantic: true,
                 generated: true,
@@ -223,6 +229,7 @@ pub(super) fn generated_rust(
                 testing,
                 ..SnapshotOptions::default()
             },
+            |_| {},
         )
         .ok()?;
     let response = tooling

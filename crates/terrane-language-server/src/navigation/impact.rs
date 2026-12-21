@@ -2,9 +2,8 @@ use super::{Admission, Backend, Query, available, calls::item_for, failure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use terrane_compiler::tooling::{
-    Availability, CallItem, ChangeImpact, ImpactOverlays, ImpactedTest, TierImpact,
-};
+use std::sync::Arc;
+use terrane_compiler::tooling::{CallItem, ChangeImpact, ImpactOverlays, ImpactedTest, TierImpact};
 use tower_lsp_server::jsonrpc::{Error, Result};
 use tower_lsp_server::ls_types::{Position, ProgressToken, TextDocumentIdentifier};
 
@@ -32,7 +31,7 @@ impl Backend {
             "Find change impact",
             params.work_done_token,
             |trace| async move {
-                let query = self.current(anchor, params.version, trace.clone()).await?;
+                let query = self.current(anchor, params.version, trace).await?;
                 let offset = query.selected(params.position)?;
                 let include_tests = params.include_tests.unwrap_or(true);
                 let include_dependants = params.include_dependants.unwrap_or(true);
@@ -46,50 +45,38 @@ impl Backend {
                 } else {
                     BTreeMap::new()
                 };
-                let others = if include_dependants {
-                    trace.phase("resolving-target");
-                    let selected = self
-                        .run(query.clone(), Admission::Queue, move |query| {
-                            query
-                                .engine()?
-                                .call_item_cancellable(
-                                    query.id(),
-                                    query.anchor.as_str(),
-                                    offset,
-                                    || query.trace.canceled(),
-                                )
-                                .map_err(|error| failure(&error))
-                        })
-                        .await?;
-                    if let Availability::Known(target) = selected {
-                        self.dependants(&query, &target.selection, &trace).await?
-                    } else {
-                        Vec::new()
-                    }
-                } else {
-                    Vec::new()
-                };
-                self.run(query, Admission::Queue, move |query| {
-                    trace.phase(if include_tests {
-                        "checking-callers-and-tests"
-                    } else {
-                        "checking-callers"
-                    });
-                    let overlays: ImpactOverlays = overlays.into_iter().collect();
-                    let (mut response, target) =
-                        query.impact(query.anchor.as_str(), offset, include_tests, &overlays)?;
-                    let mut dependants = Vec::new();
-                    if let Some(target) = target {
-                        for other in others {
+                let (mut response, target, overlays) = self
+                    .run(query.clone(), Admission::Queue, move |query| {
+                        query.trace.phase(if include_tests {
+                            "checking-callers-and-tests"
+                        } else {
+                            "checking-callers"
+                        });
+                        let overlays: Arc<ImpactOverlays> =
+                            Arc::new(overlays.into_iter().collect());
+                        let (response, target) = query.impact(
+                            query.anchor.as_str(),
+                            offset,
+                            include_tests,
+                            &overlays,
+                        )?;
+                        Ok((response, target, overlays))
+                    })
+                    .await?;
+                let dependants = if let Some(target) = target.filter(|_| include_dependants) {
+                    self.map_dependants(
+                        &query,
+                        Arc::new(target.selection),
+                        move |other, selection| {
                             let assessment = other.impact(
-                                &target.selection.uri,
-                                target.selection.span.start,
+                                &selection.uri,
+                                selection.span.start,
                                 include_tests,
                                 &overlays,
                             );
                             let mut result = match assessment {
                                 Ok((result, Some(selected)))
-                                    if selected.selection == target.selection =>
+                                    if selected.selection == *selection =>
                                 {
                                     result
                                 }
@@ -98,21 +85,23 @@ impl Backend {
                                 Err(error) => json!({"complete": false, "error": error}),
                             };
                             result["anchor"] = json!(other.anchor);
-                            if result["complete"] != true {
-                                response["complete"] = Value::Bool(false);
-                            }
-                            dependants.push(result);
-                        }
-                    }
-                    response["dependants"] = Value::Array(dependants);
-                    response["dependantScope"] = json!(if include_dependants {
-                        "open-packages"
-                    } else {
-                        "not-requested"
-                    });
-                    Ok(response)
-                })
-                .await
+                            Ok(result)
+                        },
+                    )
+                    .await?
+                } else {
+                    Vec::new()
+                };
+                if dependants.iter().any(|result| result["complete"] != true) {
+                    response["complete"] = Value::Bool(false);
+                }
+                response["dependants"] = Value::Array(dependants);
+                response["dependantScope"] = json!(if include_dependants {
+                    "open-packages"
+                } else {
+                    "not-requested"
+                });
+                Ok(response)
             },
         )
         .await
