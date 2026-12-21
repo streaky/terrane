@@ -272,33 +272,30 @@ pub(in crate::semantics) fn record_async_result_lenders(package: &mut SemanticPa
     if lenders.is_empty() && writer_lenders.is_empty() {
         return false;
     }
-    for unit in &mut package.units {
-        for contract in unit
-            .functions
-            .iter_mut()
-            .chain(
-                unit.function_contracts_by_span
-                    .values_mut()
-                    .filter(|contract| {
-                        lenders.contains_key(&contract.span)
-                            || writer_lenders.contains_key(&contract.span)
-                    })
-                    .map(std::sync::Arc::make_mut),
-            )
-            .chain(
-                unit.checked_calls
-                    .get_mut()
-                    .into_iter()
-                    .flat_map(super::super::calls::CheckedCalls::closed_mut),
-            )
-        {
-            if let Some(indices) = lenders.get(&contract.span) {
-                contract.async_result_lenders = Some(indices.clone());
-            }
-            if let Some(stores) = writer_lenders.get(&contract.span) {
-                contract.async_writer_lenders.clone_from(stores);
-            }
+    let update = |contract: &mut crate::FunctionContract| {
+        if let Some(indices) = lenders.get(&contract.span) {
+            contract.async_result_lenders = Some(indices.clone());
         }
+        if let Some(stores) = writer_lenders.get(&contract.span) {
+            contract.async_writer_lenders.clone_from(stores);
+        }
+    };
+    package.update_functions(update);
+    package.update_function_indices(|index| {
+        index
+            .values_mut()
+            .filter(|contract| {
+                lenders.contains_key(&contract.span) || writer_lenders.contains_key(&contract.span)
+            })
+            .map(std::sync::Arc::make_mut)
+            .for_each(update);
+    });
+    for unit in &mut package.units {
+        unit.checked_calls
+            .get_mut()
+            .into_iter()
+            .flat_map(super::super::calls::CheckedCalls::closed_mut)
+            .for_each(update);
     }
     true
 }

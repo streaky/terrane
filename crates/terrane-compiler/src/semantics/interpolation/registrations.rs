@@ -274,8 +274,15 @@ pub(super) fn normalize(package: &mut SemanticPackage) -> Result<(), SemanticFai
             &package.declaration_modifiers,
             &mut registered,
         )?;
+        if registered.is_empty() {
+            continue;
+        }
         reject_shadowing(unit, &registered)?;
-        rewrite_keys(&unit.source, &mut unit.tree.root, &registered)?;
+        rewrite_keys(
+            &unit.source,
+            &mut std::sync::Arc::make_mut(&mut unit.tree).root,
+            &registered,
+        )?;
     }
     Ok(())
 }

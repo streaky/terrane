@@ -633,21 +633,6 @@ pub(super) fn normalize_contracts(
                 normalize_type(&mut field.value_type, &selections);
             }
         }
-        for function in &mut unit.functions {
-            if let Some(owner_identity) = &mut function.owner_identity
-                && let Some(selected) = selections.get(owner_identity)
-            {
-                owner_identity.clone_from(selected);
-            }
-            for parameter in &mut function.parameters {
-                if let Some(value_type) = &mut parameter.value_type {
-                    normalize_type(value_type, &selections);
-                }
-            }
-            if let Some(value_type) = &mut function.return_type {
-                normalize_type(value_type, &selections);
-            }
-        }
         for value_type in unit.selected_expression_types.values_mut() {
             normalize_type(value_type, &selections);
         }
@@ -655,11 +640,26 @@ pub(super) fn normalize_contracts(
             normalize_type(&mut binding.value_type, &selections);
         }
     }
+    package.update_functions(|function| {
+        if let Some(owner_identity) = &mut function.owner_identity
+            && let Some(selected) = selections.get(owner_identity)
+        {
+            owner_identity.clone_from(selected);
+        }
+        for parameter in &mut function.parameters {
+            if let Some(value_type) = &mut parameter.value_type {
+                normalize_type(value_type, &selections);
+            }
+        }
+        if let Some(value_type) = &mut function.return_type {
+            normalize_type(value_type, &selections);
+        }
+    });
     if nominal_keys_changed && package.descriptor_index.is_some() {
         package.index_descriptors();
     }
     for (unit_index, function_index, parameter_index, selected) in signatures {
-        let function = &mut package.units[unit_index].functions[function_index];
+        let function = &mut package.units[unit_index].functions.edit()[function_index];
         if let Some(parameter_index) = parameter_index {
             function.parameters[parameter_index].value_type = Some(selected);
         } else {

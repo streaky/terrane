@@ -89,7 +89,7 @@ pub(super) fn normalize(package: &mut SemanticPackage) {
         collect(package, unit, &unit.tree.root, &mut sites);
         if !sites.is_empty() {
             rewrite(
-                &mut package.units[index].tree.root,
+                &mut std::sync::Arc::make_mut(&mut package.units[index].tree).root,
                 &mut sites.into_iter().peekable(),
             );
         }

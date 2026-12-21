@@ -135,11 +135,13 @@ fn forged_hierarchy_does_not_refresh_a_consumer() {
     assert_eq!(item["name"], "run", "{prepared}");
     let request = root.join("request.json");
     fs::remove_file(&request).unwrap();
-    let other = "untitled:other.trn";
-    assert_eq!(
-        session.open(other, "namespace app\nfunction main;\n    print; 'Hello'\n"),
-        json!([])
-    );
+    // Use a real alias to invalidate the production graph. An unrelated
+    // untitled buffer no longer requires another consumer pass.
+    let alias = root.join("alias.trn");
+    symlink(root.join("src/main.trn"), &alias).unwrap();
+    let other = uri(&alias);
+    assert_eq!(session.open(&other, MAIN), json!([]));
+    fs::remove_file(&request).unwrap();
     let mut forged = item.clone();
     forged["data"]["identity"] = json!("other");
     let mut wrong_uri = item.clone();

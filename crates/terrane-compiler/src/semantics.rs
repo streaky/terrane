@@ -158,10 +158,10 @@ pub use model::{
     AnnotationTarget, ArithmeticFamily, BOOTSTRAP_VERSION, BoundMethod, CallableEffects,
     CallableModes, CallableParameterType, CompileTimeValue, DeclarationInterface, DeclarationKind,
     DeclarationMetadata, DescriptorContract, ElementType, EvaluationKind, EvaluationStep,
-    FlowAvailability, FunctionContract, GenericParameterContract, MemberFamily, MetadataSpan,
-    Namespace, NativeProbeTelemetry, ObjectField, ObjectIdentity, ObjectKind, ParameterContract,
-    ResolvedAnnotation, SelectionOperationKind, SemanticFailure, SemanticPackage,
-    SemanticSelection, SemanticSelectionCase, SemanticUnit, Symbol, SymbolKind,
+    FlowAvailability, FunctionContract, FunctionContracts, GenericParameterContract, MemberFamily,
+    MetadataSpan, Namespace, NativeProbeTelemetry, ObjectField, ObjectIdentity, ObjectKind,
+    ParameterContract, ResolvedAnnotation, SelectionOperationKind, SemanticFailure,
+    SemanticPackage, SemanticSelection, SemanticSelectionCase, SemanticUnit, Symbol, SymbolKind,
     TaskTransferability, TextUnit, TypedBinding, ValueType, Visibility,
 };
 pub(crate) use model::{

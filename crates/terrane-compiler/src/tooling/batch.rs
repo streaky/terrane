@@ -255,7 +255,7 @@ impl ReferenceIndex {
                     .flat_map(|unit| {
                         unit.scopes
                             .iter()
-                            .flat_map(|scope| &scope.symbols)
+                            .flat_map(|scope| &scope.symbols.local)
                             .flat_map(|(name, symbols)| {
                                 symbols.iter().map(move |symbol| (name, symbol))
                             })

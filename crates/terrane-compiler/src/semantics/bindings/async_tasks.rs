@@ -889,25 +889,18 @@ pub(in crate::semantics) fn infer_task_transferability(
 ) -> bool {
     let updates = direct_futures(package, overrides).resolve(overrides);
     let mut changed = false;
-    for unit in &mut package.units {
-        for contract in &mut unit.functions {
-            if let Some(transferability) = updates.get(&contract.span) {
-                changed |= contract.task_transferability != *transferability;
-                contract.task_transferability = *transferability;
-            }
+    package.update_functions(|contract| {
+        if let Some(transferability) = updates.get(&contract.span) {
+            changed |= contract.task_transferability != *transferability;
+            contract.task_transferability = *transferability;
         }
-    }
-    for unit in &mut package.units {
-        for contract in &mut unit.functions {
-            if !contract.is_async {
-                continue;
-            }
+        if contract.is_async {
             contract.execution_requirements.tasks.local =
                 contract.task_transferability == TaskTransferability::Local;
             contract.execution_requirements.tasks.transferable =
                 contract.task_transferability != TaskTransferability::Local;
         }
-    }
+    });
     synchronize_execution_requirements(package);
     changed
 }
@@ -927,8 +920,8 @@ pub(in crate::semantics) fn synchronize_execution_requirements(package: &mut Sem
             )
         })
         .collect::<BTreeMap<_, _>>();
-    for unit in &mut package.units {
-        for (key, contract) in &mut unit.function_contracts_by_span {
+    package.update_function_indices(|index| {
+        for (key, contract) in index {
             if let Some((transferability, requirements)) = contracts.get(key)
                 && (contract.task_transferability != *transferability
                     || contract.execution_requirements != *requirements)
@@ -938,7 +931,7 @@ pub(in crate::semantics) fn synchronize_execution_requirements(package: &mut Sem
                 contract.execution_requirements = *requirements;
             }
         }
-    }
+    });
     let mut requirements = crate::execution::ExecutionRequirements::default();
     for contract in package
         .units

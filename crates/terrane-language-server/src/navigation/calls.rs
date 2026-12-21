@@ -92,6 +92,32 @@ impl Query {
             .map(|site| self.location(site).map(|location| location.range))
             .collect()
     }
+
+    fn incoming_groups(
+        &self,
+        selection: &Location,
+    ) -> Result<Vec<(Location, CallHierarchyIncomingCall)>> {
+        self.trace.phase("finding-callers");
+        let calls = self.engine()?.incoming_calls_cancellable(
+            self.id(),
+            &selection.uri,
+            selection.span.start,
+            || self.trace.canceled(),
+        );
+        let Some(groups) = self.document.navigation(calls, self.report_blockers)? else {
+            return Ok(Vec::new());
+        };
+        groups
+            .into_iter()
+            .map(|group| {
+                let call = CallHierarchyIncomingCall {
+                    from: self.item(&group.item)?,
+                    from_ranges: self.site_ranges(&group)?,
+                };
+                Ok((group.item.selection, call))
+            })
+            .collect()
+    }
 }
 
 fn context_for(item: &mut CallHierarchyItem) -> Result<Context> {
@@ -179,12 +205,14 @@ impl Backend {
 
     /// Consider only open package graphs that actually contained this source,
     /// never every directory on disk. Refresh a stale graph before using it.
-    pub(super) async fn dependants(
+    /// Convert each graph to its answer before requesting the next one. A
+    /// large workspace search must not pin every compiler graph at once.
+    pub(super) async fn map_dependants<R: Send + 'static>(
         &self,
         root: &Query,
-        target: &Location,
-        trace: &Arc<Trace>,
-    ) -> Result<Vec<Query>> {
+        target: Arc<Location>,
+        work: impl Fn(Query, &Location) -> Result<R> + Clone + Send + 'static,
+    ) -> Result<Vec<R>> {
         let mut candidates = {
             let documents = self.documents.read().await;
             documents
@@ -193,21 +221,26 @@ impl Backend {
                     if doc.snapshot_id == root.id() || !production_package(doc) {
                         return None;
                     }
-                    let engine = doc.view.as_ref()?;
-                    engine
-                        .is_dependency_source(&doc.snapshot_id, &target.uri)
-                        .then(|| (doc.snapshot_id.clone(), uri.clone()))
+                    let included = doc.evicted.as_ref().map_or_else(
+                        || {
+                            doc.view.as_ref().is_some_and(|engine| {
+                                engine.is_dependency_source(&doc.snapshot_id, &target.uri)
+                            })
+                        },
+                        |dependencies| dependencies.contains(&target.uri),
+                    );
+                    included.then(|| (doc.snapshot_id.clone(), uri.clone()))
                 })
                 .collect::<Vec<_>>()
         };
         candidates.sort_unstable_by(|a, b| a.1.as_str().cmp(b.1.as_str()));
         let mut visited = BTreeSet::new();
-        let mut views = Vec::new();
+        let mut answers = Vec::new();
         for (id, anchor) in candidates {
             if visited.contains(&id) {
                 continue;
             }
-            trace.phase("checking-dependants");
+            root.trace.phase("checking-dependants");
             let doc = self
                 .semantic_document(&anchor)
                 .await
@@ -231,10 +264,29 @@ impl Backend {
                         return Err(Error::content_modified());
                     }
                 }
-                views.push(self.query(anchor, doc, trace.clone()));
+                let query = self.query(anchor, doc, root.trace.clone());
+                let target = target.clone();
+                let work = work.clone();
+                answers.push(
+                    self.run(query, Admission::Queue, move |query| work(query, &target))
+                        .await?,
+                );
             }
         }
-        Ok(views)
+        // A shared source could have changed while the last application was
+        // being prepared, after the root's own query had already completed.
+        let documents = self.documents.read().await;
+        if !documents.get(&root.anchor).is_some_and(|doc| {
+            doc.prepared_at.is_some_and(|pass| {
+                pass.revision
+                    == self
+                        .overlay_revision
+                        .load(std::sync::atomic::Ordering::Relaxed)
+            }) && doc.snapshot_id == root.id()
+        }) {
+            return Err(Error::content_modified());
+        }
+        Ok(answers)
     }
 
     pub(crate) async fn incoming(
@@ -248,41 +300,26 @@ impl Backend {
             "Find incoming calls",
             params.work_done_progress_params.work_done_token,
             |trace| async move {
-                let (query, target) = self
-                    .hierarchy_target(context, params.item, trace.clone())
+                let (query, target) = self.hierarchy_target(context, params.item, trace).await?;
+                let selection = Arc::new(target.selection);
+                let selected = selection.clone();
+                let primary = self
+                    .run(query.clone(), Admission::Queue, move |query| {
+                        query.incoming_groups(&selected)
+                    })
                     .await?;
-                let others = self.dependants(&query, &target.selection, &trace).await?;
-                self.run(query, Admission::Queue, move |root| {
-                    trace.phase("finding-callers");
-                    let mut seen = BTreeSet::new();
-                    let mut incoming = Vec::new();
-                    for query in std::iter::once(&root).chain(&others) {
-                        let view = query.engine()?;
-                        let selection = &target.selection;
-                        let calls = view.incoming_calls_cancellable(
-                            query.id(),
-                            &selection.uri,
-                            selection.span.start,
-                            || trace.canceled(),
-                        );
-                        let Some(groups) =
-                            query.document.navigation(calls, query.report_blockers)?
-                        else {
-                            continue;
-                        };
-                        for group in groups {
-                            if !seen.insert(group.item.selection.clone()) {
-                                continue;
-                            }
-                            incoming.push(CallHierarchyIncomingCall {
-                                from: query.item(&group.item)?,
-                                from_ranges: query.site_ranges(&group)?,
-                            });
-                        }
-                    }
-                    Ok(Some(incoming))
-                })
-                .await
+                let others = self
+                    .map_dependants(&query, selection, |query, location| {
+                        query.incoming_groups(location)
+                    })
+                    .await?;
+                let mut seen = BTreeSet::new();
+                let incoming = primary
+                    .into_iter()
+                    .chain(others.into_iter().flatten())
+                    .filter_map(|(location, call)| seen.insert(location).then_some(call))
+                    .collect();
+                Ok(Some(incoming))
             },
         )
         .await

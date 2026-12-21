@@ -90,10 +90,8 @@ pub(super) fn infer_error_bounds(package: &mut SemanticPackage) -> Result<(), Se
         }
     }
     for unit in &mut package.units {
-        let functions = unit
-            .functions
-            .iter_mut()
-            .flat_map(|f| &mut f.generic_parameters);
+        let contracts = unit.functions.edit();
+        let functions = contracts.iter_mut().flat_map(|f| &mut f.generic_parameters);
         let objects = unit
             .descriptors
             .iter_mut()

@@ -63,7 +63,8 @@ fn unsupported_reference_address_shape_returns_a_lowering_failure() {
             .to_owned(),
     );
     let mut semantic = crate::semantics::analyze(&package).expect("source must pass semantics");
-    assert!(replace_reference_operand(&mut semantic.units[0].tree.root));
+    let tree = std::sync::Arc::make_mut(&mut semantic.units[0].tree);
+    assert!(replace_reference_operand(&mut tree.root));
 
     let program = crate::checked_program::CheckedProgram::new(&semantic);
     let Err(failure) = super::lower(&program, false) else {

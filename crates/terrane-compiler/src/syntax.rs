@@ -485,6 +485,7 @@ pub(crate) mod snapshot {
     use std::io::Read as _;
     use std::ops::Range;
     use std::path::Path;
+    use std::sync::Arc;
 
     use serde::{Deserialize, Serialize};
     use sha2::{Digest, Sha256};
@@ -504,12 +505,14 @@ pub(crate) mod snapshot {
     pub(crate) fn parse<E>(
         source: &SourceFile,
         canonical: Option<&Path>,
+        captured: Option<&Arc<SyntaxTree>>,
         parse: impl FnOnce() -> Result<SyntaxTree, E>,
-    ) -> Result<SyntaxTree, E> {
+    ) -> Result<Arc<SyntaxTree>, E> {
+        let prepare = || captured.map_or_else(|| parse().map(Arc::new), |tree| Ok(tree.clone()));
         let Some(canonical) =
             canonical.filter(|_| (MIN_SOURCE..=MAX_ENTRY).contains(&source.text().len()))
         else {
-            return parse();
+            return prepare();
         };
         let mut key = crate::cache_io::HashWriter::new();
         key.part(crate::cache_identity::COMPILER.as_bytes());
@@ -524,6 +527,11 @@ pub(crate) mod snapshot {
                 file.read_exact(&mut header).ok()?;
                 if header != key.as_bytes() {
                     return None;
+                }
+                // The editor already parsed these exact bytes at this file ID.
+                // No cached payload is consumed, so don't decode another tree.
+                if let Some(tree) = captured {
+                    return Some(Ok(tree.clone()));
                 }
                 let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
                 if len > MAX_ENTRY {
@@ -543,10 +551,10 @@ pub(crate) mod snapshot {
                 }
                 let tree = decode(source, data)?;
                 crate::compilation_progress::note("reusing file syntax", source.path().display());
-                Some(Ok(tree))
+                Some(Ok(Arc::new(tree)))
             },
             |path| {
-                let tree = parse()?;
+                let tree = prepare()?;
                 if let Some(path) = path
                     && let Some(bytes) = encode(&key, &tree)
                 {
@@ -796,14 +804,14 @@ pub(crate) mod snapshot {
                 Err(parsed.diagnostics)
             }
         };
-        let expected = parse(&source, Some(&path), fresh).unwrap();
+        let expected = parse(&source, Some(&path), None, fresh).unwrap();
         let slot = path.as_os_str().as_encoded_bytes();
         {
             let writer = shared_cache::lock(Kind::Source, slot).unwrap();
             let file = writer.path().join("syntax.bin");
             let original = fs::read(&file).unwrap();
             let key = std::str::from_utf8(&original[..64]).unwrap();
-            let mut broken = expected.clone();
+            let mut broken = (*expected).clone();
             let call = &mut broken.root.children[0];
             assert_eq!(call.kind, SyntaxKind::CallExpression);
             assert_eq!(call.children.pop().unwrap().kind, SyntaxKind::ArgumentList);
@@ -811,9 +819,12 @@ pub(crate) mod snapshot {
             // agree, but semantic call checking cannot index the arguments.
             fs::write(&file, encode(key, &broken).unwrap()).unwrap();
         }
-        let recovered = parse(&source, Some(&path), fresh).unwrap();
+        let recovered = parse(&source, Some(&path), None, fresh).unwrap();
         assert_eq!(recovered.root, expected.root);
-        let warm = parse(&source, Some(&path), || Err("expected repaired entry")).unwrap();
+        let warm = parse(&source, Some(&path), None, || {
+            Err("expected repaired entry")
+        })
+        .unwrap();
         assert_eq!(warm.root, expected.root);
     }
 }

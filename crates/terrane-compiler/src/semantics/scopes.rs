@@ -1,9 +1,44 @@
 use super::prelude::*;
+use std::sync::Arc;
+
+#[derive(Default)]
+pub(super) struct NamespaceScopes(BTreeMap<String, Arc<SymbolTable>>);
+
+impl NamespaceScopes {
+    fn visible(
+        &mut self,
+        namespace: &str,
+        namespaces: &BTreeMap<String, Namespace>,
+    ) -> &Arc<SymbolTable> {
+        self.0.entry(namespace.to_owned()).or_insert_with(|| {
+            let mut visible = SymbolTable::new();
+            for path in namespace_chain(namespace)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
+                let Some(scope) = namespaces.get(&path) else {
+                    continue;
+                };
+                for (name, symbol) in &scope.symbols {
+                    if visible_from(symbol, namespace) && symbol.available_in_function_body() {
+                        visible
+                            .entry(name.clone())
+                            .or_default()
+                            .push(symbol.clone());
+                    }
+                }
+            }
+            Arc::new(visible)
+        })
+    }
+}
 
 pub(super) struct LexicalScopeContext<'a> {
     namespaces: &'a BTreeMap<String, Namespace>,
     globals: &'a BTreeMap<String, Symbol>,
     prelude_bindings: &'a BTreeMap<String, Symbol>,
+    inherited: &'a Arc<SymbolTable>,
 }
 
 pub(super) fn collect_lexical_scopes(
@@ -11,12 +46,14 @@ pub(super) fn collect_lexical_scopes(
     namespaces: &BTreeMap<String, Namespace>,
     globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
+    cache: &mut NamespaceScopes,
 ) -> Result<Vec<LexicalScope>, SemanticFailure> {
     let mut scopes = Vec::new();
     let context = &LexicalScopeContext {
         namespaces,
         globals,
         prelude_bindings,
+        inherited: cache.visible(&unit.namespace, namespaces),
     };
     for node in &unit.tree.root.children {
         collect_item_scopes(unit, context, &mut scopes, node)?;
@@ -31,11 +68,13 @@ pub(super) fn recover_lexical_scopes(
     namespaces: &BTreeMap<String, Namespace>,
     globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
+    cache: &mut NamespaceScopes,
 ) {
     let context = LexicalScopeContext {
         namespaces,
         globals,
         prelude_bindings,
+        inherited: cache.visible(&unit.namespace, namespaces),
     };
     let mut scopes = Vec::new();
     let mut rejected = BTreeSet::new();
@@ -47,7 +86,7 @@ pub(super) fn recover_lexical_scopes(
         }
     }
     if !rejected.is_empty() {
-        unit.tree
+        std::sync::Arc::make_mut(&mut unit.tree)
             .root
             .children
             .retain(|node| !rejected.contains(&node.span.start));
@@ -121,32 +160,16 @@ pub(super) fn add_lexical_scope(
     node: &SyntaxNode,
     parent: Option<usize>,
 ) -> Result<usize, SemanticFailure> {
-    let namespaces = context.namespaces;
     let index = scopes.len();
     scopes.push(LexicalScope {
         span: node.span,
         parent,
-        symbols: BTreeMap::new(),
+        symbols: LexicalSymbols {
+            inherited: parent.is_none().then(|| context.inherited.clone()),
+            local: BTreeMap::new(),
+        },
         import_warnings: Vec::new(),
     });
-    if parent.is_none() {
-        let mut namespace_paths = namespace_chain(&unit.namespace).collect::<Vec<_>>();
-        namespace_paths.reverse();
-        for path in namespace_paths {
-            let Some(namespace) = namespaces.get(&path) else {
-                continue;
-            };
-            for (name, symbol) in &namespace.symbols {
-                if visible_from(symbol, &unit.namespace) && symbol.available_in_function_body() {
-                    scopes[index]
-                        .symbols
-                        .entry(name.clone())
-                        .or_default()
-                        .push(symbol.clone());
-                }
-            }
-        }
-    }
     if parent.is_none() && object_name_containing(unit, node.span).is_some() {
         insert_local(
             unit,
@@ -259,6 +282,7 @@ fn populate_local_function(
     insert_local_replacement(unit, scopes, index, name.clone(), node.span);
     let symbol = scopes[index]
         .symbols
+        .local
         .get_mut(&name)
         .unwrap()
         .last_mut()
@@ -671,7 +695,7 @@ pub(super) fn populate_imports(
                 ));
             }
             export.binding_span = Some(import.span);
-            scopes[index].symbols.insert(name, vec![export]);
+            scopes[index].symbols.local.insert(name, vec![export]);
         }
     }
     Ok(())
@@ -717,22 +741,18 @@ pub(super) fn insert_local_replacement(
     name: String,
     span: Span,
 ) {
-    scopes[index]
-        .symbols
-        .entry(name.clone())
-        .or_default()
-        .push(Symbol {
-            identity: format!("{}::scope{index}::{name}@{}", unit.namespace, span.start),
-            lowering_identity: None,
-            name,
-            namespace: unit.namespace.clone(),
-            visibility: Visibility::Private,
-            global: false,
-            constant: false,
-            kind: SymbolKind::Binding,
-            declaration_span: Some(span),
-            binding_span: Some(span),
-        });
+    scopes[index].symbols.history(name.clone()).push(Symbol {
+        identity: format!("{}::scope{index}::{name}@{}", unit.namespace, span.start),
+        lowering_identity: None,
+        name,
+        namespace: unit.namespace.clone(),
+        visibility: Visibility::Private,
+        global: false,
+        constant: false,
+        kind: SymbolKind::Binding,
+        declaration_span: Some(span),
+        binding_span: Some(span),
+    });
 }
 
 pub(super) fn lexical_scope_index_at(unit: &SemanticUnit, offset: usize) -> Option<usize> {

@@ -3101,17 +3101,15 @@ pub(super) fn infer_receiver_consumption(package: &mut SemanticPackage) {
         if newly_consuming.is_empty() {
             break;
         }
-        for unit in &mut package.units {
-            for contract in &mut unit.functions {
-                if newly_consuming.contains(&(
-                    contract.span.file,
-                    contract.span.start,
-                    contract.span.end,
-                )) {
-                    contract.exact_invocation_mode = InvocationMode::Consuming;
-                }
+        package.update_functions(|contract| {
+            if newly_consuming.contains(&(
+                contract.span.file,
+                contract.span.start,
+                contract.span.end,
+            )) {
+                contract.exact_invocation_mode = InvocationMode::Consuming;
             }
-        }
+        });
     }
 }
 
@@ -3262,12 +3260,14 @@ pub(super) fn infer_and_validate_invocation_modes(
         })
         .collect::<BTreeMap<_, _>>();
 
+    package.update_functions(|contract| {
+        if let Some(mode) = inferred.get(&span_key(contract.span)) {
+            contract.exact_invocation_mode = *mode;
+        }
+    });
     let mut invalid_contract = None;
-    'contracts: for unit in &mut package.units {
-        for contract in &mut unit.functions {
-            if let Some(mode) = inferred.get(&span_key(contract.span)) {
-                contract.exact_invocation_mode = *mode;
-            }
+    'contracts: for unit in &package.units {
+        for contract in &unit.functions {
             if !contract
                 .written_invocation_mode
                 .accepts(contract.exact_invocation_mode)
@@ -3661,7 +3661,7 @@ fn materialize_projected_interface_applications(package: &mut SemanticPackage) {
                 })
                 .collect::<Vec<_>>();
             unit.descriptors.push(bound_interface);
-            unit.functions.extend(methods);
+            unit.functions.edit().extend(methods);
         }
     }
 }
@@ -3876,7 +3876,7 @@ fn materialize_imported_ancestor_contracts(package: &mut SemanticPackage) {
             if !unit.functions.iter().any(|existing| {
                 existing.owner_identity == method.owner_identity && existing.span == method.span
             }) {
-                unit.functions.push(method.clone());
+                unit.functions.edit().push(method.clone());
             }
         }
         unit.descriptors.extend(ancestors);
@@ -4015,7 +4015,7 @@ pub(super) fn prepare_type_declarations(
             }
         }
         package.units[index].descriptor_aliases = alias_history;
-        package.units[index].functions = functions;
+        package.units[index].functions = functions.into();
     }
     super::generics::infer_error_bounds(package)?;
     validate_implemented_interfaces(package)?;
@@ -10879,21 +10879,24 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
         .map(|unit| {
             unit.functions
                 .iter()
-                .filter(|contract| contract.is_anonymous)
-                .map(|contract| {
+                .enumerate()
+                .filter(|(_, contract)| {
+                    contract.is_anonymous && contract.span.file == unit.source.id()
+                })
+                .map(|(index, contract)| {
                     let mut captures = BTreeSet::new();
                     if let Some(node) = closure_node(&unit.tree.root, contract.span) {
                         collect(unit, contract.span, node, &mut captures, false, package);
                     }
-                    (contract.span, captures.into_iter().collect::<Vec<_>>())
+                    (index, captures.into_iter().collect::<Vec<_>>())
                 })
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
     for (unit, captures) in package.units.iter_mut().zip(unit_captures) {
-        for contract in &mut unit.functions {
-            if let Some((_, captures)) = captures.iter().find(|(span, _)| *span == contract.span) {
-                contract.captures.clone_from(captures);
+        for (index, captures) in captures {
+            if unit.functions[index].captures != captures {
+                unit.functions.edit()[index].captures = captures;
             }
         }
     }
