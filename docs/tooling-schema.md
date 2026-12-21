@@ -396,8 +396,9 @@ Cross-file crash atomicity is not promised; a `partial-apply` error carries a st
 
 LSP clients do not call disk apply. Rename uses the editor's document versions
 for open buffers, including unsaved changes. After preview, the server checks
-each unopened target against the captured bytes. A missing, unreadable or
-changed target rejects the whole edit with `ContentModified` (`-32801`).
+each unopened target against the captured bytes. If a target is missing,
+unreadable, changed or no longer a regular file, the whole edit fails with
+`ContentModified` (`-32801`). A named pipe does not need a writer to be rejected.
 Unopened files have no editor version; changes after this check, including
 before the client applies the edit, cannot be ruled out. Rename engine errors
 surface as JSON-RPC invalid-params errors (`-32602`) whose message retains the
@@ -425,6 +426,9 @@ return `Server busy` (`-32000`). Wait for outstanding work before retrying.
 Status, cancellation and batches with `waitMs: 0` have reserved transport
 capacity. Successive edits to a queued document keep its place and prepare
 the latest text rather than adding a waiting task for every edit.
+Requests waiting for the previous text stop waiting on edit or close, without
+waiting for the replacement analysis. A batch with an obsolete anchor version
+returns `ContentModified`; an unversioned batch can return pending status.
 Read `state` independently of `lastQuery.outcome`: `completed` describes a
 successful RPC, including a pending or unavailable answer. A document can
 already be `ready` while a query or its shared preparation finishes publishing.

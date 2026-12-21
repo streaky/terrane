@@ -699,7 +699,8 @@ impl LanguageServer for Backend {
         let closed = {
             let mut documents = self.documents.write().await;
             let closed = documents.remove(&uri);
-            if closed.is_some() {
+            if let Some(document) = &closed {
+                document.readiness.supersede();
                 self.overlay_revision.fetch_add(1, Ordering::Relaxed);
             }
             closed
@@ -1056,7 +1057,6 @@ impl LanguageServer for Backend {
         let tooling = self.tooling.clone();
         let documents = Arc::clone(&self.documents);
         let result = tokio::task::spawn_blocking(move || {
-            let _preparation = preparation;
             let Some(offset) = byte_offset(
                 &document.text,
                 params.text_document_position.position,
@@ -1076,6 +1076,9 @@ impl LanguageServer for Backend {
                 .map_err(|error| {
                     JsonRpcError::invalid_params(format!("{}: {}", error.code, error.message))
                 })?;
+            // From here on we only use the pinned view. Disk checks must
+            // not hold up preparation for other documents.
+            drop(preparation);
             // Validation orders replacements by URI and offset. Convert spans
             // against those exact source bytes, including for unopened files.
             let mut edits = Vec::with_capacity(proposal.affected_files.len());
@@ -1354,13 +1357,23 @@ fn semantic_hover(
 
 fn matches_disk(uri: &Uri, expected: &str) -> bool {
     use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt as _;
 
-    let Some(mut file) = uri
-        .to_file_path()
-        .and_then(|path| std::fs::File::open(path).ok())
+    let Some(path) = uri.to_file_path() else {
+        return false;
+    };
+    // Checking the path before opening leaves a race with a FIFO swap.
+    // Open without waiting for a writer, then inspect that same descriptor.
+    let Ok(mut file) = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
     else {
         return false;
     };
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return false;
+    }
     let mut buffer = [0; 8192];
     for chunk in expected.as_bytes().chunks(buffer.len()) {
         let bytes = &mut buffer[..chunk.len()];

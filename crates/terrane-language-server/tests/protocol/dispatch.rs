@@ -2,6 +2,7 @@ use super::{MAIN, Session, fresh_fixture, fs, json, package, receive, send, uri}
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 const PEER: &str = "namespace nested\nfunction peer int;\n    return run;\n";
 
@@ -55,6 +56,133 @@ fn release_preview(root: &Path) {
             .unwrap()
             .success()
     );
+}
+
+// A regression here can leave the server waiting indefinitely. Killing the
+// test child on timeout also unblocks the reader before the scope joins it.
+fn receive_bounded(session: &mut Session) -> Value {
+    std::thread::scope(|scope| {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let stdout = &mut session.stdout;
+        scope.spawn(move || sender.send(receive(stdout)).unwrap());
+        receiver
+            .recv_timeout(Duration::from_secs(8))
+            .unwrap_or_else(|error| {
+                let _ = session.child.kill();
+                let status = session.child.wait();
+                panic!("missing language-server response: {error}; child: {status:?}");
+            })
+    })
+}
+
+#[test]
+fn rename_rejects_fifo_without_a_writer() {
+    let fixture = fresh_fixture();
+    let root = &fixture.0;
+    let (mut session, _, rename) = rename_session(root);
+    pause_preview(root, &mut session, &rename);
+    let peer = root.join("src/peer.trn");
+    fs::remove_file(&peer).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&peer)
+            .status()
+            .unwrap()
+            .success()
+    );
+    release_preview(root);
+    let response = receive_bounded(&mut session);
+    assert_eq!(response["id"], 7, "{response}");
+    assert_eq!(response["error"]["code"], -32801, "{response}");
+
+    // The global preparation permit is available even with the FIFO in place.
+    let other = "untitled:other.trn";
+    session.notify(
+        "textDocument/didOpen",
+        &json!({"textDocument":{
+            "uri":other, "languageId":"terrane", "version":1,
+            "text":"namespace other\nfunction main;\n    print; 42\n"
+        }}),
+    );
+    let diagnostics = receive_bounded(&mut session);
+    assert_eq!(diagnostics["method"], "textDocument/publishDiagnostics");
+    assert_eq!(diagnostics["params"]["uri"], other);
+    assert_eq!(diagnostics["params"]["diagnostics"], json!([]));
+    session.shutdown();
+}
+
+#[test]
+fn queued_batches_wake_on_edit_and_close() {
+    let fixture = fresh_fixture();
+    let root = &fixture.0;
+    let (mut session, main, rename) = rename_session(root);
+    pause_preview(root, &mut session, &rename);
+    let anchor = json!({"textDocument":{"uri":main}});
+    let edit = |session: &mut Session, version: i32| {
+        session.notify(
+            "textDocument/didChange",
+            &json!({
+                "textDocument":{"uri":main,"version":version},
+                "contentChanges":[{"text":MAIN}]
+            }),
+        );
+    };
+    let wait = |session: &mut Session, version: Option<i32>| {
+        send(
+            &mut session.stdin,
+            &json!({
+                "jsonrpc":"2.0","id":8,"method":"terrane/batchQuery",
+                "params":{"textDocument":{"uri":main},"version":version}
+            }),
+        );
+        let status = session.request("terrane/analysisStatus", &anchor);
+        assert_eq!(status["result"]["state"], "queued", "{status}");
+        assert_eq!(
+            status["result"]["queries"][0]["operation"], "Batch query",
+            "{status}"
+        );
+    };
+
+    // Identical text still replaces the waiting request's document. No
+    // preparation can finish until we release the preview below.
+    edit(&mut session, 2);
+    wait(&mut session, Some(2));
+    edit(&mut session, 3);
+    let stale = receive_bounded(&mut session);
+    assert_eq!(stale["id"], 8, "{stale}");
+    assert_eq!(stale["error"]["code"], -32801, "{stale}");
+    wait(&mut session, None);
+    edit(&mut session, 4);
+    let pending = receive_bounded(&mut session);
+    assert_eq!(pending["id"], 8, "{pending}");
+    assert_eq!(pending["result"]["complete"], false, "{pending}");
+    assert_eq!(
+        pending["result"]["status"]["requestedVersion"], 4,
+        "{pending}"
+    );
+    assert!(pending["result"].get("items").is_none());
+
+    wait(&mut session, Some(4));
+    session.notify("textDocument/didClose", &anchor);
+    let first = receive_bounded(&mut session);
+    let second = receive_bounded(&mut session);
+    let (closed, cleared) = if first["id"] == 8 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(closed["id"], 8, "{closed}");
+    assert_eq!(closed["error"]["code"], -32801, "{closed}");
+    assert_eq!(
+        cleared["method"], "textDocument/publishDiagnostics",
+        "{cleared}"
+    );
+    assert_eq!(cleared["params"]["diagnostics"], json!([]));
+    release_preview(root);
+    let rejected = receive_bounded(&mut session);
+    assert_eq!(rejected["id"], 7, "{rejected}");
+    assert_eq!(rejected["error"]["code"], -32801, "{rejected}");
+    session.shutdown();
 }
 
 #[test]

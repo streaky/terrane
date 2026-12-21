@@ -20,6 +20,8 @@ pub struct StatusParams {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Pass {
+    // Edits can share a queue slot, but not the requests waiting on its text.
+    generation: u64,
     phase: Option<&'static str>,
     started: Option<Instant>,
     queued: Duration,
@@ -46,9 +48,17 @@ impl Readiness {
     // to running. Keep the queue position, but never reuse a running pass:
     // it already owns the old text and reports progress against that edit.
     pub(super) fn for_edit(previous: Option<&Document>) -> Arc<Self> {
-        previous
-            .filter(|doc| doc.readiness.pass.borrow().phase == Some("queued"))
-            .map_or_else(Arc::default, |doc| doc.readiness.clone())
+        if let Some(document) = previous {
+            document.readiness.supersede();
+            if document.readiness.pass.borrow().phase == Some("queued") {
+                return document.readiness.clone();
+            }
+        }
+        Arc::default()
+    }
+
+    pub(super) fn supersede(&self) {
+        self.pass.send_modify(|pass| pass.generation += 1);
     }
 
     fn queue(&self) -> bool {
@@ -57,6 +67,7 @@ impl Readiness {
                 return false;
             }
             *pass = Pass {
+                generation: pass.generation,
                 phase: Some("queued"),
                 started: Some(Instant::now()),
                 ..Pass::default()
@@ -278,7 +289,7 @@ impl Backend {
         uri: &Uri,
         wait_ms: Option<u32>,
     ) -> Option<Document> {
-        let (text, mut watch) = {
+        let (text, mut watch, generation) = {
             let documents = self.documents.read().await;
             let document = documents.get(uri)?;
             if document.prepared_for(self.overlay_revision.load(Ordering::Relaxed)) {
@@ -289,13 +300,17 @@ impl Backend {
             if wait_ms == Some(0) {
                 return None;
             }
-            (document.text.clone(), tracker.pass.subscribe())
+            // Subscribe and capture the generation under the documents lock.
+            // A later edit must be observable even if several updates coalesce.
+            let generation = tracker.pass.borrow().generation;
+            (document.text.clone(), tracker.pass.subscribe(), generation)
         };
         let ready = async {
-            while watch.borrow_and_update().phase.is_some() {
-                watch.changed().await.ok()?;
-            }
-            Some(())
+            let pass = watch
+                .wait_for(|pass| pass.generation != generation || pass.phase.is_none())
+                .await
+                .ok()?;
+            (pass.generation == generation).then_some(())
         };
         if let Some(ms) = wait_ms {
             tokio::time::timeout(Duration::from_millis(ms.into()), ready)
