@@ -56,6 +56,7 @@ pub(crate) fn bytes(text: &str) -> Option<u64> {
         text,
         &[
             ("GiB", 1 << 30),
+            ("G", 1 << 30),
             ("MiB", 1 << 20),
             ("KiB", 1 << 10),
             ("B", 1),
@@ -84,7 +85,7 @@ fn memory_limit_at(path: &Path) -> Result<u64, String> {
         return Ok(DEFAULT_LSP_MEMORY_LIMIT);
     };
     if let Document::String(text) = value
-        && let Some(size) = bytes(&text).or_else(|| quantity(&text, &[("G", 1 << 30)]))
+        && let Some(size) = bytes(&text)
     {
         return Ok(size);
     }

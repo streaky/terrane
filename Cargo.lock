@@ -2325,6 +2325,7 @@ dependencies = [
 name = "terrane-language-server"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "libc",
  "serde",
  "serde_json",

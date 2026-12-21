@@ -20,6 +20,8 @@ tokio = { version = "1.48", features = ["io-std", "macros", "rt-multi-thread", "
 tower-lsp-server = "0.23"
 tower-service = "0.3"
 
+[build-dependencies]
+cc = "1"
 
 [lints]
 workspace = true

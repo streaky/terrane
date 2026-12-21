@@ -1,7 +1,7 @@
 //! Retire cold compiler graphs, not the buffers, versions or dependency edges
 //! needed to reconstruct them. One budget covers all package and query workers.
 
-use super::{Backend, Document, SEMANTIC_REFRESH_INTERVAL, Uri, preparation};
+use super::{Backend, Document, Uri, preparation};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -9,6 +9,27 @@ use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
 type Documents = RwLock<HashMap<Uri, Document>>;
+
+// The disk freshness window is not an indication that a user has stopped
+// working in a package. Keep recently used views warm across short pauses.
+const IDLE_GRACE: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+struct Pressure {
+    over_limit: bool,
+}
+
+impl Pressure {
+    fn sample(&mut self, documents: &Documents, revision: usize, now: Instant, above_limit: bool) {
+        // Ignore a single transient allocation spike. Retire at most one graph
+        // per sample so the next decision sees the heap after its destruction.
+        let sustained = self.over_limit && above_limit;
+        self.over_limit = above_limit;
+        if sustained && let Some(cutoff) = now.checked_sub(IDLE_GRACE) {
+            evict_one(documents, revision, cutoff);
+        }
+    }
+}
 
 impl Backend {
     /// Start the stdio server's memory monitor. The executable supplies the
@@ -21,26 +42,21 @@ impl Backend {
         let documents = Arc::downgrade(&self.documents);
         let revision = self.overlay_revision.clone();
         tokio::spawn(async move {
+            let mut pressure = Pressure::default();
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(documents) = documents.upgrade() else {
                     return;
                 };
                 let revision = revision.clone();
-                tokio::task::spawn_blocking(move || {
-                    if active_bytes() <= limit {
-                        return;
-                    }
-                    // Leave headroom for the next edit. Measure again after
-                    // releasing each graph, not from an estimate of file sizes.
-                    let Some(cutoff) = Instant::now().checked_sub(SEMANTIC_REFRESH_INTERVAL) else {
-                        return;
-                    };
-                    while evict_one(&documents, revision.load(Ordering::Relaxed), cutoff) {
-                        if active_bytes() <= limit - limit / 10 {
-                            break;
-                        }
-                    }
+                pressure = tokio::task::spawn_blocking(move || {
+                    pressure.sample(
+                        &documents,
+                        revision.load(Ordering::Relaxed),
+                        Instant::now(),
+                        active_bytes() > limit,
+                    );
+                    pressure
                 })
                 .await
                 .expect("editor memory worker");
@@ -83,8 +99,10 @@ fn evict_one(documents: &Documents, revision: usize, cutoff: Instant) -> bool {
         graph.current |= document
             .prepared_at
             .is_some_and(|pass| pass.revision == revision);
-        // A cloned document pins its readiness until the request finishes. A
-        // pending publication or generated source also needs its original owner.
+        // A missing pass means nothing is prepared for this edit. Publication
+        // itself installs the pass before sending diagnostics. A live request
+        // or preparation pins the readiness tracker; generated inputs still
+        // need their original owner even after all requests finish.
         graph.pinned |= document.prepared_at.is_none()
             || document.generated_source
             || Arc::strong_count(&document.readiness) > 1
@@ -138,6 +156,57 @@ mod tests {
         tokio::task::spawn_blocking(move || evict_one(&documents, revision, Instant::now()))
             .await
             .unwrap()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn spikes_spare_recent_graphs_and_pressure_evicts_one_at_a_time() {
+        let (service, _socket) = tower_lsp_server::LspService::new(Backend::new);
+        let backend = service.inner();
+        let first = "untitled:first.trn".parse::<Uri>().unwrap();
+        let second = "untitled:second.trn".parse::<Uri>().unwrap();
+        for uri in [&first, &second] {
+            backend
+                .update_document(
+                    uri.clone(),
+                    "namespace app\nfunction main;\n    print; 1\n".into(),
+                    1,
+                )
+                .await;
+            backend.semantic_document(uri).await.unwrap();
+        }
+        let docs = backend.documents.clone();
+        let revision = backend.overlay_revision.load(Ordering::Relaxed);
+        let first_uri = first.clone();
+        let second_uri = second.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut pressure = Pressure::default();
+            let now = Instant::now();
+            let idle = now + IDLE_GRACE;
+            let count = || {
+                docs.blocking_read()
+                    .values()
+                    .filter(|doc| doc.view.is_some())
+                    .count()
+            };
+            pressure.sample(&docs, revision, now, true);
+            pressure.sample(&docs, revision, now + Duration::from_secs(2), true);
+            assert_eq!(count(), 2);
+            pressure.sample(&docs, revision, idle, false);
+            pressure.sample(&docs, revision, idle, true);
+            assert_eq!(count(), 2);
+            pressure.sample(&docs, revision, idle, true);
+            assert_eq!(count(), 1);
+            let docs = docs.blocking_read();
+            assert!(docs[&first_uri].evicted.is_some());
+            assert!(docs[&second_uri].view.is_some());
+        })
+        .await
+        .unwrap();
+        let status = backend.status_for(&first).await;
+        assert_eq!(status["state"], "stale");
+        assert_eq!(status["retry"], "refresh");
+        assert_eq!(status["snapshotId"], serde_json::Value::Null);
+        assert!(status["lastSuccessfulSnapshotId"].is_string());
     }
 
     #[tokio::test(flavor = "current_thread")]

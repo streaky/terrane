@@ -239,6 +239,35 @@ impl Backend {
         .map_err(|_| Error::internal_error())?
     }
 
+    /// Run syntax work with the same bounded admission as semantic queries,
+    /// without requiring a prepared graph for lexical highlighting.
+    pub(super) async fn syntax_worker<R: Send + 'static>(
+        &self,
+        uri: Uri,
+        version: i32,
+        text: Arc<str>,
+        work: impl FnOnce(&Uri, &Arc<str>) -> Option<R> + Send + 'static,
+    ) -> Result<Option<R>> {
+        let documents = self.documents.clone();
+        self.query_worker(Admission::Queue, move || {
+            let current = || {
+                documents
+                    .blocking_read()
+                    .get(&uri)
+                    .is_some_and(|doc| doc.version == version && Arc::ptr_eq(&doc.text, &text))
+            };
+            if !current() {
+                return Err(Error::content_modified());
+            }
+            let result = work(&uri, &text);
+            if !current() {
+                return Err(Error::content_modified());
+            }
+            Ok(result)
+        })
+        .await
+    }
+
     async fn run<R: Send + 'static>(
         &self,
         query: Query,

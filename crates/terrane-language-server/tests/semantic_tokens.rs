@@ -34,3 +34,22 @@ fn splits_multiline_block_strings_into_valid_lsp_tokens() {
     assert_eq!(strings[1].length, 7);
     assert_eq!(strings[2].length, 8);
 }
+
+#[test]
+fn deltas_count_utf16_from_previous_start_and_reset_after_blank_lines() {
+    let text = "α𐐀 β\r\n\r\n  γ";
+    let spans = [(0, 6), (7, 9), (15, 17)];
+    let highlights = spans.map(|(start, end)| Highlight {
+        span: Span::new(0, start, end),
+        kind: HighlightKind::Variable,
+        declaration: false,
+    });
+    let tokens = encode_semantic_tokens(text, &highlights);
+    assert_eq!(
+        tokens
+            .iter()
+            .map(|t| (t.delta_line, t.delta_start, t.length))
+            .collect::<Vec<_>>(),
+        [(0, 0, 3), (0, 4, 1), (2, 2, 1)]
+    );
+}

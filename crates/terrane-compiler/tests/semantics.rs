@@ -160,6 +160,31 @@ fn accepts_explicit_mutable_and_consuming_closure_modes() {
 }
 
 #[test]
+fn sibling_closures_at_equal_offsets_keep_their_own_captures() {
+    let analyzed = analyze(&package(
+        false,
+        &[
+            ("a.trn", "namespace app\nfunction one;\n  left = 1\n  read = function int;\n    return left\n  _ = read;\n"),
+            ("b.trn", "namespace app\nfunction two;\n  next = 2\n  read = function int;\n    return next\n  _ = read;\n"),
+        ],
+    )).unwrap();
+    for unit in &analyzed.units {
+        let mut captures = unit
+            .functions
+            .iter()
+            .filter(|contract| !contract.captures.is_empty())
+            .map(|contract| (contract.span.file, contract.captures.as_slice()))
+            .collect::<Vec<_>>();
+        captures.sort_unstable();
+        assert_eq!(captures.len(), 2);
+        assert_eq!(captures[0].0, 0);
+        assert_eq!(captures[0].1, ["left"]);
+        assert_eq!(captures[1].0, 1);
+        assert_eq!(captures[1].1, ["next"]);
+    }
+}
+
+#[test]
 fn namespace_diagnostics_use_source_spelling() {
     let failure = analyze(&package(
         false,

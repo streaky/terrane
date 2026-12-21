@@ -5453,7 +5453,7 @@ fn captured_native_value_move(
 
 pub(super) fn validate_native_captures(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     for unit in &package.units {
-        for contract in &unit.functions {
+        for contract in unit.local_functions() {
             if contract.captures.is_empty()
                 || contract.written_invocation_mode == InvocationMode::Consuming
             {

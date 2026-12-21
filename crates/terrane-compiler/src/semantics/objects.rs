@@ -10873,32 +10873,29 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
             .find_map(|child| closure_node(child, span))
     }
 
-    let unit_captures = package
-        .units
-        .iter()
-        .map(|unit| {
-            unit.functions
-                .iter()
-                .enumerate()
-                .filter(|(_, contract)| {
-                    contract.is_anonymous && contract.span.file == unit.source.id()
-                })
-                .map(|(index, contract)| {
-                    let mut captures = BTreeSet::new();
-                    if let Some(node) = closure_node(&unit.tree.root, contract.span) {
-                        collect(unit, contract.span, node, &mut captures, false, package);
-                    }
-                    (index, captures.into_iter().collect::<Vec<_>>())
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    for (unit, captures) in package.units.iter_mut().zip(unit_captures) {
-        for (index, captures) in captures {
-            if unit.functions[index].captures != captures {
-                unit.functions.edit()[index].captures = captures;
+    let mut by_span = BTreeMap::new();
+    for unit in &package.units {
+        for contract in unit
+            .local_functions()
+            .filter(|contract| contract.is_anonymous)
+        {
+            if let Some(node) = closure_node(&unit.tree.root, contract.span) {
+                let mut captures = BTreeSet::new();
+                collect(unit, contract.span, node, &mut captures, false, package);
+                if !captures.is_empty() {
+                    by_span.insert(contract.span, captures.into_iter().collect::<Vec<_>>());
+                }
             }
         }
+    }
+    if !by_span.is_empty() {
+        package.update_functions(|contract| {
+            if contract.is_anonymous
+                && let Some(captures) = by_span.get(&contract.span)
+            {
+                contract.captures.clone_from(captures);
+            }
+        });
     }
 }
 

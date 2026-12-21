@@ -91,6 +91,12 @@ fn configured_location_overrides_and_safe_collection() {
     let root = fixture.0.join("store");
     fs::write(
         &config,
+        "cache:\n  max-size: 1G\nlsp:\n  memory-limit: 2G\n",
+    )
+    .unwrap();
+    assert!(success(info()).contains(home.join(".terrane/cache").to_str().unwrap()));
+    fs::write(
+        &config,
         format!(
             "cache:\n  directory: '{}'\n  max-age: 1d\n  max-size: 1MiB\n  gc-interval: 1h\n",
             root.display()

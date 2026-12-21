@@ -550,6 +550,40 @@ impl Backend {
         self.semantic_document(uri).await
     }
 
+    async fn format_edits(&self, uri: Uri) -> Result<Option<Vec<TextEdit>>> {
+        let Some(document) = self.syntax_document(&uri).await else {
+            return Ok(None);
+        };
+        let encoding = self
+            .position_encoding
+            .lock()
+            .expect("position encoding lock")
+            .clone();
+        self.syntax_worker(
+            uri,
+            document.version,
+            document.text.clone(),
+            move |uri, text| {
+                let formatted = document
+                    .tooling()
+                    .ok()?
+                    .format(&document.snapshot_id, uri.as_str())
+                    .ok()?;
+                if !formatted.changed {
+                    return Some(Vec::new());
+                }
+                Some(vec![TextEdit {
+                    range: Range::new(
+                        Position::new(0, 0),
+                        position_for_offset(text, text.len(), &encoding),
+                    ),
+                    new_text: formatted.text,
+                }])
+            },
+        )
+        .await
+    }
+
     fn configure_client(&self, params: &InitializeParams) {
         let _ = self
             .consumer_execution
@@ -795,16 +829,23 @@ impl LanguageServer for Backend {
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = params.text_document.uri;
-        let documents = self.documents.read().await;
-        let Some(document) = documents.get(&uri) else {
-            return Ok(None);
+        let (version, text) = {
+            let documents = self.documents.read().await;
+            let Some(document) = documents.get(&uri) else {
+                return Ok(None);
+            };
+            document.readiness.touch();
+            (document.version, document.text.clone())
         };
-        let source = source_file(&uri, &document.text);
-        let output = highlight(&source);
-        Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
-            result_id: Some(document.version.to_string()),
-            data: encode_semantic_tokens(source.text(), &output.highlights),
-        })))
+        self.syntax_worker(uri, version, text, move |uri, text| {
+            let source = source_file(uri, text.clone());
+            let output = highlight(&source);
+            Some(SemanticTokensResult::Tokens(SemanticTokens {
+                result_id: Some(version.to_string()),
+                data: encode_semantic_tokens(text, &output.highlights),
+            }))
+        })
+        .await
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
@@ -1202,59 +1243,44 @@ impl LanguageServer for Backend {
         let Some(document) = self.syntax_document(&uri).await else {
             return Ok(None);
         };
-        let Some(view) = document.view.as_ref() else {
-            return Ok(None);
-        };
-        let syntax = view
-            .syntax(&document.snapshot_id, &uri.to_string(), None)
-            .ok();
-        let Some(syntax) = syntax else {
-            return Ok(None);
-        };
         let encoding = self
             .position_encoding
             .lock()
             .expect("position encoding lock")
             .clone();
-        let mut symbols = Vec::new();
-        collect_document_symbols(&syntax.root, &document.text, &encoding, &mut symbols);
-        Ok(Some(DocumentSymbolResponse::Nested(symbols)))
+        self.syntax_worker(
+            uri,
+            document.version,
+            document.text.clone(),
+            move |uri, text| {
+                let syntax = document
+                    .tooling()
+                    .ok()?
+                    .syntax(&document.snapshot_id, uri.as_str(), None)
+                    .ok()?;
+                let mut symbols = Vec::new();
+                collect_document_symbols(&syntax.root, text, &encoding, &mut symbols);
+                Some(DocumentSymbolResponse::Nested(symbols))
+            },
+        )
+        .await
     }
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
         if !CODE_ACTIONS_ENABLED {
             return Err(JsonRpcError::method_not_found());
         }
         let uri = params.text_document.uri;
-        let Some(document) = self.syntax_document(&uri).await else {
+        let Some(edits) = self.format_edits(uri.clone()).await? else {
             return Ok(None);
         };
-        let Some(view) = document.view.as_ref() else {
-            return Ok(None);
-        };
-        let formatted = view.format(&document.snapshot_id, &uri.to_string()).ok();
-        let Some(formatted) = formatted else {
-            return Ok(None);
-        };
-        if !formatted.changed {
+        if edits.is_empty() {
             return Ok(Some(Vec::new()));
         }
-        let encoding = self
-            .position_encoding
-            .lock()
-            .expect("position encoding lock")
-            .clone();
-        let edit = TextEdit {
-            range: Range::new(
-                Position::new(0, 0),
-                position_for_offset(&document.text, document.text.len(), &encoding),
-            ),
-            new_text: formatted.text,
-        };
         Ok(Some(vec![CodeActionOrCommand::CodeAction(CodeAction {
             title: "Format Terrane document".to_owned(),
             kind: Some(CodeActionKind::SOURCE),
             edit: Some(WorkspaceEdit {
-                changes: Some(HashMap::from([(uri, vec![edit])])),
+                changes: Some(HashMap::from([(uri, edits)])),
                 ..WorkspaceEdit::default()
             }),
             ..CodeAction::default()
@@ -1262,32 +1288,7 @@ impl LanguageServer for Backend {
     }
 
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
-        let uri = params.text_document.uri;
-        let Some(document) = self.syntax_document(&uri).await else {
-            return Ok(None);
-        };
-        let Some(view) = document.view.as_ref() else {
-            return Ok(None);
-        };
-        let formatted = view.format(&document.snapshot_id, &uri.to_string()).ok();
-        let Some(formatted) = formatted else {
-            return Ok(None);
-        };
-        if !formatted.changed {
-            return Ok(Some(Vec::new()));
-        }
-        let encoding = self
-            .position_encoding
-            .lock()
-            .expect("position encoding lock")
-            .clone();
-        Ok(Some(vec![TextEdit {
-            range: Range::new(
-                Position::new(0, 0),
-                position_for_offset(&document.text, document.text.len(), &encoding),
-            ),
-            new_text: formatted.text,
-        }]))
+        self.format_edits(params.text_document.uri).await
     }
 }
 
@@ -1700,29 +1701,30 @@ fn collect_document_symbols(
     }
 }
 
+/// Encode source-ordered highlights as UTF-16 deltas.
+///
+/// # Panics
+/// Panics if a span is out of order or not on valid text boundaries, or if a
+/// token's length or position cannot be represented by the protocol.
 #[must_use]
 pub fn encode_semantic_tokens(text: &str, highlights: &[Highlight]) -> Vec<SemanticToken> {
     let mut encoded = Vec::with_capacity(highlights.len());
-    let mut previous_line = 0_u32;
-    let mut previous_start = 0_u32;
+    let mut previous_start = 0;
     for highlight in highlights {
         for span in split_lines(text, highlight.span) {
-            let (line, start, length) = utf16_range(text, span);
-            let delta_line = line - previous_line;
-            let delta_start = if delta_line == 0 {
-                start - previous_start
-            } else {
-                start
-            };
+            // The wire format is relative to the previous token's start.
+            // Scan that interval once instead of the entire document prefix.
+            let gap = &text[previous_start..span.start];
+            let delta = position_for_offset(gap, gap.len(), &PositionEncodingKind::UTF16);
+            let length = text[span.start..span.end].encode_utf16().count();
             encoded.push(SemanticToken {
-                delta_line,
-                delta_start,
-                length,
+                delta_line: delta.line,
+                delta_start: delta.character,
+                length: u32::try_from(length).expect("token length fits in LSP position"),
                 token_type: token_type(highlight.kind),
                 token_modifiers_bitset: u32::from(highlight.declaration),
             });
-            previous_line = line;
-            previous_start = start;
+            previous_start = span.start;
         }
     }
     encoded
@@ -1741,34 +1743,14 @@ fn split_lines(text: &str, span: Span) -> impl Iterator<Item = Span> + '_ {
         .flatten()
 }
 
-fn utf16_range(text: &str, span: Span) -> (u32, u32, u32) {
-    let start = utf16_position(text, span.start);
-    let length = text[span.start..span.end].encode_utf16().count();
-    (
-        start.line,
-        start.character,
-        u32::try_from(length).expect("token length fits in LSP position"),
-    )
-}
-
-fn utf16_position(text: &str, offset: usize) -> Position {
-    let line = text[..offset].bytes().filter(|byte| *byte == b'\n').count();
-    let line_start = text[..offset].rfind('\n').map_or(0, |index| index + 1);
-    let character = text[line_start..offset].encode_utf16().count();
-    Position::new(
-        u32::try_from(line).expect("document line fits in LSP position"),
-        u32::try_from(character).expect("document column fits in LSP position"),
-    )
-}
-
 #[cfg(test)]
 fn lsp_diagnostic(source: &SourceFile, diagnostic: &TerraneDiagnostic) -> Diagnostic {
     let range = diagnostic.primary.map_or_else(
         || Range::new(Position::new(0, 0), Position::new(0, 0)),
         |span| {
             Range::new(
-                utf16_position(source.text(), span.start),
-                utf16_position(source.text(), span.end),
+                position_for_offset(source.text(), span.start, &PositionEncodingKind::UTF16),
+                position_for_offset(source.text(), span.end, &PositionEncodingKind::UTF16),
             )
         },
     );
@@ -1789,11 +1771,11 @@ fn lsp_diagnostic(source: &SourceFile, diagnostic: &TerraneDiagnostic) -> Diagno
     }
 }
 
-fn source_file(uri: &Uri, text: &str) -> SourceFile {
+fn source_file(uri: &Uri, text: Arc<str>) -> SourceFile {
     let path = uri
         .to_file_path()
         .map_or_else(|| PathBuf::from(uri.as_str()), std::borrow::Cow::into_owned);
-    SourceFile::new(0, path, text.to_owned())
+    SourceFile::from_shared(0, path, text)
 }
 
 const fn token_type(kind: HighlightKind) -> u32 {
@@ -1816,6 +1798,36 @@ const fn token_type(kind: HighlightKind) -> u32 {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn queued_syntax_rejects_replaced_buffers_without_blocking_edits() {
+        let (service, _socket) = tower_lsp_server::LspService::new(Backend::new);
+        let backend = service.inner();
+        let uri = "untitled:queued.trn".parse::<Uri>().unwrap();
+        let source = "namespace app\nfunction main;\n  print; 1\n";
+        backend.update_document(uri.clone(), source.into(), 1).await;
+        backend.semantic_document(&uri).await.unwrap();
+        let gate = backend.query_workers.acquire_many(4).await.unwrap();
+        let params =
+            serde_json::from_value(serde_json::json!({"textDocument":{"uri":uri}})).unwrap();
+        let (tokens, edits, ()) = tokio::join!(biased;
+            backend.semantic_tokens_full(params),
+            backend.format_edits(uri.clone()),
+            async {
+                backend.update_document(uri.clone(), source.replace('1', "2"), 2).await;
+                assert_eq!(backend.status_for(&uri).await["requestedVersion"], 2);
+                drop(gate);
+            },
+        );
+        assert_eq!(
+            tokens.unwrap_err().code,
+            JsonRpcError::content_modified().code
+        );
+        assert_eq!(
+            edits.unwrap_err().code,
+            JsonRpcError::content_modified().code
+        );
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn queued_edits_keep_one_waiter_and_analyze_the_latest_text() {
