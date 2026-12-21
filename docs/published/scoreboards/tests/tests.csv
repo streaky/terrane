@@ -4139,7 +4139,7 @@ id,target,kind,name,active
 4163,tests/protocol.rs [protocol],libtest,workspace::adding_an_external_folder_does_not_authorize_its_consumers,1
 4164,tests/protocol.rs [protocol],libtest,workspace::dependency_overlay_keeps_its_own_navigation_and_diagnostics,1
 4165,tests/protocol.rs [protocol],libtest,workspace::initial_folder_alone_does_not_grant_execution,1
-4166,tests/protocol.rs [protocol],libtest,workspace::navigation_blockers_are_diagnostics_unless_the_client_requests_errors,1
+4166,tests/protocol.rs [protocol],libtest,workspace::navigation_blockers_are_diagnostics_unless_the_client_requests_errors,0
 4167,tests/protocol.rs [protocol],libtest,workspace::nested_folders_resolve_generated_sources_and_isolate_test_overlays,1
 4168,tests/protocol.rs [protocol],libtest,workspace::opening_only_the_source_directory_does_not_authorize_its_parent,1
 4169,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::testing_snapshot_requires_exactly_one_manifest_tier,1
@@ -4203,3 +4203,11 @@ id,target,kind,name,active
 4227,unittests src/lib.rs [terrane_language_server],libtest,tests::queued_edits_keep_one_waiter_and_analyze_the_latest_text,1
 4228,tests/protocol.rs [protocol],libtest,workspace::dispatch::queued_batches_wake_on_edit_and_close,1
 4229,tests/protocol.rs [protocol],libtest,workspace::dispatch::rename_rejects_fifo_without_a_writer,1
+4230,tests/protocol.rs [protocol],libtest,workspace::navigation_reports_only_blockers_that_prevent_an_answer,1
+4231,tests/protocol.rs [protocol],libtest,workspace::recovery::nested_consumers_share_a_native_library_not_outputs,1
+4232,tests/protocol.rs [protocol],libtest,workspace::recovery::skipped_consumers_cannot_expose_an_ancestor,1
+4233,tests/protocol.rs [protocol],libtest,workspace::unrelated_errors_keep_current_dependency_and_local_references,1
+4234,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::damaged_bindings_do_not_expose_ancestor_references,1
+4235,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::parallel_search_respects_order_limits_and_cancellation,1
+4236,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::recovery_excludes_shadowed_ambiguous_and_broken_names,1
+4237,unittests src/lib.rs [terrane_language_server],libtest,tests::queued_references_survive_only_unrelated_edits,1
