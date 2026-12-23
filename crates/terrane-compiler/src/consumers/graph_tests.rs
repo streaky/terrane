@@ -10,6 +10,8 @@ fn config(roots: &[&str]) -> ConsumerConfig {
             arguments: Vec::new(),
         },
         declarations: roots.iter().map(ToString::to_string).collect(),
+        declarations_specified: true,
+        root: None,
         interfaces: Vec::new(),
     }
 }
@@ -20,9 +22,9 @@ fn request(
     config: &ConsumerConfig,
     mode: ConsumerSelection,
 ) -> Vec<u8> {
-    let (selected, _) =
-        prepare_declarations(package, declarations, config, mode, fallback_span(package)).unwrap();
-    consumer_input(package, config, &selected, mode, None, MAX_INPUT).unwrap()
+    let selected =
+        prepare_declarations(package, declarations, config, &mode, fallback_span(package)).unwrap();
+    consumer_input(package, config, &selected, None, MAX_INPUT).unwrap()
 }
 
 #[test]
@@ -292,22 +294,23 @@ fn class_graph_rebases_interface_fields() {
     let mut config = config(&["/published::root"]);
     config.interfaces.push(path);
 
-    let (selected, external_sources) = prepare_declarations(
+    let selected = prepare_declarations(
         &package,
         &[],
         &config,
-        ConsumerSelection::ClassGraph,
+        &ConsumerSelection::ClassGraph,
         fallback_span(&package),
     )
     .unwrap();
     let field = selected
+        .records
         .iter()
         .find(|record| record.identity == "/published::leaf::value")
         .unwrap();
     let origin = &field.origin;
     assert_ne!(origin.file, library.units[0].source.id());
     assert_eq!(
-        external_sources[&origin.file].0.to_str(),
+        selected.external_sources[&origin.file].0.to_str(),
         Some("published.trn")
     );
     assert_eq!(&published_source[origin.start..origin.end], "value");
@@ -327,7 +330,7 @@ fn class_graph_rebases_interface_fields() {
         &package,
         &[],
         &config,
-        ConsumerSelection::ClassGraph,
+        &ConsumerSelection::ClassGraph,
         fallback_span(&package),
     )
     .unwrap_err();
@@ -340,4 +343,215 @@ fn class_graph_rebases_interface_fields() {
         serde_json::from_slice(&request(&package, &[], &config, ConsumerSelection::Exact)).unwrap();
     assert_eq!(exact["declarations"][0]["identity"], "/published::root");
     fs::remove_dir_all(root).unwrap();
+}
+
+fn annotated_selection() -> ConsumerSelection {
+    ConsumerSelection::Annotated {
+        root_annotation: "/marks::root".into(),
+        branch_annotations: vec!["/marks::branch".into()],
+        member_annotations: vec!["/marks::member".into()],
+        descriptor_annotations: vec!["/marks::descriptor".into()],
+        opaque_types: vec!["/annotated::opaque".into()],
+    }
+}
+
+fn mark(
+    record: &mut DeclarationMetadata,
+    identity: &str,
+    payload: crate::semantics::CompileTimeValue,
+) {
+    record
+        .annotations
+        .push(crate::semantics::ResolvedAnnotation {
+            identity: identity.into(),
+            span: record.span.clone(),
+            payload,
+        });
+}
+
+#[test]
+fn annotated_graph_follows_mounts_and_models() {
+    use crate::semantics::CompileTimeValue as Value;
+
+    let package = Package::implicit(
+        "annotated.trn",
+        concat!(
+            "namespace annotated\n",
+            "public class root\n",
+            "    public function mount int;\n",
+            "        return 1\n",
+            "    public function ignored int;\n",
+            "        return 1\n",
+            "public class router\n",
+            "    public function endpoint int; input int\n",
+            "        return 1\n",
+            "public class unmounted\n",
+            "    public function endpoint int;\n",
+            "        return 1\n",
+            "public class model\n",
+            "    nested child|none = none\n",
+            "    secret opaque|none = none\n",
+            "public class child\n",
+            "    value int = 0\n",
+            "public class opaque\n",
+            "    hidden int = 0\n",
+            "public class parameter-model\n",
+            "    value int = 0\n",
+            "public class described\n",
+            "    value int = 0\n",
+        )
+        .to_owned(),
+    );
+    let mut records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    for record in &mut records {
+        match record.identity.as_str() {
+            "/annotated::root" => mark(record, "/marks::root", Value::None),
+            "/annotated::root::mount" => {
+                mark(record, "/marks::branch", Value::None);
+                record.signature.as_mut().unwrap()["result_shape"] =
+                    json!({"kind":"class","identity":"/annotated::router"});
+            }
+            "/annotated::router::endpoint" => {
+                mark(record, "/marks::member", Value::None);
+                mark(
+                    record,
+                    "/marks::descriptor",
+                    Value::List(vec![
+                        Value::Descriptor("/core/types::string".into()),
+                        Value::Descriptor("/annotated::described".into()),
+                    ]),
+                );
+                let signature = record.signature.as_mut().unwrap();
+                signature["result_shape"] = json!({"kind":"list","element":{"kind":"class","identity":"/annotated::model"}});
+                signature["parameters"][0]["type_shape"] =
+                    json!({"kind":"class","identity":"/annotated::parameter-model"});
+            }
+            "/annotated::unmounted::endpoint" => mark(record, "/marks::member", Value::None),
+            _ => {}
+        }
+    }
+    let mut config = config(&[]);
+    config.declarations_specified = false;
+    let bytes = request(&package, &records, &config, annotated_selection());
+    records.reverse();
+    assert_eq!(
+        bytes,
+        request(&package, &records, &config, annotated_selection())
+    );
+    let graph: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let identities: Vec<_> = graph["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["identity"].as_str().unwrap())
+        .collect();
+    for expected in [
+        "/annotated::root",
+        "/annotated::root::mount",
+        "/annotated::router",
+        "/annotated::router::endpoint",
+        "/annotated::router::endpoint::input",
+        "/annotated::model",
+        "/annotated::model::nested",
+        "/annotated::child",
+        "/annotated::child::value",
+        "/annotated::parameter-model",
+        "/annotated::described",
+    ] {
+        assert!(
+            identities.contains(&expected),
+            "missing {expected}: {identities:?}"
+        );
+    }
+    for excluded in [
+        "/annotated::root::ignored",
+        "/annotated::unmounted",
+        "/annotated::unmounted::endpoint",
+        "/annotated::opaque",
+        "/annotated::opaque::hidden",
+    ] {
+        assert!(!identities.contains(&excluded), "unexpected {excluded}");
+    }
+}
+
+#[test]
+fn annotated_roots_require_unique_or_explicit_choice() {
+    use crate::semantics::CompileTimeValue;
+    let package = Package::implicit(
+        "roots.trn",
+        concat!(
+            "namespace roots\n",
+            "public class first\n",
+            "    value int = 0\n",
+            "public class second\n",
+            "    value int = 0\n",
+        )
+        .to_owned(),
+    );
+    let mut records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    let mut config = config(&[]);
+    config.declarations_specified = false;
+    let selection_fails = |records: &[DeclarationMetadata], config: &ConsumerConfig| {
+        prepare_declarations(
+            &package,
+            records,
+            config,
+            &annotated_selection(),
+            fallback_span(&package),
+        )
+        .is_err()
+    };
+    assert!(selection_fails(&records, &config));
+    for record in records
+        .iter_mut()
+        .filter(|record| record.kind == crate::semantics::DeclarationKind::Class)
+    {
+        mark(record, "/marks::root", CompileTimeValue::None);
+    }
+    assert!(selection_fails(&records, &config));
+    config.root = Some("/roots::second".into());
+    let graph: serde_json::Value =
+        serde_json::from_slice(&request(&package, &records, &config, annotated_selection()))
+            .unwrap();
+    let identities: Vec<_> = graph["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["identity"].as_str().unwrap())
+        .collect();
+    assert!(identities.contains(&"/roots::second"));
+    assert!(!identities.contains(&"/roots::first"));
+    config.root = Some("/roots::missing".into());
+    assert!(selection_fails(&records, &config));
+}
+
+#[test]
+fn files_selection_does_not_implicitly_export_declarations() {
+    let package = Package::implicit(
+        "files.trn",
+        "namespace files\npublic class item\n    value int = 0\n".to_owned(),
+    );
+    let records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    let mut config = config(&[]);
+    config.declarations_specified = false;
+    let input: serde_json::Value = serde_json::from_slice(&request(
+        &package,
+        &records,
+        &config,
+        ConsumerSelection::Files,
+    ))
+    .unwrap();
+    assert_eq!(input["declarations"], json!([]));
 }

@@ -646,6 +646,200 @@ editor-tool = "src"
     fixture.write("provider/consumer/src/main.trn", source);
 }
 
+#[test]
+fn file_only_export_accepts_omitted_declarations_and_receives_an_empty_list() {
+    let fixture = Fixture::new();
+    write_editor_tool_provider(
+        &fixture,
+        r#"namespace editor-tool
+from /core/build/consumer import read-request, get, emit-source
+function main;
+    request = read-request;
+    declarations = get; request, 'declarations'
+    if (declarations.length;) == 0
+        emit-source; 'answer', "namespace generated/result\npublic class answer\n    value int = 41\n"
+    else
+        emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'unexpected declarations'\n"
+main
+"#,
+    );
+    fixture.write(
+        "provider/package.toml",
+        r#"package = "example/provider"
+artifact = "library"
+[namespaces]
+"example/provider" = "src"
+[consumer-tools.generate]
+path = "consumer/package.toml"
+selection = "files"
+"#,
+    );
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.generate]
+tool = "example/provider::generate"
+"#,
+    );
+    fixture.write(
+        "app/src/main.trn",
+        "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; result answer\n    print; result.value\nfunction main;\n    require-number; (instance answer;)\nmain\n",
+    );
+
+    compile_package(&fixture.caller()).expect("file-only consumer runs without declarations");
+    let generated =
+        fs::read_to_string(fixture.0.join("app/.trn/generated/generate/answer.trn")).unwrap();
+    assert_eq!(
+        generated,
+        "namespace generated/result\npublic class answer\n    value int = 41\n"
+    );
+}
+
+#[test]
+fn annotated_export_discovers_root_and_reachable_signatures() {
+    let fixture = Fixture::new();
+    write_editor_tool_provider(
+        &fixture,
+        r#"namespace editor-tool
+from /core/build/consumer import at, emit-source, get, read-request, text
+from /core/documents import document-value, make-document-none
+
+function find document-value; declarations document-value, identity string
+    index int = 0
+    while index < (declarations.length;)
+        declaration = at; declarations, index
+        if (text; (get; declaration, 'identity')) == identity
+            return declaration
+        index = index + 1
+    return make-document-none;
+
+function main;
+    request = read-request;
+    roots = get; request, 'roots'
+    declarations = get; request, 'declarations'
+    mount = find; declarations, '/consumer-app::server::mount'
+    endpoint = find; declarations, '/consumer-app::router::handle'
+    model = find; declarations, '/consumer-app::model'
+    child = find; declarations, '/consumer-app::child'
+    mount-result = get; (get; mount, 'signature'), 'result_shape'
+    signature = get; endpoint, 'signature'
+    parameter = at; (get; signature, 'parameters'), 0
+    result = get; signature, 'result_shape'
+    field = at; (get; model, 'fields'), 0
+    child-field = at; (get; child, 'fields'), 0
+    if (roots.length;) == 1 and (text; (at; roots, 0)) == '/consumer-app::server' and (text; (get; mount-result, 'identity')) == '/consumer-app::router' and (text; (get; parameter, 'name')) == 'input' and (text; (get; (get; parameter, 'type_shape'), 'identity')) == '/consumer-app::model' and (text; (get; result, 'identity')) == '/consumer-app::model' and (text; (get; field, 'name')) == 'nested' and (text; (get; (get; (get; field, 'type_shape'), 'element'), 'identity')) == '/consumer-app::child' and (text; (get; child-field, 'name')) == 'value'
+        emit-source; 'answer', "namespace generated/result\npublic function answer int;\n    return 41\n"
+    else
+        emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'unexpected selection'\n"
+main
+"#,
+    );
+    fixture.write(
+        "provider/package.toml",
+        r#"package = "example/provider"
+artifact = "library"
+[namespaces]
+"example/provider" = "src"
+[consumer-tools.generate]
+path = "consumer/package.toml"
+selection = "annotated"
+root-annotation = "/example/provider::root"
+branch-annotations = ["/example/provider::branch"]
+member-annotations = ["/example/provider::member"]
+"#,
+    );
+    fixture.write(
+        "provider/src/main.trn",
+        r#"namespace example/provider
+from /core/annotations import annotation, annotation-target
+from /core/collections import list
+@[annotation; targets = (list; (instance annotation-target::class;))]
+public class root
+@[annotation; targets = (list; (instance annotation-target::callable;))]
+public class branch
+@[annotation; targets = (list; (instance annotation-target::callable;))]
+public class member
+"#,
+    );
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.generate]
+tool = "example/provider::generate"
+"#,
+    );
+    fixture.write(
+        "app/src/main.trn",
+        r#"namespace consumer-app
+from /example/provider import root, branch, member
+from /generated/result import answer
+
+@[root;]
+public class server
+    @[branch;]
+    public function mount router;
+        return instance router;
+public class router
+    @[member;]
+    public function handle model; input model
+        return input
+public class model
+    nested child|none = none
+public class child
+    value int = 0
+function main;
+    print; (answer;)
+main
+"#,
+    );
+
+    compile_package(&fixture.caller()).expect("annotated consumer discovers the reachable graph");
+    let generated =
+        fs::read_to_string(fixture.0.join("app/.trn/generated/generate/answer.trn")).unwrap();
+    assert_eq!(
+        generated,
+        "namespace generated/result\npublic function answer int;\n    return 41\n"
+    );
+}
+
+#[test]
+fn legacy_exact_export_rejects_omitted_declarations() {
+    let fixture = Fixture::new();
+    write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\nmain\n");
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.generate]
+tool = "example/provider::generate"
+"#,
+    );
+    fixture.write(
+        "app/src/main.trn",
+        "namespace consumer-app\nfunction main;\nmain\n",
+    );
+
+    let failure = compile_package(&fixture.caller())
+        .expect_err("legacy exact tool requires explicit declaration identities");
+    assert!(
+        failure.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("consumer `generate` requires non-empty declaration identities")),
+        "{failure:?}"
+    );
+}
+
 fn editor_fixture() -> (Fixture, &'static str) {
     let fixture = Fixture::new();
     write_editor_tool_provider(

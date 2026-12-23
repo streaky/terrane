@@ -3,11 +3,16 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use super::{DeclarationMetadata, Package, Selection};
 use crate::semantics::DeclarationKind;
 
-struct DeclarationIndex<'a> {
-    classes: BTreeMap<&'a str, Vec<Selection>>,
-    members: BTreeMap<(usize, &'a str), Vec<Selection>>,
-    field_origins: BTreeMap<(usize, u32, usize, usize), Selection>,
+pub(super) struct DeclarationIndex<'a> {
+    pub classes: BTreeMap<&'a str, Vec<Selection>>,
+    pub members: BTreeMap<(usize, &'a str), Vec<Selection>>,
+    pub field_origins: BTreeMap<(usize, u32, usize, usize), Selection>,
     nonclasses: BTreeSet<&'a str>,
+}
+
+pub(super) enum Traversal<'a> {
+    Fields(&'a BTreeSet<&'a str>),
+    Annotations,
 }
 
 pub(super) fn select<'a>(
@@ -25,7 +30,7 @@ pub(super) fn select<'a>(
         members,
         field_origins,
         nonclasses,
-    } = index_declarations(package, &groups, roots);
+    } = index_declarations(package, &groups, Traversal::Fields(roots));
 
     let mut pending = VecDeque::new();
     let mut scanned = BTreeSet::new();
@@ -88,10 +93,10 @@ pub(super) fn select<'a>(
     Ok(selected)
 }
 
-fn index_declarations<'a>(
+pub(super) fn index_declarations<'a>(
     package: &Package,
     groups: &[&'a [DeclarationMetadata]],
-    roots: &BTreeSet<&str>,
+    traversal: Traversal<'_>,
 ) -> DeclarationIndex<'a> {
     let authored_files: BTreeSet<_> = package.units.iter().map(|unit| unit.source.id()).collect();
     let mut private = BTreeSet::new();
@@ -123,13 +128,17 @@ fn index_declarations<'a>(
                 index.classes.entry(identity).or_default().push(location);
                 continue;
             }
-            if roots.contains(identity) {
+            if let Traversal::Fields(roots) = &traversal
+                && roots.contains(identity)
+            {
                 index.nonclasses.insert(identity);
             }
-            if matches!(
-                record.kind,
-                DeclarationKind::Callable | DeclarationKind::Field
-            ) && let Some((owner, _)) = identity.rsplit_once("::")
+            let member = match traversal {
+                Traversal::Fields(_) => DeclarationKind::Field,
+                Traversal::Annotations => DeclarationKind::Parameter,
+            };
+            if (record.kind == DeclarationKind::Callable || record.kind == member)
+                && let Some((owner, _)) = identity.rsplit_once("::")
             {
                 index
                     .members
@@ -176,7 +185,7 @@ pub(super) fn field_origin(field: &serde_json::Value) -> Option<(u32, usize, usi
     ))
 }
 
-fn unique_class(
+pub(super) fn unique_class(
     classes: &BTreeMap<&str, Vec<Selection>>,
     identity: &str,
 ) -> Result<Option<Selection>, String> {
@@ -189,7 +198,7 @@ fn unique_class(
     }
 }
 
-fn insert_record<'a>(
+pub(super) fn insert_record<'a>(
     selected: &mut BTreeMap<(&'a str, u8), Selection>,
     record: &'a DeclarationMetadata,
     location: Selection,
@@ -208,7 +217,7 @@ fn insert_record<'a>(
     Ok(())
 }
 
-fn visit_classes<'a>(
+pub(super) fn visit_classes<'a>(
     shape: &'a serde_json::Value,
     visit: &mut impl FnMut(&'a str) -> Result<(), String>,
 ) -> Result<(), String> {

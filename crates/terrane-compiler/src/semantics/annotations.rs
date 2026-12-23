@@ -791,7 +791,7 @@ fn type_snapshot(value: &ValueType) -> serde_json::Value {
     serde_json::json!({"type": value.to_string(), "type_kind": kind})
 }
 
-/// Stable field metadata for consumers that need nominal identities rather than display text.
+/// Stable type metadata for consumers that need nominal identities rather than display text.
 fn field_type_shape(semantic: &SemanticPackage, value: &ValueType) -> serde_json::Value {
     match value {
         ValueType::Scalar(_) => serde_json::json!({"kind": "scalar", "name": value.to_string()}),
@@ -898,6 +898,15 @@ fn parameter_snapshot(
     let object = snapshot
         .as_object_mut()
         .expect("type snapshot is an object");
+    object.insert(
+        "type_shape".into(),
+        serde_json::json!(
+            parameter
+                .value_type
+                .as_ref()
+                .map(|value| field_type_shape(semantic, value))
+        ),
+    );
     object.insert("name".into(), serde_json::json!(parameter.name));
     object.insert("optional".into(), serde_json::json!(parameter.optional));
     object.insert("variadic".into(), serde_json::json!(parameter.variadic));
@@ -929,6 +938,7 @@ fn callable_signature(
         "parameters": contract.parameters.iter().map(|parameter| parameter_snapshot(semantic, unit, parameter)).collect::<Vec<_>>(),
         "result": contract.return_type.as_ref().map(ToString::to_string),
         "result_kind": contract.return_type.as_ref().map(type_snapshot),
+        "result_shape": contract.return_type.as_ref().map(|value| field_type_shape(semantic, value)),
         "async": contract.is_async, "throws": contract.throws, "unsafe": contract.is_unsafe,
         "receiver": contract.owner, "static": contract.is_static,
         "invocation_mode": format!("{:?}", contract.exact_invocation_mode),
