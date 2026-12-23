@@ -195,7 +195,16 @@ pub(crate) fn resolve<'config>(
         ConsumerExecutable::Buildable {
             dependency, tool, ..
         } => {
-            let (manifest, selection) = buildable_manifest(owner, &config.name, dependency, tool)?;
+            let (manifest, mut selection) =
+                buildable_manifest(owner, &config.name, dependency, tool)?;
+            if config.declarations_specified
+                && matches!(
+                    selection,
+                    ConsumerSelection::Annotated { .. } | ConsumerSelection::Files
+                )
+            {
+                selection = ConsumerSelection::Exact;
+            }
             Ok(ResolvedTool::Buildable {
                 dependency,
                 tool,

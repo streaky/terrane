@@ -699,11 +699,9 @@ tool = "example/provider::generate"
     );
 }
 
-#[test]
-fn annotated_export_discovers_root_and_reachable_signatures() {
-    let fixture = Fixture::new();
+fn write_annotated_provider(fixture: &Fixture) {
     write_editor_tool_provider(
-        &fixture,
+        fixture,
         r#"namespace editor-tool
 from /core/build/consumer import at, emit-source, get, read-request, text
 from /core/documents import document-value, make-document-none
@@ -721,17 +719,26 @@ function main;
     request = read-request;
     roots = get; request, 'roots'
     declarations = get; request, 'declarations'
+    if roots.kind == 'none'
+        if (declarations.length;) == 2 and (text; (get; (at; declarations, 0), 'identity')) == '/consumer-app::child' and (text; (get; (at; declarations, 1), 'identity')) == '/consumer-app::model'
+            emit-source; 'answer', "namespace generated/result\npublic function answer int;\n    return 42\n"
+        else
+            emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'unexpected exact selection'\n"
+        return
     mount = find; declarations, '/consumer-app::server::mount'
     endpoint = find; declarations, '/consumer-app::router::handle'
     model = find; declarations, '/consumer-app::model'
     child = find; declarations, '/consumer-app::child'
+    described = find; declarations, '/consumer-app::described'
+    hidden = find; declarations, '/consumer-app::hidden'
+    opaque = find; declarations, '/consumer-app::opaque'
     mount-result = get; (get; mount, 'signature'), 'result_shape'
     signature = get; endpoint, 'signature'
     parameter = at; (get; signature, 'parameters'), 0
     result = get; signature, 'result_shape'
     field = at; (get; model, 'fields'), 0
     child-field = at; (get; child, 'fields'), 0
-    if (roots.length;) == 1 and (text; (at; roots, 0)) == '/consumer-app::server' and (text; (get; mount-result, 'identity')) == '/consumer-app::router' and (text; (get; parameter, 'name')) == 'input' and (text; (get; (get; parameter, 'type_shape'), 'identity')) == '/consumer-app::model' and (text; (get; result, 'identity')) == '/consumer-app::model' and (text; (get; field, 'name')) == 'nested' and (text; (get; (get; (get; field, 'type_shape'), 'element'), 'identity')) == '/consumer-app::child' and (text; (get; child-field, 'name')) == 'value'
+    if (roots.length;) == 1 and (text; (at; roots, 0)) == '/consumer-app::server' and (text; (get; mount-result, 'identity')) == '/consumer-app::router' and (text; (get; parameter, 'name')) == 'input' and (text; (get; (get; parameter, 'type_shape'), 'identity')) == '/consumer-app::model' and (text; (get; result, 'identity')) == '/consumer-app::model' and (text; (get; field, 'name')) == 'nested' and (text; (get; (get; (get; field, 'type_shape'), 'element'), 'identity')) == '/consumer-app::child' and (text; (get; child-field, 'name')) == 'value' and (text; (get; described, 'identity')) == '/consumer-app::described' and hidden.kind == 'none' and opaque.kind == 'none'
         emit-source; 'answer', "namespace generated/result\npublic function answer int;\n    return 41\n"
     else
         emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'unexpected selection'\n"
@@ -750,12 +757,14 @@ selection = "annotated"
 root-annotation = "/example/provider::root"
 branch-annotations = ["/example/provider::branch"]
 member-annotations = ["/example/provider::member"]
+descriptor-annotations = ["/example/provider::response"]
+opaque-types = ["/consumer-app::opaque"]
 "#,
     );
     fixture.write(
         "provider/src/main.trn",
-        r#"namespace example/provider
-from /core/annotations import annotation, annotation-target
+        r"namespace example/provider
+from /core/annotations import annotation, annotation-target, descriptor
 from /core/collections import list
 @[annotation; targets = (list; (instance annotation-target::class;))]
 public class root
@@ -763,8 +772,23 @@ public class root
 public class branch
 @[annotation; targets = (list; (instance annotation-target::callable;))]
 public class member
-"#,
+@[annotation; targets = (list; (instance annotation-target::callable;))]
+public class response
+    target descriptor
+
+    function construct; target descriptor
+        this.target = target
+
+@[root;]
+public class dependency-root
+",
     );
+}
+
+#[test]
+fn annotated_export_discovers_root_and_reachable_signatures() {
+    let fixture = Fixture::new();
+    write_annotated_provider(&fixture);
     fixture.write(
         "app/package.toml",
         r#"package = "consumer-app"
@@ -776,10 +800,8 @@ path = "../provider"
 tool = "example/provider::generate"
 "#,
     );
-    fixture.write(
-        "app/src/main.trn",
-        r#"namespace consumer-app
-from /example/provider import root, branch, member
+    let source = r"namespace consumer-app
+from /example/provider import root, branch, member, response
 from /generated/result import answer
 
 @[root;]
@@ -789,17 +811,25 @@ public class server
         return instance router;
 public class router
     @[member;]
+    @[response; target = described]
     public function handle model; input model
         return input
 public class model
     nested child|none = none
+    boundary opaque|none = none
 public class child
+    value int = 0
+public class opaque
+    hidden hidden|none = none
+public class hidden
+    value int = 0
+public class described
     value int = 0
 function main;
     print; (answer;)
 main
-"#,
-    );
+";
+    fixture.write("app/src/main.trn", source);
 
     compile_package(&fixture.caller()).expect("annotated consumer discovers the reachable graph");
     let generated =
@@ -807,6 +837,36 @@ main
     assert_eq!(
         generated,
         "namespace generated/result\npublic function answer int;\n    return 41\n"
+    );
+
+    fixture.write("app/src/main.trn", &source.replace("@[root;]\n", ""));
+    let failure =
+        compile_package(&fixture.caller()).expect_err("the dependency cannot supply the root");
+    assert!(
+        failure
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("no application-owned class")),
+        "{failure:?}"
+    );
+
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.generate]
+tool = "example/provider::generate"
+declarations = ["/consumer-app::child", "/consumer-app::model"]
+"#,
+    );
+    compile_package(&fixture.caller()).expect("explicit annotated selection needs no root");
+    let generated =
+        fs::read_to_string(fixture.0.join("app/.trn/generated/generate/answer.trn")).unwrap();
+    assert_eq!(
+        generated,
+        "namespace generated/result\npublic function answer int;\n    return 42\n"
     );
 }
 
@@ -838,6 +898,83 @@ tool = "example/provider::generate"
             .contains("consumer `generate` requires non-empty declaration identities")),
         "{failure:?}"
     );
+}
+
+#[test]
+fn invalid_consumer_configs_precede_analysis_and_execution() {
+    let fixture = Fixture::new();
+    write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\nmain\n");
+    fixture.write(
+        "app/src/main.trn",
+        "namespace consumer-app\npublic function broken missing-type;\n    return none\n",
+    );
+    for (selection, root, expected) in [
+        ("exact", "", "requires non-empty declaration identities"),
+        (
+            "class-graph",
+            "",
+            "requires non-empty declaration identities",
+        ),
+        (
+            "exact",
+            "root = \"/consumer-app::broken\"\n",
+            "may specify `root` only for automatic annotated selection",
+        ),
+    ] {
+        fixture.write(
+            "provider/package.toml",
+            &format!(
+                "package = \"example/provider\"\nartifact = \"library\"\n[namespaces]\n\"example/provider\" = \"src\"\n[consumer-tools.generate]\npath = \"consumer/package.toml\"\nselection = \"{selection}\"\n"
+            ),
+        );
+        fixture.write(
+            "app/package.toml",
+            &format!(
+                "package = \"consumer-app\"\n[namespaces]\nconsumer-app = \"src\"\n[terrane-dependencies.example.provider]\npath = \"../provider\"\n[consumers.generate]\ntool = \"example/provider::generate\"\n{root}"
+            ),
+        );
+        let failure = compile_package(&fixture.caller()).expect_err("invalid config fails first");
+        assert!(
+            failure
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains(expected)),
+            "{selection}: {failure:?}"
+        );
+        assert!(
+            !failure
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("missing-type")),
+            "{failure:?}"
+        );
+    }
+
+    fixture.write(
+        "app/src/main.trn",
+        "namespace consumer-app\nfunction main;\nmain\n",
+    );
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.earlier]
+command = "/bin/sh"
+args = ["-c", """cat >/dev/null; touch ran; printf '%s' '{"format":1,"generated_sources":[],"diagnostics":[]}'"""]
+declarations = ["/consumer-app::main"]
+[consumers.later]
+tool = "example/provider::generate"
+"#,
+    );
+    let failure = compile_package(&fixture.caller()).expect_err("later invalid config fails");
+    assert!(
+        failure.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("requires non-empty declaration identities")),
+        "{failure:?}"
+    );
+    assert!(!fixture.0.join("app/ran").exists(), "earlier consumer ran");
 }
 
 fn editor_fixture() -> (Fixture, &'static str) {

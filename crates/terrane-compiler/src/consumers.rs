@@ -178,14 +178,9 @@ impl<'a> ConsumerPlan<'a> {
     }
 
     pub(crate) fn needs_declarations(&self) -> bool {
-        self.package
-            .consumer_configs
+        self.tools
             .iter()
-            .zip(&self.tools)
-            .any(|(config, tool)| {
-                config.declarations_specified
-                    || !matches!(tool.selection(), ConsumerSelection::Files)
-            })
+            .any(|tool| !matches!(tool.selection(), ConsumerSelection::Files))
     }
 
     pub(crate) fn prepare(
@@ -210,53 +205,11 @@ fn run(
     let fallback = fallback_span(package);
     let mut generated = Vec::new();
     let mut manifests = Manifests::new();
-    let mut generated_identities = std::collections::BTreeSet::new();
     for (config, tool) in package.consumer_configs.iter().zip(&plan.tools) {
         let time = |phase| Timing::start(phase, &package.identity, Some(&config.name));
-        let export_selection = tool.selection();
-        if !config.declarations_specified
-            && matches!(
-                &config.executable,
-                crate::package::ConsumerExecutable::Buildable { .. }
-            )
-            && matches!(
-                export_selection,
-                ConsumerSelection::Exact | ConsumerSelection::ClassGraph
-            )
-        {
-            return Err(failure(
-                package,
-                fallback,
-                format!(
-                    "consumer `{}` requires non-empty declaration identities for this tool",
-                    config.name
-                ),
-            ));
-        }
-        if config.root.is_some()
-            && (config.declarations_specified
-                || !matches!(export_selection, ConsumerSelection::Annotated { .. }))
-        {
-            return Err(failure(
-                package,
-                fallback,
-                format!(
-                    "consumer `{}` may specify `root` only for automatic annotated selection",
-                    config.name
-                ),
-            ));
-        }
-        let selection = if config.declarations_specified
-            && matches!(
-                export_selection,
-                ConsumerSelection::Annotated { .. } | ConsumerSelection::Files
-            ) {
-            &ConsumerSelection::Exact
-        } else {
-            export_selection
-        };
         let selection_timing = time("consumer_selection");
-        let selected = prepare_declarations(package, declarations, config, selection, fallback)?;
+        let selected =
+            prepare_declarations(package, declarations, config, tool.selection(), fallback)?;
         selection_timing.finish("ok");
         let executable_timing = time("consumer_tool_executable");
         let executable = tool.executable_for(package, context)?;
@@ -292,29 +245,9 @@ fn run(
                 &selected.external_sources,
             ));
         }
+        validate_source_identities(package, config, &response.generated_sources, fallback)?;
         let mut entries = BTreeMap::new();
         for source in response.generated_sources {
-            let identity = source.identity();
-            if !valid_generated_identity(identity) {
-                return Err(failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` returned invalid generated-source identity `{}`",
-                        config.name, identity
-                    ),
-                ));
-            }
-            if !generated_identities.insert((config.name.clone(), identity.to_owned())) {
-                return Err(failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` returned duplicate generated-source identity `{}`",
-                        config.name, identity
-                    ),
-                ));
-            }
             let (identity, text, entry) = source
                 .resolve(&mut preparation, &mut bodies, context.persist)
                 .map_err(|identity| {
@@ -344,6 +277,34 @@ fn run(
     Ok((generated, manifests))
 }
 
+fn validate_source_identities(
+    package: &Package,
+    config: &ConsumerConfig,
+    sources: &[GeneratedSource],
+    fallback: Span,
+) -> Result<(), crate::CompilationFailure> {
+    let mut seen = std::collections::BTreeSet::new();
+    for source in sources {
+        let identity = source.identity();
+        let reason = if !valid_generated_identity(identity) {
+            "invalid"
+        } else if !seen.insert(identity) {
+            "duplicate"
+        } else {
+            continue;
+        };
+        return Err(failure(
+            package,
+            fallback,
+            format!(
+                "consumer `{}` returned {reason} generated-source identity `{identity}`",
+                config.name
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn resolve_consumer_tool<'a>(
     package: &Package,
     config: &'a ConsumerConfig,
@@ -365,6 +326,28 @@ fn resolve_consumer_tool<'a>(
         ));
     }
     let tool = crate::consumer_tools::resolve(package, config)?;
+    let invalid = |reason: &str| {
+        failure(
+            package,
+            fallback,
+            format!("consumer `{}` {reason}", config.name),
+        )
+    };
+    if config.root.is_some() && !matches!(tool.selection(), ConsumerSelection::Annotated { .. }) {
+        return Err(invalid(
+            "may specify `root` only for automatic annotated selection",
+        ));
+    }
+    if !config.declarations_specified
+        && matches!(
+            tool.selection(),
+            ConsumerSelection::Exact | ConsumerSelection::ClassGraph
+        )
+    {
+        return Err(invalid(
+            "requires non-empty declaration identities for this tool",
+        ));
+    }
     timing.finish("ok");
     Ok(tool)
 }
@@ -543,6 +526,7 @@ fn execute_consumer(
     });
     Ok(response)
 }
+
 fn prepare_declarations<'a>(
     package: &Package,
     declarations: &'a [DeclarationMetadata],
@@ -557,12 +541,7 @@ fn prepare_declarations<'a>(
             format!("consumer `{}` {message}", config.name),
         )
     };
-    let mut roots = std::collections::BTreeSet::new();
-    for identity in &config.declarations {
-        if !roots.insert(identity.as_str()) {
-            return Err(issue(format!("repeats declaration selector `{identity}`")));
-        }
-    }
+    let roots = config.declarations.iter().map(String::as_str).collect();
     let mut external_sources = ExternalSources::new();
     let mut next_external_file = u32::MAX;
     let interfaces = config
@@ -616,35 +595,18 @@ fn prepare_declarations<'a>(
         }),
     }
     .map_err(issue)?;
-    let class_graph = matches!(
-        selection,
-        ConsumerSelection::ClassGraph | ConsumerSelection::Annotated { .. }
-    );
-    let annotated = matches!(selection, ConsumerSelection::Annotated { .. });
-    let external_field = |field: &serde_json::Value| {
-        graph::field_origin(field)
-            .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
-    };
     let records = selected
         .into_iter()
         .map(|(group, index)| {
-            let record = if group == 0 {
-                &declarations[index]
+            if group == 0 {
+                let mut record = Cow::Borrowed(&declarations[index]);
+                narrow_fields(package, selection, &mut record, group);
+                Ok(record)
             } else {
-                &interfaces[group - 1].declarations[index]
-            };
-            if group != 0 {
                 let interface = &interfaces[group - 1];
-                let mut record = record.clone();
-                if annotated {
-                    record.fields.retain_mut(|field| {
-                        field["static"].as_bool() != Some(true)
-                            && DeclarationMetadata::narrow_exported_field(field)
-                    });
-                } else if class_graph {
-                    record.narrow_exported_fields();
-                }
-                rebase_declaration(record, &interface.remap, &mut external_sources)
+                let mut record = Cow::Borrowed(&interface.declarations[index]);
+                narrow_fields(package, selection, &mut record, group);
+                rebase_declaration(record.into_owned(), &interface.remap, &mut external_sources)
                     .map(Cow::Owned)
                     .map_err(|message| {
                         issue(format!(
@@ -652,25 +614,6 @@ fn prepare_declarations<'a>(
                             interface.path.display()
                         ))
                     })
-            } else if annotated && !record.fields.is_empty() {
-                let mut record = record.clone();
-                record.fields.retain_mut(|field| {
-                    field["static"].as_bool() != Some(true)
-                        && DeclarationMetadata::narrow_exported_field(field)
-                });
-                Ok(Cow::Owned(record))
-            } else if class_graph && package.library_source_ids.contains(&record.span.file) {
-                let mut record = record.clone();
-                record.narrow_exported_fields();
-                Ok(Cow::Owned(record))
-            } else if class_graph && record.fields.iter().any(external_field) {
-                let mut record = record.clone();
-                record.fields.retain_mut(|field| {
-                    !external_field(field) || DeclarationMetadata::narrow_exported_field(field)
-                });
-                Ok(Cow::Owned(record))
-            } else {
-                Ok(Cow::Borrowed(&declarations[index]))
             }
         })
         .collect::<Result<_, _>>()?;
@@ -679,6 +622,38 @@ fn prepare_declarations<'a>(
         roots: request_roots,
         external_sources,
     })
+}
+
+fn narrow_fields(
+    package: &Package,
+    selection: &ConsumerSelection,
+    record: &mut Cow<'_, DeclarationMetadata>,
+    group: usize,
+) {
+    if record.fields.is_empty() {
+        return;
+    }
+    let external_field = |field: &serde_json::Value| {
+        DeclarationMetadata::member_origin(field)
+            .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
+    };
+    match selection {
+        ConsumerSelection::Annotated { .. } => record.to_mut().fields.retain_mut(|field| {
+            field["static"].as_bool() != Some(true)
+                && DeclarationMetadata::narrow_exported_field(field)
+        }),
+        ConsumerSelection::ClassGraph
+            if group != 0 || package.library_source_ids.contains(&record.span.file) =>
+        {
+            record.to_mut().narrow_exported_fields();
+        }
+        ConsumerSelection::ClassGraph if record.fields.iter().any(external_field) => {
+            record.to_mut().fields.retain_mut(|field| {
+                !external_field(field) || DeclarationMetadata::narrow_exported_field(field)
+            });
+        }
+        _ => {}
+    }
 }
 
 type Selection = (usize, usize);

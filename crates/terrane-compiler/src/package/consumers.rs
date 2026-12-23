@@ -4,11 +4,42 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-fn declarations_ok(declarations: &[String]) -> bool {
-    !declarations.is_empty()
-        && declarations
-            .iter()
-            .all(|identity| !identity.trim().is_empty())
+
+fn consumer_root(
+    fields: &toml::Table,
+    declarations: &[String],
+    executable: &ConsumerExecutable,
+) -> Result<Option<String>, String> {
+    let command = matches!(executable, ConsumerExecutable::Command { .. });
+    if let Some(root) = fields.get("root") {
+        let root = root
+            .as_str()
+            .filter(|root| canonical_declaration_identity(root))
+            .ok_or("field `root` must be a canonical absolute declaration identity")?;
+        if fields.contains_key("declarations") {
+            return Err("cannot specify both `root` and `declarations`".into());
+        }
+        if command {
+            return Err("may specify `root` only for automatic annotated selection".into());
+        }
+        return Ok(Some(root.to_owned()));
+    }
+    if command || fields.contains_key("declarations") {
+        if declarations.is_empty()
+            || declarations
+                .iter()
+                .any(|identity| identity.trim().is_empty())
+        {
+            return Err("requires non-empty declaration identities".into());
+        }
+        let mut seen = BTreeSet::new();
+        for identity in declarations {
+            if !seen.insert(identity) {
+                return Err(format!("repeats declaration selector `{identity}`"));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn canonical_declaration_identity(identity: &str) -> bool {
@@ -206,66 +237,23 @@ pub(super) fn parse_consumers(
             ));
             continue;
         };
-        let arguments = consumer_string_array(
-            manifest_path,
-            text,
-            name,
-            "args",
-            fields.get("args"),
-            errors,
-        );
-        let declarations = consumer_string_array(
-            manifest_path,
-            text,
-            name,
-            "declarations",
-            fields.get("declarations"),
-            errors,
-        );
-        let interfaces = consumer_string_array(
-            manifest_path,
-            text,
-            name,
-            "interfaces",
-            fields.get("interfaces"),
-            errors,
-        )
-        .into_iter()
-        .map(PathBuf::from)
-        .collect::<Vec<_>>();
-        let root = match fields.get("root") {
-            None => None,
-            Some(toml::Value::String(root)) if canonical_declaration_identity(root) => {
-                Some(root.clone())
-            }
-            Some(_) => {
-                errors.push(manifest_error(manifest_path, text,
-                    format!("consumer `{name}` field `root` must be a canonical absolute declaration identity"), Some(name)));
-                continue;
-            }
+        let mut strings = |field| {
+            consumer_string_array(manifest_path, text, name, field, fields.get(field), errors)
         };
-        if root.is_some() && fields.contains_key("declarations") {
-            errors.push(manifest_error(
-                manifest_path,
-                text,
-                format!("consumer `{name}` cannot specify both `root` and `declarations`"),
-                Some(name),
-            ));
-            continue;
-        }
-        let executable = parse_executable(fields, arguments).and_then(|executable| {
-            if fields.contains_key("declarations") && !declarations_ok(&declarations) {
-                Err("requires non-empty declaration identities")
-            } else if !fields.contains_key("declarations")
-                && matches!(executable, ConsumerExecutable::Command { .. })
-            {
-                Err("requires non-empty declaration identities")
-            } else {
-                Ok(executable)
-            }
-        });
-        let executable = match executable {
-            Ok(executable) => executable,
+        let arguments = strings("args");
+        let declarations = strings("declarations");
+        let interfaces = strings("interfaces")
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let parsed = parse_executable(fields, arguments)
+            .map_err(str::to_owned)
+            .and_then(|executable| {
+                let root = consumer_root(fields, &declarations, &executable)?;
+                Ok((executable, root))
+            });
+        let (executable, root) = match parsed {
+            Ok(parsed) => parsed,
             Err(message) => {
                 errors.push(manifest_error(
                     manifest_path,

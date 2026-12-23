@@ -270,3 +270,11 @@ The language server keeps the signature label but omits the parameter list when 
 **Change:** Follow the [installation steps](../README.md#quick-start) on the host running the extension. Remove settings pointing inside an older VSIX. Leave `terrane.server.path` empty to use the installed server on `PATH`, or select its absolute path. Keep a working development override; relative paths require a trusted single-folder workspace.
 
 **Verify:** Reload the window and open a `.trn` file. Go to Definition should reach an imported declaration. If the executable is missing, check the [extension host's search path](../manual/reference/records/tooling/editor-support.yaml), not just your local terminal.
+
+### 2026-12-23 — Check automatic consumer selection
+
+**`automatic-consumer-selection` · Behaviour review; optional cleanup.** Find `[consumer-tools.<name>]` exports with `selection = "annotated"` or `"files"` and their `[consumers.<id>]` callers. Existing non-empty `declarations` still select exactly the listed records for these exports. Remove an anchor such as `declarations = ["/app::main"]` only to opt into the export's automatic behaviour. Keep it for direct commands and exact tools; `class-graph` still requires class roots.
+
+**Change:** For automatic discovery, mark the application class and use `root = "/app::server"` instead of `declarations` to disambiguate it. If `S2060` names an inherited handler, override and annotate it on the receiving class; unmarked overrides hide the annotation. Give a branch a result containing a concrete class rather than only an interface or scalar. Regenerate old declaration interfaces when requested. Branch parameters and classes used as both routers and models can now bring additional fields into the request; check the generated schema.
+
+**Verify:** Check the generated inventory and a real invocation, including a nested handler or model. File-only generation can supply types for authored signatures only when no consumer needs an initial declaration pass. See [build-time tools](../manual/reference/records/tooling/build-time-tools.yaml) and the [consumer tool fixtures](../crates/terrane-compiler/tests/consumer_tools.rs).

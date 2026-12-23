@@ -282,8 +282,26 @@ impl SemanticPackage {
                 right.span.end,
             ))
         });
+        let exported_methods: BTreeSet<_> = declarations
+            .iter()
+            .filter(|record| {
+                record.kind == DeclarationKind::Callable && !record.annotations.is_empty()
+            })
+            .map(|record| (record.span.file, record.span.start, record.span.end))
+            .collect();
         for declaration in &mut declarations {
             declaration.narrow_exported_fields();
+            if let Some(links) = declaration
+                .contracts
+                .get_mut("inherited_methods")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                // A public receiver must not export origins from a private owner.
+                links.retain(|link| {
+                    DeclarationMetadata::member_origin(link)
+                        .is_some_and(|origin| exported_methods.contains(&origin))
+                });
+            }
         }
         let mut sources = BTreeMap::new();
         for declaration in &declarations {
@@ -2047,6 +2065,15 @@ pub struct DeclarationMetadata {
 }
 
 impl DeclarationMetadata {
+    pub(crate) fn member_origin(member: &serde_json::Value) -> Option<(u32, usize, usize)> {
+        let origin = &member["origin"];
+        Some((
+            u32::try_from(origin["file"].as_u64()?).ok()?,
+            usize::try_from(origin["start"].as_u64()?).ok()?,
+            usize::try_from(origin["end"].as_u64()?).ok()?,
+        ))
+    }
+
     pub(crate) fn narrow_exported_fields(&mut self) {
         self.fields.retain_mut(Self::narrow_exported_field);
     }

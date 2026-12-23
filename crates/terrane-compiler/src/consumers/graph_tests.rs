@@ -20,10 +20,10 @@ fn request(
     package: &Package,
     declarations: &[DeclarationMetadata],
     config: &ConsumerConfig,
-    mode: ConsumerSelection,
+    mode: &ConsumerSelection,
 ) -> Vec<u8> {
     let selected =
-        prepare_declarations(package, declarations, config, &mode, fallback_span(package)).unwrap();
+        prepare_declarations(package, declarations, config, mode, fallback_span(package)).unwrap();
     consumer_input(package, config, &selected, None, MAX_INPUT).unwrap()
 }
 
@@ -67,11 +67,11 @@ fn class_graph_follows_fields_not_signatures() {
     let mut records: Vec<_> = semantic.declarations().cloned().collect();
     let roots = ["/graph-app::second", "/graph-app::root"];
     let config = config(&roots);
-    let bytes = request(&package, &records, &config, ConsumerSelection::ClassGraph);
+    let bytes = request(&package, &records, &config, &ConsumerSelection::ClassGraph);
     records.reverse();
     assert_eq!(
         bytes,
-        request(&package, &records, &config, ConsumerSelection::ClassGraph),
+        request(&package, &records, &config, &ConsumerSelection::ClassGraph),
         "inventory order does not affect the request"
     );
     let graph: Value = serde_json::from_slice(&bytes).unwrap();
@@ -112,7 +112,7 @@ fn class_graph_follows_fields_not_signatures() {
         &package,
         &records,
         &config,
-        ConsumerSelection::Exact,
+        &ConsumerSelection::Exact,
     ))
     .unwrap();
     assert!(exact.get("roots").is_none());
@@ -155,7 +155,7 @@ fn class_graph_keeps_effective_field_origins() {
         &package,
         &records,
         &config(&["/graph-owners::root"]),
-        ConsumerSelection::ClassGraph,
+        &ConsumerSelection::ClassGraph,
     ))
     .unwrap();
     let declarations = graph["declarations"].as_array().unwrap();
@@ -205,7 +205,7 @@ fn class_graph_does_not_follow_other_shapes() {
         &package,
         &records,
         &config(&["/graph-other::root"]),
-        ConsumerSelection::ClassGraph,
+        &ConsumerSelection::ClassGraph,
     ))
     .unwrap();
     let declarations = graph["declarations"].as_array().unwrap();
@@ -257,7 +257,7 @@ fn class_graph_hides_private_dependency_members() {
         &package,
         &records,
         &config(&["/graph-library::root"]),
-        ConsumerSelection::ClassGraph,
+        &ConsumerSelection::ClassGraph,
     ))
     .unwrap();
     let declarations = graph["declarations"].as_array().unwrap();
@@ -275,8 +275,6 @@ fn class_graph_hides_private_dependency_members() {
 
 #[test]
 fn class_graph_rebases_interface_fields() {
-    use sha2::Digest as _;
-
     let published_source = concat!(
         "namespace published\n",
         "public class root\n",
@@ -320,12 +318,7 @@ fn class_graph_rebases_interface_fields() {
             field.as_object_mut().unwrap().remove("type_shape");
         }
     }
-    interface.fingerprint.clear();
-    interface.fingerprint = format!(
-        "{:x}",
-        sha2::Sha256::digest(serde_json::to_vec(&interface).unwrap())
-    );
-    fs::write(&config.interfaces[0], interface.to_json().unwrap()).unwrap();
+    write_interface(&config.interfaces[0], &mut interface);
     let failure = prepare_declarations(
         &package,
         &[],
@@ -340,7 +333,8 @@ fn class_graph_rebases_interface_fields() {
             .contains("`/published::root::child`; regenerate")
     );
     let exact: Value =
-        serde_json::from_slice(&request(&package, &[], &config, ConsumerSelection::Exact)).unwrap();
+        serde_json::from_slice(&request(&package, &[], &config, &ConsumerSelection::Exact))
+            .unwrap();
     assert_eq!(exact["declarations"][0]["identity"], "/published::root");
     fs::remove_dir_all(root).unwrap();
 }
@@ -377,14 +371,26 @@ fn annotated_graph_follows_mounts_and_models() {
         "annotated.trn",
         concat!(
             "namespace annotated\n",
+            "from /core/collections import list\n",
             "public class root\n",
-            "    public function mount int;\n",
-            "        return 1\n",
+            "    public function mount router; input branch-model\n",
+            "        return instance router;\n",
+            "    public function show router;\n",
+            "        return instance router;\n",
+            "    public function both dual;\n",
+            "        return instance dual;\n",
             "    public function ignored int;\n",
             "        return 1\n",
             "public class router\n",
-            "    public function endpoint int; input int\n",
+            "    config settings|none = none\n",
+            "    public function endpoint list of model; input parameter-model\n",
+            "        return list;\n",
+            "public class dual\n",
+            "    flag int = 0\n",
+            "    public function read int;\n",
             "        return 1\n",
+            "public class settings\n",
+            "    value int = 0\n",
             "public class unmounted\n",
             "    public function endpoint int;\n",
             "        return 1\n",
@@ -395,6 +401,8 @@ fn annotated_graph_follows_mounts_and_models() {
             "    value int = 0\n",
             "public class opaque\n",
             "    hidden int = 0\n",
+            "public class branch-model\n",
+            "    value int = 0\n",
             "public class parameter-model\n",
             "    value int = 0\n",
             "public class described\n",
@@ -410,10 +418,13 @@ fn annotated_graph_follows_mounts_and_models() {
     for record in &mut records {
         match record.identity.as_str() {
             "/annotated::root" => mark(record, "/marks::root", Value::None),
-            "/annotated::root::mount" => {
+            "/annotated::root::mount" => mark(record, "/marks::branch", Value::None),
+            "/annotated::root::show" | "/annotated::dual::read" => {
+                mark(record, "/marks::member", Value::None);
+            }
+            "/annotated::root::both" => {
                 mark(record, "/marks::branch", Value::None);
-                record.signature.as_mut().unwrap()["result_shape"] =
-                    json!({"kind":"class","identity":"/annotated::router"});
+                mark(record, "/marks::member", Value::None);
             }
             "/annotated::router::endpoint" => {
                 mark(record, "/marks::member", Value::None);
@@ -425,10 +436,6 @@ fn annotated_graph_follows_mounts_and_models() {
                         Value::Descriptor("/annotated::described".into()),
                     ]),
                 );
-                let signature = record.signature.as_mut().unwrap();
-                signature["result_shape"] = json!({"kind":"list","element":{"kind":"class","identity":"/annotated::model"}});
-                signature["parameters"][0]["type_shape"] =
-                    json!({"kind":"class","identity":"/annotated::parameter-model"});
             }
             "/annotated::unmounted::endpoint" => mark(record, "/marks::member", Value::None),
             _ => {}
@@ -436,13 +443,17 @@ fn annotated_graph_follows_mounts_and_models() {
     }
     let mut config = config(&[]);
     config.declarations_specified = false;
-    let bytes = request(&package, &records, &config, annotated_selection());
+    let bytes = request(&package, &records, &config, &annotated_selection());
     records.reverse();
     assert_eq!(
         bytes,
-        request(&package, &records, &config, annotated_selection())
+        request(&package, &records, &config, &annotated_selection())
     );
-    let graph: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_annotated_graph(&bytes);
+}
+
+fn assert_annotated_graph(bytes: &[u8]) {
+    let graph: serde_json::Value = serde_json::from_slice(bytes).unwrap();
     let identities: Vec<_> = graph["declarations"]
         .as_array()
         .unwrap()
@@ -452,7 +463,16 @@ fn annotated_graph_follows_mounts_and_models() {
     for expected in [
         "/annotated::root",
         "/annotated::root::mount",
+        "/annotated::root::mount::input",
+        "/annotated::root::show",
+        "/annotated::dual::read",
+        "/annotated::dual::flag",
+        "/annotated::root::both",
+        "/annotated::branch-model",
         "/annotated::router",
+        "/annotated::router::config",
+        "/annotated::settings",
+        "/annotated::settings::value",
         "/annotated::router::endpoint",
         "/annotated::router::endpoint::input",
         "/annotated::model",
@@ -475,6 +495,333 @@ fn annotated_graph_follows_mounts_and_models() {
         "/annotated::opaque::hidden",
     ] {
         assert!(!identities.contains(&excluded), "unexpected {excluded}");
+    }
+}
+
+#[test]
+fn annotated_inherited_methods_require_direct_annotations() {
+    let package = Package::implicit(
+        "marks.trn",
+        r"namespace marks
+from /core/annotations import annotation, annotation-target
+from /core/collections import list
+@[annotation; targets = (list; (instance annotation-target::class;))]
+public class root
+@[annotation; targets = (list; (instance annotation-target::callable;))]
+public class member
+public trait shared-routes
+    @[member;]
+    public function from-trait int;
+        return 1
+public class base
+    @[member;]
+    public function from-base int;
+        return 2
+@[root;]
+public class server extends base uses shared-routes
+    @[member;]
+    public function own int;
+        return 3
+@[root;]
+public class via-trait uses shared-routes
+@[root;]
+public class replaced extends base uses shared-routes
+    public function from-base int;
+        return 4
+    @[member;]
+    public function from-trait int;
+        return 5
+"
+        .to_owned(),
+    );
+    let records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    let mut config = config(&[]);
+    config.declarations_specified = false;
+    for (receiver, method) in [
+        ("/marks::server", "/marks::base::from-base"),
+        ("/marks::via-trait", "/marks::shared-routes::from-trait"),
+    ] {
+        config.root = Some(receiver.into());
+        let errors = prepare_declarations(
+            &package,
+            &records,
+            &config,
+            &annotated_selection(),
+            fallback_span(&package),
+        )
+        .unwrap_err();
+        let message = &errors[0].message;
+        assert!(
+            message.contains(receiver) && message.contains(method),
+            "{message}"
+        );
+    }
+    config.root = Some("/marks::replaced".into());
+    let selected = prepare_declarations(
+        &package,
+        &records,
+        &config,
+        &annotated_selection(),
+        fallback_span(&package),
+    )
+    .unwrap();
+    assert_eq!(
+        selected
+            .records
+            .iter()
+            .map(|record| record.identity.as_str())
+            .collect::<Vec<_>>(),
+        ["/marks::replaced", "/marks::replaced::from-trait"]
+    );
+}
+
+#[test]
+fn annotated_branch_requires_class_result() {
+    use crate::semantics::CompileTimeValue;
+
+    let package = Package::implicit(
+        "branches.trn",
+        concat!(
+            "namespace branches\n",
+            "public interface contract\n",
+            "public class root\n",
+            "    public function scalar int;\n",
+            "        return 1\n",
+            "    public function abstract-result contract;\n",
+            "        return instance implementation;\n",
+            "public class implementation implements contract\n",
+        )
+        .to_owned(),
+    );
+    let records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .cloned()
+        .collect();
+    let mut config = config(&[]);
+    config.declarations_specified = false;
+    for method in ["scalar", "abstract-result"] {
+        let identity = format!("/branches::root::{method}");
+        let mut records = records.clone();
+        for record in &mut records {
+            if record.identity == "/branches::root" {
+                mark(record, "/marks::root", CompileTimeValue::None);
+            } else if record.identity == identity {
+                mark(record, "/marks::branch", CompileTimeValue::None);
+            }
+        }
+        let errors = prepare_declarations(
+            &package,
+            &records,
+            &config,
+            &annotated_selection(),
+            fallback_span(&package),
+        )
+        .unwrap_err();
+        assert!(errors[0].message.contains(&identity), "{errors:?}");
+        assert!(
+            errors[0].message.contains("no class in its result"),
+            "{errors:?}"
+        );
+    }
+}
+
+fn write_interface(path: &std::path::Path, interface: &mut crate::semantics::DeclarationInterface) {
+    use sha2::Digest as _;
+
+    interface.fingerprint.clear();
+    interface.fingerprint = format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&interface).unwrap())
+    );
+    fs::write(path, interface.to_json().unwrap()).unwrap();
+}
+
+#[test]
+fn annotated_source_free_interface_shapes() {
+    use crate::semantics::CompileTimeValue;
+
+    let source = concat!(
+        "namespace published\n",
+        "from /core/annotations import annotation, annotation-target\n",
+        "from /core/collections import list\n",
+        "@[annotation; targets = (list; (instance annotation-target::callable;))]\n",
+        "public class alternate\n",
+        "public class base\n",
+        "    @[alternate;]\n",
+        "    public function old int;\n",
+        "        return 1\n",
+        "public class router extends base\n",
+        "    public function endpoint model; input model\n",
+        "        return instance model;\n",
+        "public class model\n",
+        "    child leaf|none = none\n",
+        "public class leaf\n",
+        "    value int = 0\n",
+    );
+    let library = Package::implicit("published.trn", source.to_owned());
+    let mut interface = crate::semantics::analyze_declarations(&library)
+        .unwrap()
+        .declaration_interface();
+    for record in &mut interface.declarations {
+        if record.identity == "/published::router::endpoint" {
+            mark(record, "/marks::member", CompileTimeValue::None);
+        }
+    }
+    let (package, records) = mounting_app(source);
+    let (_, root) = super::tests::temporary_package();
+    let path = root.join("published.json");
+    let mut config = config(&[]);
+    config.declarations_specified = false;
+    write_interface(&path, &mut interface);
+    config.interfaces.push(path);
+    let graph: Value = serde_json::from_slice(&request(
+        &package,
+        &records,
+        &config,
+        &annotated_selection(),
+    ))
+    .unwrap();
+    let identities: Vec<_> = graph["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["identity"].as_str().unwrap())
+        .collect();
+    for identity in [
+        "/published::router::endpoint",
+        "/published::model::child",
+        "/published::leaf",
+    ] {
+        assert!(
+            identities.contains(&identity),
+            "missing {identity}: {identities:?}"
+        );
+    }
+    let mut policy = annotated_selection();
+    if let ConsumerSelection::Annotated {
+        member_annotations, ..
+    } = &mut policy
+    {
+        member_annotations.push("/published::alternate".into());
+    }
+    let errors = prepare_declarations(
+        &package,
+        &records,
+        &config,
+        &policy,
+        fallback_span(&package),
+    )
+    .unwrap_err();
+    assert!(
+        errors[0].message.contains("/published::base::old"),
+        "{errors:?}"
+    );
+    assert_missing_interface_shapes(&package, &records, &config, &interface);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn mounting_app(source: &str) -> (Package, Vec<DeclarationMetadata>) {
+    use crate::semantics::CompileTimeValue;
+
+    let mut package = Package::implicit(
+        "app.trn",
+        concat!(
+            "namespace app\n",
+            "from /published import router\n",
+            "public class root\n",
+            "    public function mount router;\n",
+            "        return instance router;\n",
+        )
+        .to_owned(),
+    );
+    package.units.push(crate::package::SourceUnit {
+        relative_path: "published.trn".into(),
+        source: SourceFile::new(12, "published.trn".into(), source.to_owned()),
+        expected_namespace: None,
+        prelude: true,
+        role: SourceRole::Production,
+    });
+    let mut records: Vec<_> = crate::semantics::analyze_declarations(&package)
+        .unwrap()
+        .declarations()
+        .filter(|record| record.identity.starts_with("/app::"))
+        .cloned()
+        .collect();
+    package.units.pop();
+    for record in &mut records {
+        match record.identity.as_str() {
+            "/app::root" => mark(record, "/marks::root", CompileTimeValue::None),
+            "/app::root::mount" => mark(record, "/marks::branch", CompileTimeValue::None),
+            _ => {}
+        }
+    }
+    (package, records)
+}
+
+fn assert_missing_interface_shapes(
+    package: &Package,
+    records: &[DeclarationMetadata],
+    config: &ConsumerConfig,
+    interface: &crate::semantics::DeclarationInterface,
+) {
+    for (shape, expected) in [
+        ("methods", "/published::router"),
+        ("result", "/published::router::endpoint"),
+        ("parameter", "/published::router::endpoint"),
+        ("field", "/published::model::child"),
+    ] {
+        let mut old = interface.clone();
+        for record in &mut old.declarations {
+            if shape == "methods" && record.identity == "/published::router" {
+                record
+                    .contracts
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("inherited_methods");
+            }
+            if record.identity == "/published::router::endpoint" {
+                let signature = record.signature.as_mut().unwrap();
+                match shape {
+                    "result" => {
+                        signature.as_object_mut().unwrap().remove("result_shape");
+                    }
+                    "parameter" => {
+                        signature["parameters"][0]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("type_shape");
+                    }
+                    _ => {}
+                }
+            }
+            if shape == "field" && record.identity == "/published::model" {
+                record.fields[0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("type_shape");
+            }
+        }
+        write_interface(&config.interfaces[0], &mut old);
+        let errors = prepare_declarations(
+            package,
+            records,
+            config,
+            &annotated_selection(),
+            fallback_span(package),
+        )
+        .unwrap_err();
+        assert!(errors[0].message.contains(expected), "{errors:?}");
+        assert!(
+            errors[0]
+                .message
+                .contains("regenerate its declaration interface"),
+            "{errors:?}"
+        );
     }
 }
 
@@ -518,9 +865,13 @@ fn annotated_roots_require_unique_or_explicit_choice() {
     }
     assert!(selection_fails(&records, &config));
     config.root = Some("/roots::second".into());
-    let graph: serde_json::Value =
-        serde_json::from_slice(&request(&package, &records, &config, annotated_selection()))
-            .unwrap();
+    let graph: serde_json::Value = serde_json::from_slice(&request(
+        &package,
+        &records,
+        &config,
+        &annotated_selection(),
+    ))
+    .unwrap();
     let identities: Vec<_> = graph["declarations"]
         .as_array()
         .unwrap()
@@ -550,7 +901,7 @@ fn files_selection_does_not_implicitly_export_declarations() {
         &package,
         &records,
         &config,
-        ConsumerSelection::Files,
+        &ConsumerSelection::Files,
     ))
     .unwrap();
     assert_eq!(input["declarations"], json!([]));
