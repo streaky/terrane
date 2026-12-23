@@ -871,6 +871,61 @@ declarations = ["/consumer-app::child", "/consumer-app::model"]
 }
 
 #[test]
+fn mounted_public_router_diagnoses_a_private_base_handler() {
+    let fixture = Fixture::new();
+    write_annotated_provider(&fixture);
+    fixture.write(
+        "provider/src/routes.trn",
+        r"namespace example/provider
+private class hidden-base
+    @[member;]
+    public function from-hidden int;
+        return 7
+public class hidden-router extends hidden-base
+",
+    );
+    fixture.write(
+        "app/package.toml",
+        r#"package = "consumer-app"
+[namespaces]
+consumer-app = "src"
+[terrane-dependencies.example.provider]
+path = "../provider"
+[consumers.generate]
+tool = "example/provider::generate"
+"#,
+    );
+    fixture.write(
+        "app/src/main.trn",
+        r"namespace consumer-app
+from /example/provider import root, branch, hidden-router
+@[root;]
+public class server
+    @[branch;]
+    public function mount hidden-router;
+        return instance hidden-router;
+function main;
+    router = instance hidden-router;
+    print; (router.from-hidden;)
+main
+",
+    );
+    let errors = compile_package(&fixture.caller()).expect_err("inherited handler must diagnose");
+    let diagnostic = &errors[0];
+    assert_eq!(diagnostic.code.as_ref(), "S2060");
+    assert!(
+        diagnostic
+            .message
+            .contains("/example/provider::hidden-router")
+            && diagnostic.message.contains("inherited annotated method")
+            && !diagnostic.message.contains("hidden-base")
+            && !diagnostic.message.contains("from-hidden")
+            && !diagnostic.message.contains("routes.trn"),
+        "{errors:?}"
+    );
+}
+
+#[test]
 fn legacy_exact_export_rejects_omitted_declarations() {
     let fixture = Fixture::new();
     write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\nmain\n");

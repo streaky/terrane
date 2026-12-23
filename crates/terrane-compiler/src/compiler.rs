@@ -874,11 +874,7 @@ fn consumer_declarations(
     if !package.rust_dependencies.is_empty() {
         *inputs = resolved;
     }
-    Ok(semantic
-        .units
-        .into_iter()
-        .flat_map(|unit| unit.declaration_metadata)
-        .collect())
+    Ok(semantic.into_consumer_declarations(&package.library_source_ids))
 }
 
 /// Rebase only on native inputs observed by the successful resolver, before

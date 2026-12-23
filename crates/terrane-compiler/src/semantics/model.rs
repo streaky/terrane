@@ -230,6 +230,29 @@ impl SemanticPackage {
         })
     }
 
+    pub(crate) fn into_consumer_declarations(
+        self,
+        library_files: &BTreeSet<u32>,
+    ) -> Vec<DeclarationMetadata> {
+        let mut declarations: Vec<_> = self
+            .units
+            .into_iter()
+            .flat_map(|unit| unit.declaration_metadata)
+            .collect();
+        if !library_files.is_empty() {
+            let visibility = InheritanceVisibility::new(
+                &self.namespaces,
+                declarations
+                    .iter()
+                    .filter(|record| library_files.contains(&record.span.file)),
+            );
+            for record in &mut declarations {
+                visibility.narrow(record, |file| library_files.contains(&file));
+            }
+        }
+        declarations
+    }
+
     /// Builds the public source-independent declaration interface.
     #[must_use]
     pub fn declaration_interface(&self) -> DeclarationInterface {
@@ -282,26 +305,14 @@ impl SemanticPackage {
                 right.span.end,
             ))
         });
-        let exported_methods: BTreeSet<_> = declarations
-            .iter()
-            .filter(|record| {
-                record.kind == DeclarationKind::Callable && !record.annotations.is_empty()
-            })
-            .map(|record| (record.span.file, record.span.start, record.span.end))
-            .collect();
+        let visibility = InheritanceVisibility::new(
+            &self.namespaces,
+            self.declarations()
+                .filter(|record| authored_files.contains(&record.span.file)),
+        );
         for declaration in &mut declarations {
             declaration.narrow_exported_fields();
-            if let Some(links) = declaration
-                .contracts
-                .get_mut("inherited_methods")
-                .and_then(serde_json::Value::as_array_mut)
-            {
-                // A public receiver must not export origins from a private owner.
-                links.retain(|link| {
-                    DeclarationMetadata::member_origin(link)
-                        .is_some_and(|origin| exported_methods.contains(&origin))
-                });
-            }
+            visibility.narrow(declaration, |_| true);
         }
         let mut sources = BTreeMap::new();
         for declaration in &declarations {
@@ -2096,6 +2107,98 @@ impl DeclarationMetadata {
             .get("visibility")
             .and_then(serde_json::Value::as_str)
             .is_none_or(|visibility| visibility == "public")
+    }
+}
+
+// An effective public method can be callable even when its declaring class or
+// trait is private. Such a method is not a selectable declaration. Retain only
+// the marker identities needed to check the receiving class against a policy.
+struct InheritanceVisibility<'a> {
+    private_owners: BTreeSet<&'a str>,
+    methods: BTreeMap<(u32, usize, usize), MethodExposure>,
+}
+
+enum MethodExposure {
+    Declaration,
+    Markers(Vec<String>),
+}
+
+impl<'a> InheritanceVisibility<'a> {
+    fn new<'b>(
+        namespaces: &'a BTreeMap<String, Namespace>,
+        records: impl Iterator<Item = &'b DeclarationMetadata>,
+    ) -> Self {
+        let private_owners: BTreeSet<_> = namespaces
+            .values()
+            .flat_map(|namespace| namespace.symbols.values())
+            .filter(|symbol| {
+                matches!(symbol.kind, SymbolKind::Class | SymbolKind::Trait)
+                    && symbol.visibility != Visibility::Public
+            })
+            .map(|symbol| symbol.identity.as_str())
+            .collect();
+        let methods = records
+            .filter(|record| {
+                record.kind == DeclarationKind::Callable
+                    && record.visibility == "public"
+                    && !record.annotations.is_empty()
+            })
+            .map(|record| {
+                let span = &record.span;
+                let exposure = if record
+                    .identity
+                    .rsplit_once("::")
+                    .is_some_and(|(owner, _)| private_owners.contains(owner))
+                {
+                    MethodExposure::Markers(
+                        record
+                            .annotations
+                            .iter()
+                            .map(|annotation| annotation.identity.clone())
+                            .collect(),
+                    )
+                } else {
+                    MethodExposure::Declaration
+                };
+                ((span.file, span.start, span.end), exposure)
+            })
+            .collect();
+        Self {
+            private_owners,
+            methods,
+        }
+    }
+
+    fn narrow(&self, record: &mut DeclarationMetadata, external: impl Fn(u32) -> bool) {
+        if record.kind != DeclarationKind::Class {
+            return;
+        }
+        if external(record.span.file)
+            && record.contracts["base"]
+                .as_str()
+                .is_some_and(|base| self.private_owners.contains(base))
+        {
+            // Keep the derived-class distinction for consumers requiring a plain model.
+            record.contracts["base"] = serde_json::Value::from("<private>");
+        }
+        if let Some(links) = record.contracts["inherited_methods"].as_array_mut() {
+            links.retain_mut(|link| {
+                let Some(origin) = DeclarationMetadata::member_origin(link) else {
+                    return false;
+                };
+                if !external(origin.0) {
+                    return true;
+                }
+                match self.methods.get(&origin) {
+                    Some(MethodExposure::Markers(markers)) => {
+                        *link = serde_json::json!({"annotation_identities": markers});
+                    }
+                    Some(MethodExposure::Declaration) => {}
+                    None => return false,
+                }
+                true
+            });
+        }
     }
 }
 

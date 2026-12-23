@@ -672,7 +672,8 @@ fn annotated_source_free_interface_shapes() {
             mark(record, "/marks::member", CompileTimeValue::None);
         }
     }
-    let (package, records) = mounting_app(source);
+    let (mut package, mut records) = mounting_app(source);
+    remove_library_source(&mut package, &mut records);
     let (_, root) = super::tests::temporary_package();
     let path = root.join("published.json");
     let mut config = config(&[]);
@@ -725,6 +726,12 @@ fn annotated_source_free_interface_shapes() {
     fs::remove_dir_all(root).unwrap();
 }
 
+fn remove_library_source(package: &mut Package, records: &mut Vec<DeclarationMetadata>) {
+    package.units.pop();
+    package.library_source_ids.clear();
+    records.retain(|record| record.identity.starts_with("/app::"));
+}
+
 fn mounting_app(source: &str) -> (Package, Vec<DeclarationMetadata>) {
     use crate::semantics::CompileTimeValue;
 
@@ -746,13 +753,10 @@ fn mounting_app(source: &str) -> (Package, Vec<DeclarationMetadata>) {
         prelude: true,
         role: SourceRole::Production,
     });
-    let mut records: Vec<_> = crate::semantics::analyze_declarations(&package)
+    package.library_source_ids.insert(12);
+    let mut records = crate::semantics::analyze_declarations(&package)
         .unwrap()
-        .declarations()
-        .filter(|record| record.identity.starts_with("/app::"))
-        .cloned()
-        .collect();
-    package.units.pop();
+        .into_consumer_declarations(&package.library_source_ids);
     for record in &mut records {
         match record.identity.as_str() {
             "/app::root" => mark(record, "/marks::root", CompileTimeValue::None),
@@ -761,6 +765,127 @@ fn mounting_app(source: &str) -> (Package, Vec<DeclarationMetadata>) {
         }
     }
     (package, records)
+}
+
+#[test]
+fn annotated_private_owners_keep_only_effective_markers() {
+    let (_, root) = super::tests::temporary_package();
+    let path = root.join("published.json");
+    for (kind, relation) in [("class", "extends"), ("trait", "uses")] {
+        let mut source = format!(
+            r"namespace published
+from /core/annotations import annotation, annotation-target
+from /core/collections import list
+@[annotation; targets = (list; (instance annotation-target::callable;))]
+public class alternate
+    value string = ''
+private {kind} hidden-owner
+    @[alternate; 'hidden payload']
+    public function from-hidden int;
+        return 7
+    @[alternate; 'private helper']
+    private function helper int;
+        return 8
+public class router {relation} hidden-owner
+"
+        );
+        for overridden in [false, true] {
+            if overridden {
+                source.push_str("    public function from-hidden int;\n        return 9\n");
+            }
+            let library = Package::implicit("published.trn", source.clone());
+            let interface = crate::declaration_interface(&library).unwrap();
+            let json = interface.to_json().unwrap();
+            assert!(!json.contains("hidden-owner"), "{json}");
+            assert!(!json.contains("hidden payload") && !json.contains("private helper"));
+            if kind == "class" {
+                let router = interface
+                    .declarations
+                    .iter()
+                    .find(|record| record.identity == "/published::router")
+                    .unwrap();
+                assert_eq!(router.contracts["base"], "<private>");
+            }
+            fs::write(&path, json).unwrap();
+            let mut config = config(&[]);
+            config.declarations_specified = false;
+            let (mut package, mut records) = mounting_app(&source);
+            assert_private_inheritance(&package, &records, &config, overridden);
+            remove_library_source(&mut package, &mut records);
+            config.interfaces.push(path.clone());
+            assert_private_inheritance(&package, &records, &config, overridden);
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_private_inheritance(
+    package: &Package,
+    records: &[DeclarationMetadata],
+    config: &ConsumerConfig,
+    overridden: bool,
+) {
+    // The inherited annotation is unrelated to this policy: selection must
+    // succeed without publishing the hidden declaration or its origin.
+    let bytes = request(package, records, config, &annotated_selection());
+    let request = std::str::from_utf8(&bytes).unwrap();
+    assert!(!request.contains("hidden-owner") && !request.contains("hidden payload"));
+    let graph: Value = serde_json::from_slice(&bytes).unwrap();
+    let router = graph["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|record| record["identity"] == "/published::router")
+        .unwrap();
+    let links = &router["contracts"]["inherited_methods"];
+    if overridden {
+        assert_eq!(links, &json!([]));
+    } else {
+        assert_eq!(
+            links,
+            &json!([{"annotation_identities": ["/published::alternate"]}])
+        );
+    }
+    for branch in [false, true] {
+        let mut policy = annotated_selection();
+        let ConsumerSelection::Annotated {
+            branch_annotations,
+            member_annotations,
+            ..
+        } = &mut policy
+        else {
+            unreachable!()
+        };
+        let markers = if branch {
+            branch_annotations
+        } else {
+            member_annotations
+        };
+        markers.push("/published::alternate".into());
+        let result =
+            prepare_declarations(package, records, config, &policy, fallback_span(package));
+        if overridden {
+            let selected = result.unwrap();
+            assert!(
+                selected
+                    .records
+                    .iter()
+                    .all(|record| !record.identity.ends_with("::from-hidden"))
+            );
+        } else {
+            let errors = result.unwrap_err();
+            assert_eq!(errors[0].code.as_ref(), "S2060");
+            let message = &errors[0].message;
+            assert!(
+                message.contains("/published::router") && message.contains("inherited"),
+                "{message}"
+            );
+            assert!(
+                !message.contains("hidden-owner") && !message.contains("from-hidden"),
+                "{message}"
+            );
+        }
+    }
 }
 
 fn assert_missing_interface_shapes(

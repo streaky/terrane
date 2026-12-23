@@ -132,6 +132,18 @@ fn check_inherited(
             )
         })?;
     for link in inherited {
+        if let Some(markers) = link["annotation_identities"].as_array()
+            && policy
+                .branch_annotations
+                .iter()
+                .chain(policy.member_annotations)
+                .any(|name| markers.iter().any(|marker| marker.as_str() == Some(name)))
+        {
+            return Err(format!(
+                "cannot select inherited annotated method on `{}` from a private owner; declare and annotate the method directly on the receiving class",
+                receiver.identity
+            ));
+        }
         if let Some((file, start, end)) = DeclarationMetadata::member_origin(link)
             && let Some(&(_, offset)) = index.origins.get(&(group, file, start, end))
         {
