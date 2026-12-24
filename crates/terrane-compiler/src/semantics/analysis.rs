@@ -206,6 +206,7 @@ fn new_unit(
         flow_availability: BTreeMap::new(),
         uncertain_reads: std::sync::OnceLock::new(),
         flow_read_bindings: BTreeMap::new(),
+        global_stores: super::diagnostics::GlobalStores::default(),
         async_callable_joined_reads: BTreeMap::new(),
         completion_capture_slots: BTreeSet::new(),
         invocation_scoped_function_results: BTreeMap::new(),
@@ -1358,6 +1359,7 @@ fn validate_final_semantics(
     validate_class_field_initializers(semantic)?;
     validate_constant_reassignment(semantic)?;
     validate_global_definite_assignment(semantic)?;
+    super::diagnostics::index_global_stores(semantic);
     validate_definite_assignment(semantic)?;
     // Preserve source availability errors before checking backend storage support.
     super::bindings::validate_namespace_storage(semantic)?;

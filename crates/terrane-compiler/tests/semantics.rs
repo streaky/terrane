@@ -2551,6 +2551,34 @@ fn namespace_storage_rejects_materialized_objects_but_keeps_scalars_and_locals()
 }
 
 #[test]
+fn namespace_reads_are_independent_of_source_order() {
+    let constants = (
+        "versions.trn",
+        "namespace versions\npublic constant version = 'v1'\npublic constant spare = 'v2'\n",
+    );
+    let consumer = (
+        "app.trn",
+        concat!(
+            "namespace app\n",
+            "from /versions import version as current, spare\n",
+            "function main;\n",
+            "    current\n",
+            "    later\n",
+            "constant later int = 7\n",
+        ),
+    );
+    for sources in [[consumer, constants], [constants, consumer]] {
+        let compilation = terrane_compiler::compile_package(&package(false, &sources)).unwrap();
+        let warnings = compilation
+            .warnings
+            .iter()
+            .map(|warning| (warning.code.as_ref(), warning.message.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(warnings, [("W4001", "binding `spare` is never read")]);
+    }
+}
+
+#[test]
 fn global_reads_follow_updates_without_hiding_unread_locals() {
     for update in [
         "    global calls = 5\n",

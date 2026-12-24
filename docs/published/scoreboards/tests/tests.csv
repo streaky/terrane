@@ -4234,3 +4234,5 @@ id,target,kind,name,active
 4258,unittests src/lib.rs [terrane_compiler],libtest,package::tests::consumer_selection_rejects_invalid_manifest_options,1
 4259,tests/consumer_tools.rs [consumer_tools],libtest,mounted_public_router_diagnoses_a_private_base_handler,1
 4260,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_private_owners_keep_only_effective_markers,1
+4261,tests/semantics.rs [semantics],libtest,namespace_reads_are_independent_of_source_order,1
+4262,tests/package.rs [package],libtest,global_store_warnings_follow_exits_and_calls_before_replacement,1

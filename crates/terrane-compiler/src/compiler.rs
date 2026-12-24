@@ -753,14 +753,21 @@ fn package_entry<'a>(
     Ok((&unit.source, entry_span))
 }
 fn collect_warnings(
+    package: &Package,
     semantic: &crate::SemanticPackage,
     options: CompilerOptions,
 ) -> Vec<Diagnostic> {
-    semantics::warnings(
+    let mut warnings = semantics::warnings(
         semantic,
         options.lint_name_style,
         options.lint_unused_functions,
-    )
+    );
+    warnings.retain(|warning| {
+        warning
+            .primary
+            .is_none_or(|span| !package.library_source_ids.contains(&span.file))
+    });
+    warnings
 }
 fn semantic_requires_unsafe_code(semantic: &crate::SemanticPackage) -> bool {
     fn contains_unsafe_rust(node: &crate::syntax::SyntaxNode) -> bool {
@@ -1047,17 +1054,10 @@ pub(crate) fn compile_analyzed_package(
     let lowering = crate::compilation_progress::start("lowering to Rust", &package.identity);
     let (source, entry_span) = package_entry(semantic, package)?;
     let sources = compilation_sources(semantic, package);
-    let warnings = collect_warnings(semantic, options)
-        .into_iter()
-        .filter(|warning| {
-            let dependency_warning = warning
-                .primary
-                .is_some_and(|span| package.library_source_ids.contains(&span.file));
-            let library_export_warning = package.artifact == crate::package::ArtifactKind::Library
-                && matches!(warning.code.as_ref(), "W4001" | "W4005");
-            !dependency_warning && !library_export_warning
-        })
-        .collect();
+    let mut warnings = collect_warnings(package, semantic, options);
+    if package.artifact == crate::package::ArtifactKind::Library {
+        warnings.retain(|warning| warning.code != "W4005");
+    }
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
     let program = crate::checked_program::CheckedProgram::new(semantic);
     let mut rust_ir = crate::lowering::lower(&program, options.debug_build.enabled())
@@ -1306,7 +1306,7 @@ fn discover_test_tier(
         });
     }
     let (mut semantic, inputs) = analyze_prepared_package(prepared_package, inputs)?;
-    let discovered = discover_cases(&mut semantic, tier, options)?;
+    let discovered = discover_cases(prepared_package, &mut semantic, tier, options)?;
     let snapshot = inputs.and_then(|inputs| {
         if !test_snapshot_is_current(package, &inputs) {
             return None;
@@ -1331,6 +1331,7 @@ fn discover_test_tier(
 }
 
 fn discover_cases(
+    package: &Package,
     semantic: &mut semantics::SemanticPackage,
     tier: TestTier,
     options: CompilerOptions,
@@ -1342,7 +1343,7 @@ fn discover_cases(
         .iter()
         .map(|unit| unit.source.clone())
         .collect();
-    let warnings = collect_warnings(semantic, options);
+    let warnings = collect_warnings(package, semantic, options);
     Ok(TestDiscoverySnapshot {
         cases,
         warnings,
@@ -1535,7 +1536,7 @@ fn lower_test_tier(
             || semantic.units[0].source.clone(),
             |unit| unit.source.clone(),
         );
-    let warnings = collect_warnings(semantic, options);
+    let warnings = collect_warnings(package, semantic, options);
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
     let program = crate::checked_program::CheckedProgram::new(semantic);
     let mut rust_ir =
