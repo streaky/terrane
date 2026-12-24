@@ -127,10 +127,10 @@ impl Executable {
 }
 
 impl ResolvedTool<'_> {
-    pub(crate) fn selection(&self) -> ConsumerSelection {
+    pub(crate) fn selection(&self) -> &ConsumerSelection {
         match self {
-            Self::Command(_) => ConsumerSelection::Exact,
-            Self::Buildable { selection, .. } => *selection,
+            Self::Command(_) => &ConsumerSelection::Exact,
+            Self::Buildable { selection, .. } => selection,
         }
     }
 
@@ -195,7 +195,16 @@ pub(crate) fn resolve<'config>(
         ConsumerExecutable::Buildable {
             dependency, tool, ..
         } => {
-            let (manifest, selection) = buildable_manifest(owner, &config.name, dependency, tool)?;
+            let (manifest, mut selection) =
+                buildable_manifest(owner, &config.name, dependency, tool)?;
+            if config.declarations_specified
+                && matches!(
+                    selection,
+                    ConsumerSelection::Annotated { .. } | ConsumerSelection::Files
+                )
+            {
+                selection = ConsumerSelection::Exact;
+            }
             Ok(ResolvedTool::Buildable {
                 dependency,
                 tool,
@@ -290,7 +299,7 @@ fn buildable_manifest(
             format!("cannot resolve consumer tool manifest: {error}"),
         )
     })?;
-    Ok((manifest, export.selection))
+    Ok((manifest, export.selection.clone()))
 }
 
 fn package_lease(package: &Package) -> Option<&Lease> {

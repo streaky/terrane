@@ -4219,3 +4219,18 @@ id,target,kind,name,active
 4243,unittests src/lib.rs [terrane_language_server],libtest,memory::tests::pressure_preserves_queries_and_reloads_unsaved_buffers,1
 4244,unittests src/lib.rs [terrane_language_server],libtest,memory::tests::spikes_spare_recent_graphs_and_pressure_evicts_one_at_a_time,1
 4245,unittests src/lib.rs [terrane_language_server],libtest,tests::queued_syntax_rejects_replaced_buffers_without_blocking_edits,1
+4246,tests/annotations.rs [annotations],libtest,callable_signatures_preserve_resolved_type_shapes,1
+4247,tests/consumer_tools.rs [consumer_tools],libtest,annotated_export_discovers_root_and_reachable_signatures,1
+4248,tests/consumer_tools.rs [consumer_tools],libtest,file_only_export_accepts_omitted_declarations_and_receives_an_empty_list,1
+4249,tests/consumer_tools.rs [consumer_tools],libtest,invalid_consumer_configs_precede_analysis_and_execution,1
+4250,tests/consumer_tools.rs [consumer_tools],libtest,legacy_exact_export_rejects_omitted_declarations,1
+4251,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_branch_requires_class_result,1
+4252,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_graph_follows_mounts_and_models,1
+4253,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_inherited_methods_require_direct_annotations,1
+4254,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_roots_require_unique_or_explicit_choice,1
+4255,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_source_free_interface_shapes,1
+4256,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::files_selection_does_not_implicitly_export_declarations,1
+4257,unittests src/lib.rs [terrane_compiler],libtest,package::tests::consumer_exports_parse_annotated_and_files_selections,1
+4258,unittests src/lib.rs [terrane_compiler],libtest,package::tests::consumer_selection_rejects_invalid_manifest_options,1
+4259,tests/consumer_tools.rs [consumer_tools],libtest,mounted_public_router_diagnoses_a_private_base_handler,1
+4260,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_private_owners_keep_only_effective_markers,1

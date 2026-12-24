@@ -9,6 +9,7 @@ use crate::package::{ConsumerConfig, ConsumerSelection};
 use crate::semantics::DeclarationMetadata;
 use crate::{Package, SourceFile, SourceRole, source::Span};
 
+mod annotated;
 mod graph;
 #[cfg(test)]
 mod graph_tests;
@@ -21,7 +22,13 @@ const PROTOCOL_FORMAT: u32 = 1;
 type Manifests = BTreeMap<String, Vec<u8>>;
 type SourceBodies = Vec<(String, String)>;
 
-type SelectedRecords<'a> = Vec<Cow<'a, DeclarationMetadata>>;
+#[derive(Debug)]
+struct PreparedDeclarations<'a> {
+    records: Vec<Cow<'a, DeclarationMetadata>>,
+    roots: Option<Cow<'a, [String]>>,
+    external_sources: ExternalSources,
+}
+
 type ExternalSources = std::collections::BTreeMap<u32, (std::path::PathBuf, usize)>;
 
 #[derive(Clone, Copy)]
@@ -152,34 +159,57 @@ struct ConsumerDiagnostic {
     message: String,
 }
 
-pub(crate) fn prepare_generated_sources(
-    package: &Package,
-    declarations: &[crate::semantics::DeclarationMetadata],
-    context: PreparationContext,
-) -> Result<Package, crate::CompilationFailure> {
-    let (sources, manifests) = run(package, declarations, context, MAX_INPUT)?;
-    let mut expanded = package.clone();
-    add_generated_sources(&mut expanded, sources, manifests, context)?;
-    Ok(expanded)
+/// Resolve policy once, before deciding whether a declaration pass is necessary.
+/// In particular a file-only generator may provide types used in authored signatures.
+pub(crate) struct ConsumerPlan<'a> {
+    package: &'a Package,
+    tools: Vec<crate::consumer_tools::ResolvedTool<'a>>,
+}
+
+impl<'a> ConsumerPlan<'a> {
+    pub(crate) fn resolve(package: &'a Package) -> Result<Self, crate::CompilationFailure> {
+        let fallback = fallback_span(package);
+        let tools = package
+            .consumer_configs
+            .iter()
+            .map(|config| resolve_consumer_tool(package, config, fallback))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { package, tools })
+    }
+
+    pub(crate) fn needs_declarations(&self) -> bool {
+        self.tools
+            .iter()
+            .any(|tool| !matches!(tool.selection(), ConsumerSelection::Files))
+    }
+
+    pub(crate) fn prepare(
+        &self,
+        declarations: &[DeclarationMetadata],
+        context: PreparationContext,
+    ) -> Result<Package, crate::CompilationFailure> {
+        let (sources, manifests) = run(self, declarations, context, MAX_INPUT)?;
+        let mut expanded = self.package.clone();
+        add_generated_sources(&mut expanded, sources, manifests, context)?;
+        Ok(expanded)
+    }
 }
 
 fn run(
-    package: &Package,
+    plan: &ConsumerPlan<'_>,
     declarations: &[crate::semantics::DeclarationMetadata],
     context: PreparationContext,
     input_limit: usize,
 ) -> Result<(SourceBodies, Manifests), crate::CompilationFailure> {
+    let package = plan.package;
     let fallback = fallback_span(package);
     let mut generated = Vec::new();
     let mut manifests = Manifests::new();
-    let mut generated_identities = std::collections::BTreeSet::new();
-    for config in &package.consumer_configs {
+    for (config, tool) in package.consumer_configs.iter().zip(&plan.tools) {
         let time = |phase| Timing::start(phase, &package.identity, Some(&config.name));
-        let tool = resolve_consumer_tool(package, config, fallback)?;
-        let selection = tool.selection();
         let selection_timing = time("consumer_selection");
-        let (selected, external_sources) =
-            prepare_declarations(package, declarations, config, selection, fallback)?;
+        let selected =
+            prepare_declarations(package, declarations, config, tool.selection(), fallback)?;
         selection_timing.finish("ok");
         let executable_timing = time("consumer_tool_executable");
         let executable = tool.executable_for(package, context)?;
@@ -201,7 +231,6 @@ fn run(
             package,
             config,
             &selected,
-            selection,
             Some(&mut preparation),
             input_limit,
         )?;
@@ -213,32 +242,12 @@ fn run(
             return Err(consumer_diagnostics_failure(
                 package,
                 response.diagnostics,
-                &external_sources,
+                &selected.external_sources,
             ));
         }
+        validate_source_identities(package, config, &response.generated_sources, fallback)?;
         let mut entries = BTreeMap::new();
         for source in response.generated_sources {
-            let identity = source.identity();
-            if !valid_generated_identity(identity) {
-                return Err(failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` returned invalid generated-source identity `{}`",
-                        config.name, identity
-                    ),
-                ));
-            }
-            if !generated_identities.insert((config.name.clone(), identity.to_owned())) {
-                return Err(failure(
-                    package,
-                    fallback,
-                    format!(
-                        "consumer `{}` returned duplicate generated-source identity `{}`",
-                        config.name, identity
-                    ),
-                ));
-            }
             let (identity, text, entry) = source
                 .resolve(&mut preparation, &mut bodies, context.persist)
                 .map_err(|identity| {
@@ -268,6 +277,34 @@ fn run(
     Ok((generated, manifests))
 }
 
+fn validate_source_identities(
+    package: &Package,
+    config: &ConsumerConfig,
+    sources: &[GeneratedSource],
+    fallback: Span,
+) -> Result<(), crate::CompilationFailure> {
+    let mut seen = std::collections::BTreeSet::new();
+    for source in sources {
+        let identity = source.identity();
+        let reason = if !valid_generated_identity(identity) {
+            "invalid"
+        } else if !seen.insert(identity) {
+            "duplicate"
+        } else {
+            continue;
+        };
+        return Err(failure(
+            package,
+            fallback,
+            format!(
+                "consumer `{}` returned {reason} generated-source identity `{identity}`",
+                config.name
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn resolve_consumer_tool<'a>(
     package: &Package,
     config: &'a ConsumerConfig,
@@ -289,6 +326,28 @@ fn resolve_consumer_tool<'a>(
         ));
     }
     let tool = crate::consumer_tools::resolve(package, config)?;
+    let invalid = |reason: &str| {
+        failure(
+            package,
+            fallback,
+            format!("consumer `{}` {reason}", config.name),
+        )
+    };
+    if config.root.is_some() && !matches!(tool.selection(), ConsumerSelection::Annotated { .. }) {
+        return Err(invalid(
+            "may specify `root` only for automatic annotated selection",
+        ));
+    }
+    if !config.declarations_specified
+        && matches!(
+            tool.selection(),
+            ConsumerSelection::Exact | ConsumerSelection::ClassGraph
+        )
+    {
+        return Err(invalid(
+            "requires non-empty declaration identities for this tool",
+        ));
+    }
     timing.finish("ok");
     Ok(tool)
 }
@@ -296,8 +355,7 @@ fn resolve_consumer_tool<'a>(
 fn consumer_input(
     package: &Package,
     config: &crate::package::ConsumerConfig,
-    declarations: &[Cow<'_, DeclarationMetadata>],
-    selection: ConsumerSelection,
+    selected: &PreparedDeclarations<'_>,
     preparation: Option<&mut ConsumerPreparation>,
     input_limit: usize,
 ) -> Result<Vec<u8>, crate::CompilationFailure> {
@@ -309,9 +367,8 @@ fn consumer_input(
             &ConsumerInput {
                 format: PROTOCOL_FORMAT,
                 package: &package.identity,
-                declarations,
-                roots: (selection == ConsumerSelection::ClassGraph)
-                    .then_some(config.declarations.as_slice()),
+                declarations: &selected.records,
+                roots: selected.roots.as_deref(),
                 preparation,
             },
         )?;
@@ -469,13 +526,14 @@ fn execute_consumer(
     });
     Ok(response)
 }
+
 fn prepare_declarations<'a>(
     package: &Package,
     declarations: &'a [DeclarationMetadata],
-    config: &ConsumerConfig,
-    selection: ConsumerSelection,
+    config: &'a ConsumerConfig,
+    selection: &ConsumerSelection,
     fallback: Span,
-) -> Result<(SelectedRecords<'a>, ExternalSources), crate::CompilationFailure> {
+) -> Result<PreparedDeclarations<'a>, crate::CompilationFailure> {
     let issue = |message| {
         failure(
             package,
@@ -483,12 +541,7 @@ fn prepare_declarations<'a>(
             format!("consumer `{}` {message}", config.name),
         )
     };
-    let mut roots = std::collections::BTreeSet::new();
-    for identity in &config.declarations {
-        if !roots.insert(identity.as_str()) {
-            return Err(issue(format!("repeats declaration selector `{identity}`")));
-        }
-    }
+    let roots = config.declarations.iter().map(String::as_str).collect();
     let mut external_sources = ExternalSources::new();
     let mut next_external_file = u32::MAX;
     let interfaces = config
@@ -510,33 +563,50 @@ fn prepare_declarations<'a>(
             .iter()
             .map(|interface| interface.declarations.as_slice()),
     );
+    let mut request_roots = None;
     let selected = match selection {
         ConsumerSelection::ClassGraph => {
+            request_roots = Some(Cow::Borrowed(config.declarations.as_slice()));
             graph::select(package, groups, &config.declarations, &roots)
         }
         ConsumerSelection::Exact => select_exact(groups, &config.declarations, &roots),
+        ConsumerSelection::Files => Ok(Vec::new()),
+        ConsumerSelection::Annotated {
+            root_annotation,
+            branch_annotations,
+            member_annotations,
+            descriptor_annotations,
+            opaque_types,
+        } => annotated::select(
+            package,
+            groups,
+            config.root.as_deref(),
+            &annotated::Policy {
+                root_annotation,
+                branch_annotations,
+                member_annotations,
+                descriptor_annotations,
+                opaque_types,
+            },
+        )
+        .map(|(selected, root)| {
+            request_roots = Some(Cow::Owned(vec![root]));
+            selected
+        }),
     }
     .map_err(issue)?;
-    let class_graph = selection == ConsumerSelection::ClassGraph;
-    let external_field = |field: &serde_json::Value| {
-        graph::field_origin(field)
-            .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
-    };
     let records = selected
         .into_iter()
         .map(|(group, index)| {
-            let record = if group == 0 {
-                &declarations[index]
+            if group == 0 {
+                let mut record = Cow::Borrowed(&declarations[index]);
+                narrow_fields(package, selection, &mut record, group);
+                Ok(record)
             } else {
-                &interfaces[group - 1].declarations[index]
-            };
-            if group != 0 {
                 let interface = &interfaces[group - 1];
-                let mut record = record.clone();
-                if class_graph {
-                    record.narrow_exported_fields();
-                }
-                rebase_declaration(record, &interface.remap, &mut external_sources)
+                let mut record = Cow::Borrowed(&interface.declarations[index]);
+                narrow_fields(package, selection, &mut record, group);
+                rebase_declaration(record.into_owned(), &interface.remap, &mut external_sources)
                     .map(Cow::Owned)
                     .map_err(|message| {
                         issue(format!(
@@ -544,22 +614,46 @@ fn prepare_declarations<'a>(
                             interface.path.display()
                         ))
                     })
-            } else if class_graph && package.library_source_ids.contains(&record.span.file) {
-                let mut record = record.clone();
-                record.narrow_exported_fields();
-                Ok(Cow::Owned(record))
-            } else if class_graph && record.fields.iter().any(external_field) {
-                let mut record = record.clone();
-                record.fields.retain_mut(|field| {
-                    !external_field(field) || DeclarationMetadata::narrow_exported_field(field)
-                });
-                Ok(Cow::Owned(record))
-            } else {
-                Ok(Cow::Borrowed(&declarations[index]))
             }
         })
         .collect::<Result<_, _>>()?;
-    Ok((records, external_sources))
+    Ok(PreparedDeclarations {
+        records,
+        roots: request_roots,
+        external_sources,
+    })
+}
+
+fn narrow_fields(
+    package: &Package,
+    selection: &ConsumerSelection,
+    record: &mut Cow<'_, DeclarationMetadata>,
+    group: usize,
+) {
+    if record.fields.is_empty() {
+        return;
+    }
+    let external_field = |field: &serde_json::Value| {
+        DeclarationMetadata::member_origin(field)
+            .is_some_and(|(file, _, _)| package.library_source_ids.contains(&file))
+    };
+    match selection {
+        ConsumerSelection::Annotated { .. } => record.to_mut().fields.retain_mut(|field| {
+            field["static"].as_bool() != Some(true)
+                && DeclarationMetadata::narrow_exported_field(field)
+        }),
+        ConsumerSelection::ClassGraph
+            if group != 0 || package.library_source_ids.contains(&record.span.file) =>
+        {
+            record.to_mut().narrow_exported_fields();
+        }
+        ConsumerSelection::ClassGraph if record.fields.iter().any(external_field) => {
+            record.to_mut().fields.retain_mut(|field| {
+                !external_field(field) || DeclarationMetadata::narrow_exported_field(field)
+            });
+        }
+        _ => {}
+    }
 }
 
 type Selection = (usize, usize);
@@ -1324,26 +1418,20 @@ mod tests {
                 arguments: Vec::new(),
             },
             declarations: vec!["/consumer-selection::main".to_owned()],
+            declarations_specified: true,
+            root: None,
             interfaces: Vec::new(),
         };
-        let (available, _) = prepare_declarations(
+        let available = prepare_declarations(
             &package,
             &declarations,
             &config,
-            ConsumerSelection::Exact,
+            &ConsumerSelection::Exact,
             fallback_span(&package),
         )
         .expect("unselected identity collisions do not enter the request");
         let request: serde_json::Value = serde_json::from_slice(
-            &consumer_input(
-                &package,
-                &config,
-                &available,
-                ConsumerSelection::Exact,
-                None,
-                MAX_INPUT,
-            )
-            .unwrap(),
+            &consumer_input(&package, &config, &available, None, MAX_INPUT).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -1361,7 +1449,7 @@ mod tests {
             &package,
             &declarations,
             &config,
-            ConsumerSelection::Exact,
+            &ConsumerSelection::Exact,
             fallback_span(&package),
         )
         .expect_err("selected ambiguous identities remain errors");
@@ -1425,6 +1513,8 @@ mod tests {
                 arguments: vec!["-c".to_owned(), "exit 47".to_owned()],
             },
             declarations: Vec::new(),
+            declarations_specified: true,
+            root: None,
             interfaces: Vec::new(),
         };
         let error = execute_consumer(
@@ -1466,6 +1556,8 @@ mod tests {
                     arguments: vec!["-c".to_owned(), script.to_owned()],
                 },
                 declarations: Vec::new(),
+                declarations_specified: true,
+                root: None,
                 interfaces: Vec::new(),
             };
             let result = execute_consumer(
@@ -1626,12 +1718,14 @@ printf '{"format":1,"generated_sources":[%s],"diagnostics":[]}\n' "$entry"
                     arguments: vec!["-c".to_owned(), script.to_owned()],
                 },
                 declarations: Vec::new(),
+                declarations_specified: true,
+                root: None,
                 interfaces: Vec::new(),
             });
         let output = root.join(".trn/generated/codec/answer.trn");
         let manifest = output.with_file_name("manifest.json");
         let build = |package: &Package, persist| {
-            prepare_generated_sources(package, &[], PreparationContext { persist })
+            ConsumerPlan::resolve(package)?.prepare(&[], PreparationContext { persist })
         };
         let assert_answer = |expanded: Package, value| {
             let generated = expanded.units.last().unwrap();
@@ -1711,19 +1805,23 @@ fi
                     arguments: vec!["-c".to_owned(), script.to_owned()],
                 },
                 declarations: Vec::new(),
+                declarations_specified: true,
+                root: None,
                 interfaces: Vec::new(),
             });
-        prepare_generated_sources(&package, &[], PreparationContext { persist: true }).unwrap();
+        let plan = ConsumerPlan::resolve(&package).unwrap();
+        plan.prepare(&[], PreparationContext { persist: true })
+            .unwrap();
         fs::write(root.join("reuse"), "").unwrap();
 
         let context = PreparationContext { persist: false };
-        run(&package, &[], context, MAX_INPUT).expect("the cached output is reusable");
+        run(&plan, &[], context, MAX_INPUT).expect("the cached output is reusable");
         let request = fs::read(root.join("request.json")).unwrap();
         assert!(request.len() > INPUT_LIMIT);
         let request: serde_json::Value = serde_json::from_slice(&request).unwrap();
         assert!(request["preparation"]["reusable_sources"]["answer"].is_object());
 
-        let error = run(&package, &[], context, INPUT_LIMIT)
+        let error = run(&plan, &[], context, INPUT_LIMIT)
             .expect_err("reuse was requested after its offer was dropped");
         assert_eq!(error[0].code.as_ref(), "S2060");
         assert!(

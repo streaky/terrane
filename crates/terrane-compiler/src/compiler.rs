@@ -826,10 +826,14 @@ pub(crate) fn prepare_tooling_consumers(
         );
         return Err(CompilationFailure::new(source, vec![diagnostic]));
     }
+    let plan = crate::consumers::ConsumerPlan::resolve(package)?;
     let expand = |records: &[semantics::DeclarationMetadata]| {
         let context = crate::consumers::PreparationContext { persist: false };
-        crate::consumers::prepare_generated_sources(package, records, context).map(Some)
+        plan.prepare(records, context).map(Some)
     };
+    if !plan.needs_declarations() {
+        return expand(&[]);
+    }
     let mut inputs = declarations
         .as_ref()
         .and_then(|_| cache::capture(package, None));
@@ -870,11 +874,7 @@ fn consumer_declarations(
     if !package.rust_dependencies.is_empty() {
         *inputs = resolved;
     }
-    Ok(semantic
-        .units
-        .into_iter()
-        .flat_map(|unit| unit.declaration_metadata)
-        .collect())
+    Ok(semantic.into_consumer_declarations(&package.library_source_ids))
 }
 
 /// Rebase only on native inputs observed by the successful resolver, before
@@ -903,17 +903,23 @@ fn prepare_package_for_analysis(
         let slot = cache::Phases::acquire(package);
         return Ok((None, cache::current(package), slot));
     }
+    let plan = crate::consumers::ConsumerPlan::resolve(package)?;
+    let needs_declarations = plan.needs_declarations();
     let timing = Timing::start("declarations", &package.identity, None);
     let slot = cache::Phases::acquire(package);
     let mut inputs = cache::current(package);
     let declaration_key = inputs
         .as_ref()
+        .filter(|_| needs_declarations)
         .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs));
     let cached: Option<Vec<semantics::DeclarationMetadata>> = declaration_key
         .as_deref()
         .and_then(|key| slot.load("declarations", key));
     let reused_declarations = cached.is_some();
-    let declarations = if let Some(declarations) = cached {
+    let declarations = if !needs_declarations {
+        timing.finish("not_required");
+        Vec::new()
+    } else if let Some(declarations) = cached {
         crate::compilation_progress::note("reusing declaration metadata", &package.identity);
         timing.finish("cache_hit");
         declarations
@@ -932,10 +938,11 @@ fn prepare_package_for_analysis(
     // Publish successful declaration analysis after every consumer outcome, but only
     // when the resolved inputs remain unchanged through analysis and execution.
     let context = crate::consumers::PreparationContext { persist: true };
-    let result = crate::consumers::prepare_generated_sources(package, &declarations, context);
+    let result = plan.prepare(&declarations, context);
     let slot = cache::Phases::acquire(package);
     let inputs = inputs.filter(|before| cache::current(package).as_ref() == Some(before));
-    if !reused_declarations
+    if needs_declarations
+        && !reused_declarations
         && let Some(key) = inputs
             .as_ref()
             .and_then(|inputs| cache::key(package, CompilerOptions::default(), inputs))

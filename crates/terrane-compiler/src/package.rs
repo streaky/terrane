@@ -262,11 +262,19 @@ pub struct Package {
 }
 
 /// The declaration metadata a consumer tool requests for configured identities.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConsumerSelection {
     Exact,
     ClassGraph,
+    Annotated {
+        root_annotation: String,
+        branch_annotations: Vec<String>,
+        member_annotations: Vec<String>,
+        descriptor_annotations: Vec<String>,
+        opaque_types: Vec<String>,
+    },
+    Files,
 }
 
 /// A tool package's manifest path, relative to the exporting package, and its selection mode.
@@ -294,6 +302,8 @@ pub struct ConsumerConfig {
     pub name: String,
     pub executable: ConsumerExecutable,
     pub declarations: Vec<String>,
+    pub declarations_specified: bool,
+    pub root: Option<String>,
     pub interfaces: Vec<PathBuf>,
 }
 
@@ -2679,15 +2689,103 @@ selection = 'class-graph'
     }
 
     #[test]
+    fn consumer_exports_parse_annotated_and_files_selections() {
+        let manifest = r"
+package = 'example'
+[namespaces]
+app = 'src'
+[consumer-tools.graph]
+path = 'graph/package.toml'
+selection = 'annotated'
+root-annotation = '/model::root'
+branch-annotations = ['/model::branch']
+member-annotations = ['/model::member']
+descriptor-annotations = ['/model::descriptor']
+opaque-types = ['/model::opaque']
+[consumer-tools.files]
+path = 'files/package.toml'
+selection = 'files'
+[consumers.render]
+tool = 'owner/package::graph'
+root = '/app::root'
+[consumers.scan]
+tool = 'owner/package::files'
+";
+        let parsed = parse_manifest(Path::new("package.toml"), manifest).unwrap();
+        assert_eq!(
+            parsed.consumer_tools["graph"].selection,
+            ConsumerSelection::Annotated {
+                root_annotation: "/model::root".into(),
+                branch_annotations: vec!["/model::branch".into()],
+                member_annotations: vec!["/model::member".into()],
+                descriptor_annotations: vec!["/model::descriptor".into()],
+                opaque_types: vec!["/model::opaque".into()],
+            }
+        );
+        assert_eq!(
+            parsed.consumer_tools["files"].selection,
+            ConsumerSelection::Files
+        );
+        assert_eq!(
+            parsed.consumer_configs[0].root.as_deref(),
+            Some("/app::root")
+        );
+        assert!(!parsed.consumer_configs[0].declarations_specified);
+        assert!(!parsed.consumer_configs[1].declarations_specified);
+    }
+
+    #[test]
+    fn consumer_selection_rejects_invalid_manifest_options() {
+        for fields in [
+            "selection = 'annotated'",
+            "selection = 'annotated'\nroot-annotation = ' '",
+            "selection = 'annotated'\nroot-annotation = '/x'",
+            "selection = 'annotated'\nroot-annotation = '/bad--namespace::root'",
+            "selection = 'annotated'\nroot-annotation = '/x::root'\nmember-annotations = [1]",
+            "selection = 'annotated'\nroot-annotation = '/x::root'\nopaque-types = ['']",
+            "selection = 'annotated'\nroot-annotation = '/x::root'\nbranch-annotations = ['/x::branch', '/x::branch']",
+            "selection = 'annotated'\nroot-annotation = '/x::root'\nopaque-types = ['/x::type', '/x::type']",
+            "selection = 'annotated'\nroot-annotation = '/x::root'\ndescriptor-annotations = ['x::descriptor']",
+            "selection = 'files'\nroot-annotation = '/x::root'",
+        ] {
+            let manifest = format!(
+                "package = 'example'\n[namespaces]\napp = 'src'\n[consumer-tools.gen]\npath = 'tool/package.toml'\n{fields}\n"
+            );
+            assert!(
+                parse_manifest(Path::new("package.toml"), &manifest).is_err(),
+                "{fields}"
+            );
+        }
+        for fields in [
+            "tool = 'owner/package::gen'\ndeclarations = []",
+            "tool = 'owner/package::gen'\ndeclarations = ['/x::root']\nroot = '/x::root'",
+            "tool = 'owner/package::gen'\nroot = ''",
+            "tool = 'owner/package::gen'\nroot = '/x'",
+            "tool = 'owner/package::gen'\nroot = 'x::root'",
+            "tool = 'owner/package::gen'\nroot = '/x::'",
+            "tool = 'owner/package::gen'\nroot = '/bad--namespace::root'",
+            "command = 'tool'",
+        ] {
+            let manifest = format!(
+                "package = 'example'\n[namespaces]\napp = 'src'\n[consumers.gen]\n{fields}\n"
+            );
+            assert!(
+                parse_manifest(Path::new("package.toml"), &manifest).is_err(),
+                "{fields}"
+            );
+        }
+    }
+
+    #[test]
     fn consumer_tool_export_tables_reject_invalid_fields() {
         for (fields, message) in [
             (
                 "path = 'tool/package.toml'\nselection = 'class_graph'",
-                "consumer tool `generator` selection must be `exact` or `class-graph`",
+                "consumer tool `generator` selection must be `exact`, `class-graph`, `annotated`, or `files`",
             ),
             (
                 "path = 'tool/package.toml'\nselection = true",
-                "consumer tool `generator` selection must be `exact` or `class-graph`",
+                "consumer tool `generator` selection must be `exact`, `class-graph`, `annotated`, or `files`",
             ),
             (
                 "path = 'tool/package.toml'\nseletion = 'class-graph'",

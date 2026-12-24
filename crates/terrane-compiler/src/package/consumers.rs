@@ -2,13 +2,60 @@ use super::{
     ConsumerConfig, ConsumerExecutable, ConsumerSelection, ConsumerToolExport, PackageLoadError,
     dependency_identity_parts, manifest_error,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-fn declarations_ok(declarations: &[String]) -> bool {
-    !declarations.is_empty()
-        && declarations
-            .iter()
-            .all(|identity| !identity.trim().is_empty())
+
+fn consumer_root(
+    fields: &toml::Table,
+    declarations: &[String],
+    executable: &ConsumerExecutable,
+) -> Result<Option<String>, String> {
+    let command = matches!(executable, ConsumerExecutable::Command { .. });
+    if let Some(root) = fields.get("root") {
+        let root = root
+            .as_str()
+            .filter(|root| canonical_declaration_identity(root))
+            .ok_or("field `root` must be a canonical absolute declaration identity")?;
+        if fields.contains_key("declarations") {
+            return Err("cannot specify both `root` and `declarations`".into());
+        }
+        if command {
+            return Err("may specify `root` only for automatic annotated selection".into());
+        }
+        return Ok(Some(root.to_owned()));
+    }
+    if command || fields.contains_key("declarations") {
+        if declarations.is_empty()
+            || declarations
+                .iter()
+                .any(|identity| identity.trim().is_empty())
+        {
+            return Err("requires non-empty declaration identities".into());
+        }
+        let mut seen = BTreeSet::new();
+        for identity in declarations {
+            if !seen.insert(identity) {
+                return Err(format!("repeats declaration selector `{identity}`"));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn canonical_declaration_identity(identity: &str) -> bool {
+    let Some((namespace, declarations)) = identity
+        .strip_prefix('/')
+        .and_then(|value| value.split_once("::"))
+    else {
+        return false;
+    };
+    namespace.split('/').all(super::valid_namespace_segment)
+        && declarations.split("::").all(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+        })
 }
 pub(super) fn parse_consumer_tools(
     manifest_path: &Path,
@@ -68,20 +115,64 @@ pub(super) fn parse_consumer_tools(
 
 fn parse_consumer_tool_export(value: &toml::Value) -> Result<(&str, ConsumerSelection), String> {
     let (path, selection) = if let Some(fields) = value.as_table() {
-        if let Some(field) = fields
-            .keys()
-            .find(|field| !matches!(field.as_str(), "path" | "selection"))
-        {
+        if let Some(field) = fields.keys().find(|field| {
+            !matches!(
+                field.as_str(),
+                "path"
+                    | "selection"
+                    | "root-annotation"
+                    | "branch-annotations"
+                    | "member-annotations"
+                    | "descriptor-annotations"
+                    | "opaque-types"
+            )
+        }) {
             return Err(format!("has unknown field `{field}`"));
         }
-        let selection = match fields.get("selection") {
-            None => ConsumerSelection::Exact,
-            Some(value) => match value.as_str() {
-                Some("exact") => ConsumerSelection::Exact,
-                Some("class-graph") => ConsumerSelection::ClassGraph,
-                _ => return Err("selection must be `exact` or `class-graph`".to_owned()),
-            },
+        let selection_name = fields
+            .get("selection")
+            .map_or(Some("exact"), toml::Value::as_str);
+        let selection = match selection_name {
+            Some("exact") => ConsumerSelection::Exact,
+            Some("class-graph") => ConsumerSelection::ClassGraph,
+            Some("files") => ConsumerSelection::Files,
+            Some("annotated") => {
+                let root_annotation = fields
+                    .get("root-annotation")
+                    .and_then(toml::Value::as_str)
+                    .filter(|name| canonical_declaration_identity(name))
+                    .ok_or(
+                        "requires a canonical absolute declaration identity in `root-annotation`",
+                    )?
+                    .to_owned();
+                ConsumerSelection::Annotated {
+                    root_annotation,
+                    branch_annotations: export_string_array(fields, "branch-annotations")?,
+                    member_annotations: export_string_array(fields, "member-annotations")?,
+                    descriptor_annotations: export_string_array(fields, "descriptor-annotations")?,
+                    opaque_types: export_string_array(fields, "opaque-types")?,
+                }
+            }
+            _ => {
+                return Err(
+                    "selection must be `exact`, `class-graph`, `annotated`, or `files`".to_owned(),
+                );
+            }
         };
+        if selection_name != Some("annotated")
+            && fields.keys().any(|field| {
+                matches!(
+                    field.as_str(),
+                    "root-annotation"
+                        | "branch-annotations"
+                        | "member-annotations"
+                        | "descriptor-annotations"
+                        | "opaque-types"
+                )
+            })
+        {
+            return Err("annotation selection fields require `annotated` selection".to_owned());
+        }
         (fields.get("path").and_then(toml::Value::as_str), selection)
     } else {
         (value.as_str(), ConsumerSelection::Exact)
@@ -90,6 +181,32 @@ fn parse_consumer_tool_export(value: &toml::Value) -> Result<(&str, ConsumerSele
         .filter(|path| !path.trim().is_empty())
         .ok_or("must name a non-empty manifest path")?;
     Ok((path, selection))
+}
+
+fn export_string_array(fields: &toml::Table, field: &str) -> Result<Vec<String>, String> {
+    let Some(value) = fields.get(field) else {
+        return Ok(Vec::new());
+    };
+    let invalid = || {
+        format!(
+            "field `{field}` must be an array of distinct canonical absolute declaration identities"
+        )
+    };
+    let values = value.as_array().ok_or_else(invalid)?;
+    let mut seen = BTreeSet::new();
+    values
+        .iter()
+        .map(|value| {
+            let identity = value
+                .as_str()
+                .filter(|value| canonical_declaration_identity(value))
+                .ok_or_else(invalid)?;
+            if !seen.insert(identity) {
+                return Err(invalid());
+            }
+            Ok(identity.to_owned())
+        })
+        .collect()
 }
 
 pub(super) fn parse_consumers(
@@ -120,42 +237,23 @@ pub(super) fn parse_consumers(
             ));
             continue;
         };
-        let arguments = consumer_string_array(
-            manifest_path,
-            text,
-            name,
-            "args",
-            fields.get("args"),
-            errors,
-        );
-        let declarations = consumer_string_array(
-            manifest_path,
-            text,
-            name,
-            "declarations",
-            fields.get("declarations"),
-            errors,
-        );
-        let interfaces = consumer_string_array(
-            manifest_path,
-            text,
-            name,
-            "interfaces",
-            fields.get("interfaces"),
-            errors,
-        )
-        .into_iter()
-        .map(PathBuf::from)
-        .collect::<Vec<_>>();
-        let executable = parse_executable(fields, arguments).and_then(|executable| {
-            if declarations_ok(&declarations) {
-                Ok(executable)
-            } else {
-                Err("requires non-empty declaration identities")
-            }
-        });
-        let executable = match executable {
-            Ok(executable) => executable,
+        let mut strings = |field| {
+            consumer_string_array(manifest_path, text, name, field, fields.get(field), errors)
+        };
+        let arguments = strings("args");
+        let declarations = strings("declarations");
+        let interfaces = strings("interfaces")
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let parsed = parse_executable(fields, arguments)
+            .map_err(str::to_owned)
+            .and_then(|executable| {
+                let root = consumer_root(fields, &declarations, &executable)?;
+                Ok((executable, root))
+            });
+        let (executable, root) = match parsed {
+            Ok(parsed) => parsed,
             Err(message) => {
                 errors.push(manifest_error(
                     manifest_path,
@@ -169,7 +267,7 @@ pub(super) fn parse_consumers(
         if fields.keys().any(|key| {
             !matches!(
                 key.as_str(),
-                "command" | "tool" | "args" | "declarations" | "interfaces"
+                "command" | "tool" | "args" | "declarations" | "interfaces" | "root"
             )
         }) {
             errors.push(manifest_error(
@@ -184,6 +282,8 @@ pub(super) fn parse_consumers(
             name: name.clone(),
             executable,
             declarations,
+            declarations_specified: fields.contains_key("declarations"),
+            root,
             interfaces,
         });
     }

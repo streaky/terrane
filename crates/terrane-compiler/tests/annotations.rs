@@ -276,6 +276,66 @@ fn metadata_parameter_defaults_distinguish_unsupported_from_missing() {
 }
 
 #[test]
+fn callable_signatures_preserve_resolved_type_shapes() {
+    let source = concat!(
+        "namespace signature-shapes\n",
+        "from /signature-types import leaf as chosen\n",
+        "from /core/collections import list, map\n",
+        "function echo (map of string, (list of chosen))|none; value (map of string, (list of chosen))|none\n",
+        "    return value\n",
+        "function count int; value string\n",
+        "    return 1\n",
+        "function notify;\n",
+        "    return\n",
+    );
+    let mut package = Package::implicit("case.trn", source.to_owned());
+    package.units.push(SourceUnit {
+        relative_path: "signature-types.trn".into(),
+        source: SourceFile::new(
+            12,
+            "signature-types.trn".into(),
+            "namespace signature-types\npublic class leaf\n    value int = 0\n".into(),
+        ),
+        expected_namespace: None,
+        prelude: true,
+        role: SourceRole::Production,
+    });
+    let semantic = analyze(&package).unwrap();
+    let signature = |name: &str| {
+        semantic
+            .declarations()
+            .find(|record| record.identity == format!("/signature-shapes::{name}"))
+            .unwrap()
+            .signature
+            .as_ref()
+            .unwrap()
+    };
+    let nested = serde_json::json!({
+        "kind": "optional",
+        "element": {
+            "kind": "map",
+            "key": {"kind": "scalar", "name": "string"},
+            "value": {"kind": "list", "element": {"kind": "class", "identity": "/signature-types::leaf"}}
+        }
+    });
+    let echo = signature("echo");
+    assert_eq!(echo["result_shape"], nested);
+    assert_eq!(echo["parameters"][0]["type_shape"], nested);
+    assert!(echo["result"].is_string());
+    assert!(echo["result_kind"].is_object());
+    assert_eq!(echo["parameters"][0]["name"], "value");
+    assert_eq!(
+        signature("count")["result_shape"],
+        serde_json::json!({"kind": "scalar", "name": "int"})
+    );
+    assert_eq!(
+        signature("count")["parameters"][0]["type_shape"],
+        serde_json::json!({"kind": "scalar", "name": "string"})
+    );
+    assert!(signature("notify")["result_shape"].is_null());
+}
+
+#[test]
 fn declaration_interface_sources_only_include_referenced_authored_files() {
     let interface = metadata(SOURCE).declaration_interface();
     assert!(

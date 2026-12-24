@@ -3,11 +3,17 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use super::{DeclarationMetadata, Package, Selection};
 use crate::semantics::DeclarationKind;
 
-struct DeclarationIndex<'a> {
-    classes: BTreeMap<&'a str, Vec<Selection>>,
-    members: BTreeMap<(usize, &'a str), Vec<Selection>>,
-    field_origins: BTreeMap<(usize, u32, usize, usize), Selection>,
+pub(super) struct DeclarationIndex<'a> {
+    pub classes: BTreeMap<&'a str, Vec<Selection>>,
+    pub members: BTreeMap<(usize, &'a str), Vec<Selection>>,
+    pub origins: BTreeMap<(usize, u32, usize, usize), Selection>,
     nonclasses: BTreeSet<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Traversal<'a> {
+    Fields(&'a BTreeSet<&'a str>),
+    Annotations,
 }
 
 pub(super) fn select<'a>(
@@ -23,9 +29,9 @@ pub(super) fn select<'a>(
     let DeclarationIndex {
         classes,
         members,
-        field_origins,
+        origins,
         nonclasses,
-    } = index_declarations(package, &groups, roots);
+    } = index_declarations(package, &groups, Traversal::Fields(roots));
 
     let mut pending = VecDeque::new();
     let mut scanned = BTreeSet::new();
@@ -54,7 +60,7 @@ pub(super) fn select<'a>(
             insert_record(&mut expanded, &groups[location.0][location.1], location)?;
         }
         for field in &record.fields {
-            let origin = field_origin(field);
+            let origin = DeclarationMetadata::member_origin(field);
             if (is_external(package, group, record.span.file)
                 || origin.is_some_and(|(file, _, _)| is_external(package, group, file)))
                 && !DeclarationMetadata::is_public_field(field)
@@ -68,7 +74,7 @@ pub(super) fn select<'a>(
                 ));
             };
             if let Some((file, start, end)) = origin
-                && let Some(&location) = field_origins.get(&(group, file, start, end))
+                && let Some(&location) = origins.get(&(group, file, start, end))
             {
                 // Effective fields can be declared by a reusable type rather than the class.
                 insert_record(&mut expanded, &groups[location.0][location.1], location)?;
@@ -88,10 +94,10 @@ pub(super) fn select<'a>(
     Ok(selected)
 }
 
-fn index_declarations<'a>(
+pub(super) fn index_declarations<'a>(
     package: &Package,
     groups: &[&'a [DeclarationMetadata]],
-    roots: &BTreeSet<&str>,
+    traversal: Traversal<'_>,
 ) -> DeclarationIndex<'a> {
     let authored_files: BTreeSet<_> = package.units.iter().map(|unit| unit.source.id()).collect();
     let mut private = BTreeSet::new();
@@ -105,7 +111,7 @@ fn index_declarations<'a>(
     let mut index = DeclarationIndex {
         classes: BTreeMap::new(),
         members: BTreeMap::new(),
-        field_origins: BTreeMap::new(),
+        origins: BTreeMap::new(),
         nonclasses: BTreeSet::new(),
     };
     for (group, records) in groups.iter().enumerate() {
@@ -123,13 +129,17 @@ fn index_declarations<'a>(
                 index.classes.entry(identity).or_default().push(location);
                 continue;
             }
-            if roots.contains(identity) {
+            if let Traversal::Fields(roots) = &traversal
+                && roots.contains(identity)
+            {
                 index.nonclasses.insert(identity);
             }
-            if matches!(
-                record.kind,
-                DeclarationKind::Callable | DeclarationKind::Field
-            ) && let Some((owner, _)) = identity.rsplit_once("::")
+            let member = match traversal {
+                Traversal::Fields(_) => DeclarationKind::Field,
+                Traversal::Annotations => DeclarationKind::Parameter,
+            };
+            if (record.kind == DeclarationKind::Callable || record.kind == member)
+                && let Some((owner, _)) = identity.rsplit_once("::")
             {
                 index
                     .members
@@ -137,10 +147,14 @@ fn index_declarations<'a>(
                     .or_default()
                     .push(location);
             }
-            if record.kind == DeclarationKind::Field {
+            if record.kind == DeclarationKind::Field
+                || (matches!(traversal, Traversal::Annotations)
+                    && record.kind == DeclarationKind::Callable
+                    && !record.annotations.is_empty())
+            {
                 let span = &record.span;
                 index
-                    .field_origins
+                    .origins
                     .insert((group, span.file, span.start, span.end), location);
             }
         }
@@ -167,16 +181,7 @@ fn has_public_ancestors(
     true
 }
 
-pub(super) fn field_origin(field: &serde_json::Value) -> Option<(u32, usize, usize)> {
-    let origin = &field["origin"];
-    Some((
-        u32::try_from(origin["file"].as_u64()?).ok()?,
-        usize::try_from(origin["start"].as_u64()?).ok()?,
-        usize::try_from(origin["end"].as_u64()?).ok()?,
-    ))
-}
-
-fn unique_class(
+pub(super) fn unique_class(
     classes: &BTreeMap<&str, Vec<Selection>>,
     identity: &str,
 ) -> Result<Option<Selection>, String> {
@@ -189,7 +194,7 @@ fn unique_class(
     }
 }
 
-fn insert_record<'a>(
+pub(super) fn insert_record<'a>(
     selected: &mut BTreeMap<(&'a str, u8), Selection>,
     record: &'a DeclarationMetadata,
     location: Selection,
@@ -208,7 +213,7 @@ fn insert_record<'a>(
     Ok(())
 }
 
-fn visit_classes<'a>(
+pub(super) fn visit_classes<'a>(
     shape: &'a serde_json::Value,
     visit: &mut impl FnMut(&'a str) -> Result<(), String>,
 ) -> Result<(), String> {

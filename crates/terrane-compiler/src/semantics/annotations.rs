@@ -791,7 +791,7 @@ fn type_snapshot(value: &ValueType) -> serde_json::Value {
     serde_json::json!({"type": value.to_string(), "type_kind": kind})
 }
 
-/// Stable field metadata for consumers that need nominal identities rather than display text.
+/// Stable type metadata for consumers that need nominal identities rather than display text.
 fn field_type_shape(semantic: &SemanticPackage, value: &ValueType) -> serde_json::Value {
     match value {
         ValueType::Scalar(_) => serde_json::json!({"kind": "scalar", "name": value.to_string()}),
@@ -898,6 +898,15 @@ fn parameter_snapshot(
     let object = snapshot
         .as_object_mut()
         .expect("type snapshot is an object");
+    object.insert(
+        "type_shape".into(),
+        serde_json::json!(
+            parameter
+                .value_type
+                .as_ref()
+                .map(|value| field_type_shape(semantic, value))
+        ),
+    );
     object.insert("name".into(), serde_json::json!(parameter.name));
     object.insert("optional".into(), serde_json::json!(parameter.optional));
     object.insert("variadic".into(), serde_json::json!(parameter.variadic));
@@ -929,6 +938,7 @@ fn callable_signature(
         "parameters": contract.parameters.iter().map(|parameter| parameter_snapshot(semantic, unit, parameter)).collect::<Vec<_>>(),
         "result": contract.return_type.as_ref().map(ToString::to_string),
         "result_kind": contract.return_type.as_ref().map(type_snapshot),
+        "result_shape": contract.return_type.as_ref().map(|value| field_type_shape(semantic, value)),
         "async": contract.is_async, "throws": contract.throws, "unsafe": contract.is_unsafe,
         "receiver": contract.owner, "static": contract.is_static,
         "invocation_mode": format!("{:?}", contract.exact_invocation_mode),
@@ -1064,7 +1074,10 @@ fn declaration_record(
     let signature = contract.map(|contract| callable_signature(semantic, unit, contract));
     let fields =
         descriptor.map_or_else(Vec::new, |descriptor| field_snapshots(semantic, descriptor));
-    let contracts = contract_snapshot(unit, contract, descriptor);
+    let mut contracts = contract_snapshot(unit, contract, descriptor);
+    if kind == DeclarationKind::Class {
+        contracts["inherited_methods"] = serde_json::Value::Array(Vec::new());
+    }
     Ok(DeclarationMetadata {
         identity,
         span: metadata_span(unit, node.span),
@@ -1152,6 +1165,48 @@ fn collect(
     Ok(())
 }
 
+// Keep the declaration as the sole owner of its annotations. A receiver only
+// needs links to annotated implementations that survived method resolution.
+fn link_inherited_methods(semantic: &SemanticPackage, results: &mut [Vec<DeclarationMetadata>]) {
+    let marked: BTreeSet<_> = results
+        .iter()
+        .flatten()
+        .filter(|record| record.kind == DeclarationKind::Callable && !record.annotations.is_empty())
+        .map(|record| (record.span.file, record.span.start, record.span.end))
+        .collect();
+    if marked.is_empty() {
+        return;
+    }
+    for (unit, records) in semantic.units.iter().zip(results) {
+        for class in unit.descriptors.iter().filter(|class| {
+            class.span.file == unit.source.id()
+                && class.kind == ObjectKind::Class
+                && (class.base.is_some() || !class.traits.is_empty())
+        }) {
+            let inherited: Vec<_> = effective_object_methods(unit, class)
+                .into_iter()
+                .filter(|method| method.owner_identity.as_ref() != Some(&class.identity))
+                .filter_map(|method| {
+                    let span = method.span;
+                    if !marked.contains(&(span.file, span.start, span.end)) {
+                        return None;
+                    }
+                    let owner = source_unit(semantic, span.file)?;
+                    Some(serde_json::json!({"origin": metadata_span(owner, span)}))
+                })
+                .collect();
+            if !inherited.is_empty()
+                && let Ok(index) = records.binary_search_by_key(
+                    &(class.span.file, class.span.start, class.span.end),
+                    |record| (record.span.file, record.span.start, record.span.end),
+                )
+            {
+                records[index].contracts["inherited_methods"] = serde_json::Value::Array(inherited);
+            }
+        }
+    }
+}
+
 pub(super) fn populate_declaration_metadata(
     semantic: &mut SemanticPackage,
 ) -> Result<(), SemanticFailure> {
@@ -1170,6 +1225,7 @@ pub(super) fn populate_declaration_metadata(
         records.sort_by_key(|record| (record.span.file, record.span.start, record.span.end));
         results.push(records);
     }
+    link_inherited_methods(semantic, &mut results);
     for (unit, records) in semantic.units.iter_mut().zip(results) {
         unit.declaration_metadata = records;
     }
