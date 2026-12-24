@@ -960,24 +960,25 @@ pub(super) fn collect_binding_events(
     loops: &mut Vec<Span>,
     regions: &mut Vec<ControlRegion>,
 ) {
-    if node.kind == SyntaxKind::Name {
-        record_binding_reads(
-            package,
-            unit,
-            node,
-            events,
-            declaration_name,
-            loops,
-            regions,
-        );
-        return;
-    }
-    if matches!(
-        node.kind,
-        SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
-    ) {
-        record_rust_binding_reads(unit, node, events, loops, regions);
-        return;
+    match node.kind {
+        SyntaxKind::NamespaceDeclaration | SyntaxKind::ImportDeclaration => return,
+        SyntaxKind::Name => {
+            record_binding_reads(
+                package,
+                unit,
+                node,
+                events,
+                declaration_name,
+                loops,
+                regions,
+            );
+            return;
+        }
+        SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock => {
+            record_rust_binding_reads(unit, node, events, loops, regions);
+            return;
+        }
+        _ => {}
     }
     let declares_binding = node_may_declare_typed_binding(node)
         && declared_bindings_at_node(unit, node).next().is_some();

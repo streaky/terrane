@@ -1511,14 +1511,25 @@ fn native_test_discovery_warnings_are_consistent_and_deduplicated() {
     fs::create_dir_all(package.0.join("src")).unwrap();
     fs::create_dir_all(package.0.join("tests/unit")).unwrap();
     fs::create_dir_all(package.0.join("tests/integration")).unwrap();
+    fs::create_dir_all(package.0.join("library/src")).unwrap();
+    fs::write(
+        package.0.join("library/package.toml"),
+        "package = \"acme/lib\"\nartifact = \"library\"\nprelude = false\n[namespaces]\n\"acme/lib\" = \"src\"\n",
+    )
+    .unwrap();
+    fs::write(
+        package.0.join("library/src/version.trn"),
+        "namespace acme/lib\npublic constant version int = 42\nprivate constant library-unused = 1\n",
+    )
+    .unwrap();
     fs::write(
         package.0.join("package.toml"),
-        "package = \"warning-discovery\"\nprelude = false\n[namespaces]\napp = \"src\"\n",
+        "package = \"warning-discovery\"\nprelude = false\n[namespaces]\napp = \"src\"\n[terrane-dependencies.acme.lib]\npath = \"library\"\n",
     )
     .unwrap();
     fs::write(
         package.0.join("src/library.trn"),
-        "namespace app\nprivate constant secret int = 7\npublic constant answer int = 42\n",
+        "namespace app\nfrom /acme/lib import version\nprivate constant secret int = 7\npublic constant answer int = version\n",
     )
     .unwrap();
     fs::write(
@@ -1546,6 +1557,7 @@ fn native_test_discovery_warnings_are_consistent_and_deduplicated() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(stderr.matches("binding `secret` is never read").count(), 1);
         assert!(stderr.contains("binding `ignored` is never read"));
+        assert!(!stderr.contains("library-unused"), "{stderr}");
         assert!(!stderr.contains("function `test-"));
     }
 
@@ -1565,6 +1577,7 @@ fn native_test_discovery_warnings_are_consistent_and_deduplicated() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(stderr.matches("binding `secret` is never read").count(), 1);
     assert!(stderr.contains("binding `ignored` is never read"));
+    assert!(!stderr.contains("library-unused"), "{stderr}");
     assert!(!stderr.contains("function `test-"));
     let report: serde_json::Value =
         serde_json::from_slice(&fs::read(report_path).unwrap()).unwrap();
@@ -1580,6 +1593,9 @@ fn native_test_discovery_warnings_are_consistent_and_deduplicated() {
             .collect::<Vec<_>>(),
         [("unit", "compiled"), ("integration", "not-run")]
     );
+    let diagnostics = report["compilation"][0]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["message"], "binding `secret` is never read");
 }
 
 #[test]

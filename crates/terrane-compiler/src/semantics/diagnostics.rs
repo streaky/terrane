@@ -261,6 +261,24 @@ fn collect_global_stores(unit: &SemanticUnit, node: &SyntaxNode, stores: &mut BT
     }
 }
 
+fn is_exported_binding(
+    package: &SemanticPackage,
+    unit: &SemanticUnit,
+    binding: &TypedBinding,
+) -> bool {
+    package.artifact == crate::ArtifactKind::Library
+        && unit.role == crate::SourceRole::Production
+        && package
+            .symbol(&unit.namespace, &binding.name)
+            .into_iter()
+            .chain(package.globals.get(&binding.name))
+            .any(|symbol| {
+                symbol.declaration_span == Some(binding.span)
+                    && symbol.visibility == Visibility::Public
+                    && symbol.available_in_function_body()
+            })
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "Warning selection combines program-global reads with per-binding events and lint policy"
@@ -370,6 +388,16 @@ pub(crate) fn warnings(
                 }
                 let (code, message) = if initial_store && !later_store {
                     if parameter || loop_target || binding.name.starts_with('_') {
+                        continue;
+                    }
+                    // Namespace initialization follows dependencies, not the order
+                    // in which we visited declarations and their consumers.
+                    if binding.scope.is_none()
+                        && (events[..index]
+                            .iter()
+                            .any(|event| matches!(event, BindingEvent::Read { .. }))
+                            || is_exported_binding(package, unit, binding))
+                    {
                         continue;
                     }
                     ("W4001", format!("binding `{}` is never read", binding.name))

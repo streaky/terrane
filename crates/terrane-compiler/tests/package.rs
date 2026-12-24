@@ -1866,6 +1866,13 @@ fn application_and_library_preludes_are_independent() {
 
 #[test]
 fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
+    fn messages(warnings: &[terrane_compiler::Diagnostic]) -> Vec<&str> {
+        warnings
+            .iter()
+            .map(|warning| warning.message.as_str())
+            .collect()
+    }
+
     let workspace = TempPackage::new();
     workspace.write(
         "library/package.toml",
@@ -1873,7 +1880,14 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     );
     workspace.write(
         "library/src/library.trn",
-        "namespace acme/lib\nfunction first;\n  none\nfunction second;\n  none\n",
+        concat!(
+            "namespace acme/lib\n",
+            "public constant version = 'v1'\n",
+            "global generation int = 1\n",
+            "private constant secret = 7\n",
+            "function first;\n  none\n",
+            "function second;\n  none\n",
+        ),
     );
     let library = Package::load(workspace.0.join("library")).unwrap();
     let standalone = compile_package_with_options(
@@ -1884,12 +1898,26 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
         },
     )
     .unwrap();
-    assert!(
-        standalone
-            .warnings
-            .iter()
-            .all(|warning| !matches!(warning.code.as_ref(), "W4001" | "W4005"))
+    assert_eq!(
+        messages(&standalone.warnings),
+        ["binding `secret` is never read"]
     );
+
+    workspace.write(
+        "library/tests/unit/case.trn",
+        "namespace acme/lib\nconstant test-only = 1\nfunction test-library;\n  unused-local = 2\n",
+    );
+    let tests = TestPackage::load(workspace.0.join("library")).unwrap();
+    let mut discovered = discover_test_package(&tests, CompilerOptions::default()).unwrap();
+    let tier = discovered.pop().unwrap();
+    let expected = [
+        "binding `secret` is never read",
+        "binding `test-only` is never read",
+        "binding `unused-local` is never read",
+    ];
+    assert_eq!(messages(&tier.warnings), expected);
+    let compiled = compile_discovered_test_tier(tier, CompilerOptions::default()).unwrap();
+    assert_eq!(messages(&compiled.compilation.warnings), expected);
 
     workspace.write(
         "app/package.toml",
