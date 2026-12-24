@@ -12,8 +12,6 @@ class keyword-fields
     not (bool|none) = none
     move (string|none) = none
 
-global seeded int = (instance item; { value = 8 }).value
-
 function make item;
     return instance item; {
         value = 2
@@ -24,6 +22,7 @@ function choose int; y int
     return y
 
 function main;
+    seeded int = (instance item; { value = 8 }).value
     wrapped = instance holder;
     print; wrapped.child.value, ':', wrapped.child.title
     print; seeded

@@ -36,7 +36,6 @@ impl NamespaceScopes {
 
 pub(super) struct LexicalScopeContext<'a> {
     namespaces: &'a BTreeMap<String, Namespace>,
-    globals: &'a BTreeMap<String, Symbol>,
     prelude_bindings: &'a BTreeMap<String, Symbol>,
     inherited: &'a Arc<SymbolTable>,
 }
@@ -44,14 +43,12 @@ pub(super) struct LexicalScopeContext<'a> {
 pub(super) fn collect_lexical_scopes(
     unit: &SemanticUnit,
     namespaces: &BTreeMap<String, Namespace>,
-    globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
     cache: &mut NamespaceScopes,
 ) -> Result<Vec<LexicalScope>, SemanticFailure> {
     let mut scopes = Vec::new();
     let context = &LexicalScopeContext {
         namespaces,
-        globals,
         prelude_bindings,
         inherited: cache.visible(&unit.namespace, namespaces),
     };
@@ -66,13 +63,11 @@ pub(super) fn collect_lexical_scopes(
 pub(super) fn recover_lexical_scopes(
     unit: &mut SemanticUnit,
     namespaces: &BTreeMap<String, Namespace>,
-    globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
     cache: &mut NamespaceScopes,
 ) {
     let context = LexicalScopeContext {
         namespaces,
-        globals,
         prelude_bindings,
         inherited: cache.visible(&unit.namespace, namespaces),
     };
@@ -279,14 +274,7 @@ fn populate_local_function(
             node.span,
         ));
     }
-    insert_local_replacement(unit, scopes, index, name.clone(), node.span);
-    let symbol = scopes[index]
-        .symbols
-        .local
-        .get_mut(&name)
-        .unwrap()
-        .last_mut()
-        .unwrap();
+    let symbol = insert_local_replacement(unit, scopes, index, name, node.span);
     symbol.kind = SymbolKind::Function;
     symbol.constant = true;
     // Retain declaration provenance; no binding-position gate applies to
@@ -307,7 +295,6 @@ pub(super) fn populate_node(
     node: &SyntaxNode,
 ) -> Result<(), SemanticFailure> {
     let namespaces = context.namespaces;
-    let globals = context.globals;
     let prelude_bindings = context.prelude_bindings;
     match node.kind {
         SyntaxKind::Binding => {
@@ -317,22 +304,14 @@ pub(super) fn populate_node(
             }
         }
         SyntaxKind::Assignment => {
-            populate_assignment(unit, namespaces, globals, scopes, index, node)?;
+            populate_assignment(unit, namespaces, scopes, index, node)?;
             for child in &node.children {
                 populate_node(unit, context, scopes, index, child)?;
             }
         }
 
         SyntaxKind::ImportDeclaration => {
-            populate_imports(
-                unit,
-                namespaces,
-                globals,
-                prelude_bindings,
-                scopes,
-                index,
-                node,
-            )?;
+            populate_imports(unit, namespaces, prelude_bindings, scopes, index, node)?;
         }
         SyntaxKind::FunctionDeclaration => {
             // populate_scope predeclares every sibling in this block.
@@ -456,9 +435,6 @@ pub(super) fn populate_binding(
     if declaration.name == "_" {
         return Ok(());
     }
-    if declaration.global {
-        return Ok(());
-    }
     let typed_replacement = node
         .children
         .iter()
@@ -485,12 +461,13 @@ pub(super) fn populate_binding(
             node.span,
         ));
     }
-    if typed_replacement {
-        insert_local_replacement(unit, scopes, index, declaration.name, node.span);
-        Ok(())
+    let symbol = if typed_replacement {
+        insert_local_replacement(unit, scopes, index, declaration.name, node.span)
     } else {
-        insert_local(unit, scopes, index, declaration.name, node.span)
-    }
+        insert_local(unit, scopes, index, declaration.name, node.span)?
+    };
+    symbol.constant = declaration.constant;
+    Ok(())
 }
 
 fn is_lexically_owned_function(symbol: &Symbol, scopes: &[LexicalScope], index: usize) -> bool {
@@ -517,7 +494,6 @@ fn is_lexically_owned_function(symbol: &Symbol, scopes: &[LexicalScope], index: 
 pub(super) fn populate_assignment(
     unit: &SemanticUnit,
     namespaces: &BTreeMap<String, Namespace>,
-    globals: &BTreeMap<String, Symbol>,
     scopes: &mut [LexicalScope],
     index: usize,
     node: &SyntaxNode,
@@ -532,24 +508,15 @@ pub(super) fn populate_assignment(
         .children
         .iter()
         .any(|child| child.kind == SyntaxKind::TypeExpression);
-    if declaration.global {
-        return Ok(());
-    }
     if typed_declaration {
         insert_local_replacement(unit, scopes, index, declaration.name, node.span);
         return Ok(());
     }
-    if local_binding_exists(scopes, index, &declaration.name)
-        && visible_local_symbol(scopes, index, &declaration.name).is_some_and(|symbol| {
-            symbol.kind == SymbolKind::Binding || is_lexically_owned_function(symbol, scopes, index)
-        })
-    {
-        if node
-            .assignment_target()
-            .is_some_and(|target| target.kind == SyntaxKind::Name)
-            && visible_local_symbol(scopes, index, &declaration.name)
-                .is_some_and(|symbol| is_lexically_owned_function(symbol, scopes, index))
-        {
+    if let Some(symbol) = visible_local_symbol(scopes, index, &declaration.name) {
+        if symbol.kind == SymbolKind::Binding {
+            return Ok(());
+        }
+        if is_lexically_owned_function(symbol, scopes, index) {
             let name = node
                 .assignment_target()
                 .filter(|child| child.kind == SyntaxKind::Name)
@@ -561,28 +528,22 @@ pub(super) fn populate_assignment(
                 name.span,
             ));
         }
-        return Ok(());
     }
-    let namespace_binding = globals
-        .get(&declaration.name)
-        .filter(|symbol| symbol.kind == SymbolKind::Binding)
-        .or_else(|| {
-            namespace_chain(&unit.namespace).find_map(|path| {
-                namespaces
-                    .get(&path)
-                    .and_then(|scope| scope.symbols.get(&declaration.name))
-                    .filter(|symbol| symbol.kind == SymbolKind::Binding)
+    let namespace_binding = namespace_chain(&unit.namespace).find_map(|path| {
+        namespaces
+            .get(&path)?
+            .symbols
+            .get(&declaration.name)
+            .filter(|symbol| {
+                symbol.kind == SymbolKind::Binding && visible_from(symbol, &unit.namespace)
             })
-        });
+    });
     if let Some(symbol) = namespace_binding {
         let name = node
             .assignment_target()
             .filter(|child| child.kind == SyntaxKind::Name)
             .expect("ordinary assignment has a name");
-        if symbol
-            .declaration_span
-            .is_some_and(|span| declaration_is_constant_in_unit(unit, span))
-        {
+        if symbol.constant {
             return Err(failure(
                 &unit.source,
                 "S2022",
@@ -622,7 +583,6 @@ pub(super) fn populate_assignment(
 pub(super) fn visible_symbol_for_lexical_import<'a>(
     unit: &SemanticUnit,
     namespaces: &'a BTreeMap<String, Namespace>,
-    globals: &'a BTreeMap<String, Symbol>,
     prelude_bindings: &'a BTreeMap<String, Symbol>,
     scopes: &'a [LexicalScope],
     mut index: usize,
@@ -645,7 +605,6 @@ pub(super) fn visible_symbol_for_lexical_import<'a>(
         &unit.namespace,
         name,
         namespaces,
-        globals,
         prelude_bindings,
         unit.prelude,
     )
@@ -654,7 +613,6 @@ pub(super) fn visible_symbol_for_lexical_import<'a>(
 pub(super) fn populate_imports(
     unit: &SemanticUnit,
     namespaces: &BTreeMap<String, Namespace>,
-    globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
     scopes: &mut [LexicalScope],
     index: usize,
@@ -666,7 +624,6 @@ pub(super) fn populate_imports(
                 visible_symbol_for_lexical_import(
                     unit,
                     namespaces,
-                    globals,
                     prelude_bindings,
                     scopes,
                     index,
@@ -701,26 +658,13 @@ pub(super) fn populate_imports(
     Ok(())
 }
 
-pub(super) fn local_binding_exists(scopes: &[LexicalScope], mut index: usize, name: &str) -> bool {
-    loop {
-        let scope = &scopes[index];
-        if scope.symbols.contains_key(name) {
-            return true;
-        }
-        let Some(parent) = scope.parent else {
-            return false;
-        };
-        index = parent;
-    }
-}
-
-pub(super) fn insert_local(
+pub(super) fn insert_local<'a>(
     unit: &SemanticUnit,
-    scopes: &mut [LexicalScope],
+    scopes: &'a mut [LexicalScope],
     index: usize,
     name: String,
     span: Span,
-) -> Result<(), SemanticFailure> {
+) -> Result<&'a mut Symbol, SemanticFailure> {
     let scope = &mut scopes[index];
     if scope.symbols.contains_key(&name) {
         return Err(failure(
@@ -730,29 +674,29 @@ pub(super) fn insert_local(
             span,
         ));
     }
-    insert_local_replacement(unit, scopes, index, name, span);
-    Ok(())
+    Ok(insert_local_replacement(unit, scopes, index, name, span))
 }
 
-pub(super) fn insert_local_replacement(
+pub(super) fn insert_local_replacement<'a>(
     unit: &SemanticUnit,
-    scopes: &mut [LexicalScope],
+    scopes: &'a mut [LexicalScope],
     index: usize,
     name: String,
     span: Span,
-) {
-    scopes[index].symbols.history(name.clone()).push(Symbol {
+) -> &'a mut Symbol {
+    let history = scopes[index].symbols.history(name.clone());
+    history.push(Symbol {
         identity: format!("{}::scope{index}::{name}@{}", unit.namespace, span.start),
         lowering_identity: None,
         name,
         namespace: unit.namespace.clone(),
         visibility: Visibility::Private,
-        global: false,
         constant: false,
         kind: SymbolKind::Binding,
         declaration_span: Some(span),
         binding_span: Some(span),
     });
+    history.last_mut().expect("just inserted a local binding")
 }
 
 pub(super) fn lexical_scope_index_at(unit: &SemanticUnit, offset: usize) -> Option<usize> {
@@ -924,7 +868,6 @@ pub(super) fn bootstrap_prelude() -> BTreeMap<String, Symbol> {
                     name: name.to_owned(),
                     namespace: namespace.to_owned(),
                     visibility: Visibility::Public,
-                    global: false,
                     constant: !matches!(name, "print" | "task-scope" | "task-group"),
                     kind: if matches!(name, "print" | "task-scope" | "task-group") {
                         SymbolKind::Function
@@ -955,7 +898,6 @@ pub(super) fn bootstrap_descriptor_constructs() -> BTreeMap<String, Symbol> {
                     name,
                     namespace: "/core/types".to_owned(),
                     visibility: Visibility::Public,
-                    global: false,
                     constant: false,
                     kind: SymbolKind::TypeDescriptor,
                     declaration_span: None,

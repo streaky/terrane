@@ -1,5 +1,4 @@
 use super::prelude::*;
-use crate::checked_program::walk::global_binding;
 
 pub(super) fn descriptor_runtime_module() -> GeneratedModule {
     GeneratedModule {
@@ -720,66 +719,12 @@ pub(super) fn emit_site_tables(output: &mut String, registry: &LoweringRegistry)
     "#});
 }
 
-pub(super) fn emit_global_storage(
-    package: &SemanticPackage,
-    registry: &LoweringRegistry,
-    output: &mut String,
-) {
-    for (name, symbol) in &package.globals {
-        if symbol.kind != SymbolKind::Binding {
-            continue;
-        }
-        let Some(span) = symbol.declaration_span else {
-            continue;
-        };
-        let Some(unit) = package
-            .units
-            .iter()
-            .find(|unit| unit.source.id() == span.file)
-        else {
-            continue;
-        };
-        let Some(binding) = global_binding(unit, span) else {
-            continue;
-        };
-        let mut emitter = Emitter::new(registry, package, unit, false);
-        let scalar = match unit
-            .typed_bindings
-            .iter()
-            .find(|binding| binding.span == span)
-            .map(|binding| &binding.value_type)
-        {
-            Some(ValueType::Scalar(scalar)) => *scalar,
-            Some(_) => continue,
-            None => {
-                let Some(ValueType::Scalar(scalar)) = emitter.value_type(binding.name) else {
-                    continue;
-                };
-                scalar
-            }
-        };
-        let initial = binding
-            .initializer
-            .map(|initializer| emitter.expression_as(initializer, ValueType::Scalar(scalar)));
-        let initial = initial.map_or_else(|| "None".to_owned(), |value| format!("Some({value})"));
-        writeln!(
-            output,
-            "static {}: std::sync::LazyLock<std::sync::Mutex<Option<{}>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new({initial}));",
-            global_binding_name(name),
-            rust_type(scalar)
-        )
-        .unwrap();
-    }
-    if package
-        .globals
-        .values()
-        .any(|symbol| symbol.kind == SymbolKind::Binding)
-        || package.units.iter().any(|unit| {
-            unit.flow_availability.values().any(|availability| {
-                *availability == crate::semantics::FlowAvailability::MayBeUnassigned
-            })
+pub(super) fn emit_uninitialized_binding_helper(package: &SemanticPackage, output: &mut String) {
+    if package.units.iter().any(|unit| {
+        unit.flow_availability.values().any(|availability| {
+            *availability == crate::semantics::FlowAvailability::MayBeUnassigned
         })
-    {
+    }) {
         output.push_str(
             "fn __terrane_uninitialized_binding(name: &str, path: &str, line: usize, column: usize) -> ! {\n    eprintln!(\"{path}:{line}:{column}: error[T0007]: `{name}` may be read before it is assigned\");\n    std::process::exit(1);\n}\n",
         );

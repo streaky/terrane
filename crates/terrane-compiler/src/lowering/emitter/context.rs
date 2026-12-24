@@ -67,13 +67,6 @@ impl<'unit> Emitter<'unit> {
         if symbol.kind != SymbolKind::Binding {
             return rust_name(source_name);
         }
-        if symbol.global {
-            let storage = global_binding_name(&symbol.name);
-            let failure = self.uninitialized_binding_failure(node);
-            return format!(
-                "{storage}.lock().expect(\"program-global lock poisoned\").clone().unwrap_or_else(|| {failure})"
-            );
-        }
         let Some(span) = symbol.declaration_span else {
             return rust_name(source_name);
         };
@@ -198,7 +191,7 @@ impl<'unit> Emitter<'unit> {
         let symbol_span = self
             .package
             .resolve_name_at(self.unit, node.span.start, self.text(node))
-            .filter(|symbol| symbol.kind == SymbolKind::Binding && !symbol.global)?
+            .filter(|symbol| symbol.kind == SymbolKind::Binding)?
             .declaration_span?;
         Some(
             self.unit
@@ -1058,9 +1051,6 @@ impl<'unit> Emitter<'unit> {
         let symbol = self
             .package
             .resolve_name_at(self.unit, node.span.start, self.text(node))?;
-        if symbol.global {
-            return None;
-        }
         let span = symbol.declaration_span?;
         if !self.is_namespace_binding_span(span) {
             return None;

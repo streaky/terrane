@@ -109,129 +109,13 @@ pub(super) fn is_reserved_namespace_segment(component: &str) -> bool {
             .is_some_and(|suffix| suffix.len() == 1 && matches!(suffix.as_bytes()[0], b'1'..=b'9'))
 }
 
-pub(super) fn collect_top_level_globals(
-    units: &[SemanticUnit],
-    globals: &mut BTreeMap<String, Symbol>,
-    mut conflicts: Option<&mut BTreeSet<String>>,
-) -> Result<(), SemanticFailure> {
-    let mut namespaces = BTreeMap::new();
-    for unit in units {
-        for node in &unit.tree.root.children {
-            if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-                && let Some(declaration) = declaration_from_syntax(unit, node)
-                && declaration.global
-                && let Err(error) = collect_declaration(unit, node, &mut namespaces, globals)
-            {
-                let Some(conflicts) = &mut conflicts else {
-                    return Err(error);
-                };
-                conflicts.insert(declaration.name);
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn validate_global_writes(package: &SemanticPackage) -> Result<(), SemanticFailure> {
-    for unit in &package.units {
-        fn visit(
-            package: &SemanticPackage,
-            unit: &SemanticUnit,
-            node: &SyntaxNode,
-        ) -> Result<(), SemanticFailure> {
-            if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-                && let Some(declaration) = declaration_from_syntax(unit, node)
-                && declaration.global
-                && let Some(symbol) = package.globals.get(&declaration.name)
-                && let Some(span) = symbol.declaration_span
-                && let Some(declaration_unit) = package
-                    .units
-                    .iter()
-                    .find(|candidate| candidate.source.id() == span.file)
-                && let Some(expected) = declaration_unit
-                    .typed_bindings
-                    .iter()
-                    .find(|binding| {
-                        binding.name == declaration.name
-                            && span.start <= binding.span.start
-                            && binding.span.end <= span.end
-                    })
-                    .map(|binding| &binding.value_type)
-                && let Some(value) = node.children.last().filter(|child| {
-                    !matches!(
-                        child.kind,
-                        SyntaxKind::Visibility
-                            | SyntaxKind::DeclarationQualifier
-                            | SyntaxKind::TypeExpression
-                    )
-                })
-                && let Some(actual) = infer_value_type(unit, value, &unit.typed_bindings)?
-            {
-                if matches!(
-                    expected,
-                    ValueType::Function(..) | ValueType::AsyncFunction(..)
-                ) {
-                    return Err(failure(
-                        &unit.source,
-                        "T0012",
-                        "function-valued program-global storage is not supported; use a named function or a local callable",
-                        node.span,
-                    ));
-                }
-                if let Some(annotation) = node
-                    .children
-                    .iter()
-                    .find(|child| child.kind == SyntaxKind::TypeExpression)
-                {
-                    let aliases = visible_descriptor_aliases(
-                        &unit.descriptor_aliases,
-                        unit.source.id(),
-                        annotation.span.start,
-                    );
-                    super::types::validate_scalar_union_declaration(unit, annotation, &aliases)?;
-                    let declared = declared_value_type(unit, annotation, &aliases)?;
-                    if &declared != expected {
-                        return Err(failure(
-                            &unit.source,
-                            "T0002",
-                            format!(
-                                "global update `{}` declares `{declared}`, but its canonical type is `{expected}`",
-                                declaration.name
-                            ),
-                            annotation.span,
-                        ));
-                    }
-                }
-                validate_value_destination(
-                    unit,
-                    &declaration.name,
-                    expected,
-                    &actual,
-                    value,
-                    "T0002",
-                )?;
-            }
-            for child in &node.children {
-                visit(package, unit, child)?;
-            }
-            Ok(())
-        }
-
-        for node in &unit.tree.root.children {
-            visit(package, unit, node)?;
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn collect_unit(
     unit: &SemanticUnit,
     namespaces: &mut BTreeMap<String, Namespace>,
-    globals: &mut BTreeMap<String, Symbol>,
     imports: &mut Vec<Import>,
 ) -> Result<(), SemanticFailure> {
     for node in &unit.tree.root.children {
-        collect_unit_item(unit, node, namespaces, globals, imports)?;
+        collect_unit_item(unit, node, namespaces, imports)?;
     }
     Ok(())
 }
@@ -240,7 +124,6 @@ pub(super) fn collect_unit_item(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     namespaces: &mut BTreeMap<String, Namespace>,
-    globals: &mut BTreeMap<String, Symbol>,
     imports: &mut Vec<Import>,
 ) -> Result<(), SemanticFailure> {
     match node.kind {
@@ -251,43 +134,19 @@ pub(super) fn collect_unit_item(
         | SyntaxKind::InterfaceDeclaration
         | SyntaxKind::TraitDeclaration
         | SyntaxKind::EnumDeclaration => {
-            collect_declaration(unit, node, namespaces, globals)?;
+            collect_declaration(unit, node, namespaces)?;
         }
         SyntaxKind::ImportDeclaration => imports.extend(imports_from_syntax(unit, node)?),
         _ => {}
     }
-    collect_nested_declarations(unit, node, namespaces, globals)
-}
-
-pub(super) fn collect_nested_declarations(
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    namespaces: &mut BTreeMap<String, Namespace>,
-    globals: &mut BTreeMap<String, Symbol>,
-) -> Result<(), SemanticFailure> {
-    for child in &node.children {
-        if matches!(
-            child.kind,
-            SyntaxKind::Binding | SyntaxKind::Assignment | SyntaxKind::FunctionDeclaration
-        ) && declaration_from_syntax(unit, child).is_some_and(|declaration| declaration.global)
-        {
-            collect_declaration(unit, child, namespaces, globals)?;
-        }
-        collect_nested_declarations(unit, child, namespaces, globals)?;
-    }
     Ok(())
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "declaration spelling retains independent source qualifiers"
-)]
 #[derive(Clone, Debug)]
 pub(super) struct Declaration {
     pub(super) name: String,
     pub(super) visibility: Visibility,
     pub(super) explicit_visibility: bool,
-    pub(super) global: bool,
     pub(super) constant: bool,
     pub(super) kind: SymbolKind,
     pub(super) unsafe_: bool,
@@ -335,46 +194,16 @@ pub(super) fn declaration_from_syntax(
         name,
         visibility,
         explicit_visibility: visibility_node.is_some(),
-        global: qualifier("global"),
         constant: qualifier("constant"),
         unsafe_: qualifier("unsafe"),
         kind,
     })
 }
 
-fn validate_global_declaration(
-    unit: &SemanticUnit,
-    node: &SyntaxNode,
-    declaration: &Declaration,
-    globals: &BTreeMap<String, Symbol>,
-    top_level: bool,
-) -> Result<(), SemanticFailure> {
-    if declaration.global
-        && top_level
-        && let Some(existing) = globals.get(&declaration.name)
-        && existing.declaration_span != Some(node.span)
-    {
-        let first = existing
-            .declaration_span
-            .expect("global declarations retain their source span");
-        return Err(failure(
-            &unit.source,
-            "S2005",
-            format!(
-                "duplicate program-global declaration `{}`; first declared in {} at source {} offset {}",
-                existing.name, existing.namespace, first.file, first.start
-            ),
-            node.span,
-        ));
-    }
-    Ok(())
-}
-
 pub(super) fn collect_declaration(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     namespaces: &mut BTreeMap<String, Namespace>,
-    globals: &mut BTreeMap<String, Symbol>,
 ) -> Result<(), SemanticFailure> {
     let declaration = declaration_from_syntax(unit, node).ok_or_else(|| {
         failure(
@@ -384,24 +213,8 @@ pub(super) fn collect_declaration(
             node.span,
         )
     })?;
-    let top_level = unit
-        .tree
-        .root
-        .children
-        .iter()
-        .any(|child| child.span == node.span);
-    validate_global_declaration(unit, node, &declaration, globals, top_level)?;
-    if !top_level && declaration.global && globals.contains_key(&declaration.name) {
-        return Ok(());
-    }
-    if (node.kind == SyntaxKind::Assignment || (node.kind == SyntaxKind::Binding && !top_level))
-        && globals.contains_key(&declaration.name)
-    {
-        return Ok(());
-    }
     if declaration.kind == SymbolKind::Binding
         && !declaration.constant
-        && !declaration.global
         && declaration.explicit_visibility
         && declaration.visibility == Visibility::Public
     {
@@ -421,27 +234,17 @@ pub(super) fn collect_declaration(
     } else {
         declaration.name.clone()
     };
-    let identity = if declaration.global {
-        format!("global::{}", declaration.name)
-    } else {
-        format!("{}::{}", unit.namespace, declaration.name)
-    };
     let symbol = Symbol {
-        identity,
+        identity: format!("{}::{}", unit.namespace, declaration.name),
         lowering_identity: None,
         name: declaration.name.clone(),
         namespace: unit.namespace.clone(),
         visibility: declaration.visibility,
-        global: declaration.global,
         constant: declaration.constant,
         kind: declaration.kind,
         declaration_span: Some(node.span),
         binding_span: Some(node.span),
     };
-    if declaration.global {
-        globals.insert(declaration.name, symbol);
-        return Ok(());
-    }
     let table = &mut namespaces
         .get_mut(&unit.namespace)
         .expect("every source-unit namespace is assembled before declarations")
@@ -746,7 +549,6 @@ pub(super) fn visible_fallback_symbol<'a>(
     namespace: &str,
     name: &str,
     namespaces: &'a BTreeMap<String, Namespace>,
-    globals: &'a BTreeMap<String, Symbol>,
     prelude_bindings: &'a BTreeMap<String, Symbol>,
     prelude: bool,
 ) -> Option<&'a Symbol> {
@@ -755,16 +557,8 @@ pub(super) fn visible_fallback_symbol<'a>(
         .find_map(|path| {
             namespaces.get(&path)?.symbols.get(name).filter(|symbol| {
                 visible_from(symbol, namespace)
-                    && (symbol.kind != SymbolKind::Binding
-                        || symbol.constant
-                        || symbol.global
-                        || symbol.namespace == namespace)
+                    && (symbol.available_in_function_body() || symbol.namespace == namespace)
             })
-        })
-        .or_else(|| {
-            globals
-                .get(name)
-                .filter(|symbol| visible_from(symbol, namespace))
         })
         .or_else(|| namespaces.get("/core/types")?.symbols.get(name))
         .or_else(|| prelude.then(|| prelude_bindings.get(name)).flatten())
@@ -823,7 +617,6 @@ pub(super) fn materialize_projected_public_aliases(
 pub(super) fn resolve_imports(
     imports: &[Import],
     namespaces: &mut BTreeMap<String, Namespace>,
-    globals: &BTreeMap<String, Symbol>,
     prelude_bindings: &BTreeMap<String, Symbol>,
     prelude_namespaces: &BTreeSet<String>,
 ) -> Result<Vec<Diagnostic>, SemanticFailure> {
@@ -859,7 +652,6 @@ pub(super) fn resolve_imports(
                     &import.namespace,
                     &name,
                     namespaces,
-                    globals,
                     prelude_bindings,
                     prelude_namespaces.contains(&import.namespace),
                 )

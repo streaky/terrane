@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use super::stmt::{CheckedBinding, binding_initializer};
 use crate::{
     Span,
     rust_interop::projection::ProjectedKind,
@@ -502,21 +501,6 @@ pub(crate) fn find_node_by_span(node: &SyntaxNode, span: Span) -> Option<&Syntax
         node.span_candidates(span)
             .iter()
             .find_map(|child| find_node_by_span(child, span))
-    })
-}
-
-pub(crate) fn global_binding(unit: &SemanticUnit, span: Span) -> Option<CheckedBinding<'_>> {
-    let syntax = find_node_by_span(&unit.tree.root, span)?;
-    let (name_index, name) = syntax
-        .children
-        .iter()
-        .enumerate()
-        .find(|(_, child)| child.kind == SyntaxKind::Name)?;
-    Some(CheckedBinding {
-        syntax,
-        name,
-        declared_global: true,
-        initializer: binding_initializer(syntax, name_index),
     })
 }
 

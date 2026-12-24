@@ -62,7 +62,7 @@ test('joined identifier runs are not operators but postfix updates remain operat
 });
 
 test('contextual words retain identifier highlighting outside their syntactic roles', () => {
-  for (const word of ['enum', 'owning', 'consuming', 'associated']) {
+  for (const word of ['enum', 'owning', 'consuming', 'associated', 'global']) {
     const [row] = tokenize(`${word} = 3`);
     lacks(row, word, 'keyword.control.terrane');
   }

@@ -1,4 +1,0 @@
-package = "program-global-cross-namespace"
-[namespaces]
-a = "a"
-b = "b"

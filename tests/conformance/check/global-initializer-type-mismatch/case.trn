@@ -1,3 +1,0 @@
-namespace global-initializer-type-mismatch
-
-global calls int = 'text'

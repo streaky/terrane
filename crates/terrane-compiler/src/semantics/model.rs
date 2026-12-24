@@ -28,7 +28,6 @@ pub struct Symbol {
     pub name: String,
     pub namespace: String,
     pub visibility: Visibility,
-    pub global: bool,
     pub constant: bool,
     pub kind: SymbolKind,
     pub declaration_span: Option<Span>,
@@ -49,7 +48,7 @@ impl Symbol {
 
     #[must_use]
     pub fn available_in_function_body(&self) -> bool {
-        self.kind != SymbolKind::Binding || self.constant || self.global
+        self.kind != SymbolKind::Binding || self.constant
     }
 }
 
@@ -118,7 +117,6 @@ pub struct SemanticPackage {
     pub namespaces: BTreeMap<String, Namespace>,
     /// Only partial source navigation can encounter unavailable wildcard exports.
     pub(super) unresolved_wildcards: BTreeSet<String>,
-    pub globals: BTreeMap<String, Symbol>,
     pub prelude_bindings: BTreeMap<String, Symbol>,
     pub descriptor_constructs: BTreeMap<String, Symbol>,
     pub units: Vec<SemanticUnit>,
@@ -2444,8 +2442,6 @@ pub struct SemanticUnit {
     /// Canonical slots with uncertain reads, excluding the declaration itself.
     pub(super) uncertain_reads: std::sync::OnceLock<std::collections::HashSet<Span>>,
     pub(crate) flow_read_bindings: BTreeMap<(u32, usize, usize), BTreeSet<Span>>,
-    /// Program-global stores and their possible observation points, for warnings only.
-    pub(super) global_stores: super::diagnostics::GlobalStores,
     /// Reachable arms of a physically heterogeneous async callable at a joined read.
     pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,
     /// Owned values whose completion closures must transfer the payload without moving its storage.

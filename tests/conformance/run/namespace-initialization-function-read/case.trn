@@ -1,0 +1,7 @@
+namespace namespace-initialization-function-read
+constant seed int = 7
+constant result int = add-one;
+function add-one int;
+  return seed + 1
+function main;
+  print; result

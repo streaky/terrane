@@ -1277,15 +1277,15 @@ mod tests {
             Availability::Invalid
         );
 
-        let globals = "namespace app\nglobal fixed int = 1\nglobal fixed int = 2\nfunction use;\n    _ = answer;\n    _ = fixed\n";
-        let (engine, id) = open(&[(URI, globals), (LIB, lib)]);
+        let constants = "namespace app\nconstant fixed int = 1\nconstant fixed int = 2\nfunction use;\n    _ = answer;\n    _ = fixed\n";
+        let (engine, id) = open(&[(URI, constants), (LIB, lib)]);
         assert!(
-            matches!(engine.definition(&id, URI, globals.find("answer").unwrap()).unwrap(),
+            matches!(engine.definition(&id, URI, constants.find("answer").unwrap()).unwrap(),
             Availability::Known(site) if site.uri == LIB)
         );
         assert_eq!(
             engine
-                .definition(&id, URI, globals.rfind("fixed").unwrap())
+                .definition(&id, URI, constants.rfind("fixed").unwrap())
                 .unwrap(),
             Availability::Invalid
         );

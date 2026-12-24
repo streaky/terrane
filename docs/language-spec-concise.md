@@ -14,7 +14,7 @@ SELF_HEAL_RULE: when this reference is missing or unclear, consult the canonical
 | names/imports | `NAMESPACE`, `IMPORT`, `PRELUDE` | §§7–8 |
 | types/numbers | `TYPE`, `INTEGER`, `OPERATOR`, `COERCION` | §§11, 17 |
 | display/printing | `TEXT DISPLAY` | §9.6 |
-| globals | `GLOBAL` | §20 |
+| namespace initialization | `NAMESPACE-INITIALIZATION` | §20 |
 | ownership | `VALUE`, `REF`, `MOVE`, `LIFETIME` | §12 |
 | errors/callable contracts | `ERROR`, `CALLABLE` | §§15, 19 |
 | collections/text | `COLLECTION`, `TEXT` | §16 |
@@ -121,31 +121,27 @@ overlap: longest matching namespace prefix wins; two roots mapped to one directo
 unmapped_file: a .trn file no mapping reaches is not part of the package; it is neither compiled nor reported
 third_party: a dependency's namespaces come from ITS manifest and are never discovered by scanning its tree
 determinism: the resolved source set is recorded in build metadata; sorted expansion, ambiguity is an error
-lookup: ONE view; a name resolves through lexical scope, then namespace, then program-global, then prelude
-lookup_from_a_function_body: the namespace tiers yield constants, constructs, imports, functions, types - NEVER a namespace variable; mutable state crosses a function boundary only as 'global', a parameter, or a return
+lookup: ONE view; a name resolves through lexical scope, namespace, /core/types, then prelude
+lookup_from_a_function_body: namespace tiers yield constants, constructs, imports, functions, types - NEVER a namespace variable; mutable state crosses as a parameter or return
 dot_rule: '.' appears only between a receiver and its member, never as a name prefix
 dot_exception: NONE - the dot has no other role anywhere in the language
 scope: lexical + namespace
 namespace_variable_scope: the namespace tier ONLY - not its own function bodies, not descendant namespaces, not importers; its role is composition at the tier
-leaving_the_tier: a value that must leave is a 'constant', a 'global', or a function result
+leaving_the_tier: a value that must leave is a 'constant' or a function result
 collision: selective import introduces different object under same name in same scope => S2011
 shadowing: nearer binding shadows farther binding
 reimport_same_export: idempotent, including namespace-wide reimport; no warning
-namespace_wide_visible_chain: lexical scopes -> current/parent namespaces -> globals -> /core/types -> prelude; shadow different object => W4004
+namespace_wide_visible_chain: lexical scopes -> current/parent namespaces -> /core/types -> prelude; shadow different object => W4004
 namespace_declaration_precedence: top-level declaration in importing namespace always keeps its name; conflicting namespace-wide object skipped => W4004
 namespace_wide_order: otherwise last import wins; multi-file order is normalized relative source path; replacement warning points to invalidated earlier import
 retain_both: establish selective alias before namespace-wide import
 ```
 
-Top-level plain assignment is namespace-local, including root namespace. `global` explicitly creates or updates one program-global identity and does not erase lexical provenance/visibility; duplicate top-level declarations are rejected. A namespace variable is readable and writable only by other namespace-level declarations in that namespace, so `public` on one is meaningless and rejected rather than accepted as documentation.
-
-Closures read canonical global storage, including after function-body updates. Function-valued program-global storage is not supported (`T0012`); use a named function or a local callable.
+Top-level plain assignment is namespace-local, including root namespace; duplicate top-level declarations are rejected. A namespace variable is readable and writable only by namespace-level declarations in that namespace, so `public` on one is rejected. Namespace constants are public by default and visible to descendant namespaces without imports; private constants are confined to their declaring namespace. Function constants are lexical.
 
 ```terrane
 namespace application/commands
-from /core/collections import map
-private cache = map;
-global shared-limit int = 10
+private cache-size int = 10
 ```
 
 ## IMPORT
@@ -165,7 +161,7 @@ Rules:
 - `from ... import x` binds ordinary `x` in the scope containing the import; `as` renames it. No declare-then-bind step.
 - Selective imports may be single-line (`from path import x, y as z`) or grouped: end the header line immediately after `import`, then indent the complete comma-separated list using normal Terrane indentation. Grouped lines may contain multiple names and `as` aliases; a dedent or EOF ends the list. Do not mix inline names with continuation lines, split an item or alias across lines, omit separators between lines, or put a trailing comma after the last item (`S1026`).
 - An explicit alias must differ from the imported spelling: `from ... import x as x` is rejected with `S2063`; omit the alias to retain the original name.
-- `import /namespace` binds every public function-body object under its declared name; identities stay in the source namespace and private objects remain hidden. It checks the complete visible chain (lexical parents, namespace parents, globals, implicit `/core/types`, then prelude) and emits `W4004` before shadowing a different object. An authored top-level declaration in the importing namespace always retains its name, so the conflicting imported object is skipped with `W4004`.
+- `import /namespace` binds every public function-body object under its declared name; identities stay in the source namespace and private objects remain hidden. It checks the complete visible chain (lexical parents, namespace parents, implicit `/core/types`, then prelude) and emits `W4004` before shadowing a different object. An authored top-level declaration in the importing namespace always retains its name, so the conflicting imported object is skipped with `W4004`.
 - Namespace-wide imports otherwise replace one another in source order; multi-file packages use normalized relative source-path order, and a replacement warning identifies the earlier import binding it invalidates. Identical reimports are silent. Namespace-wide imports have no alias clause. Retain both objects by establishing a selective `from ... import ... as ...` alias before the namespace-wide import. Selective same-scope collisions remain `S2011`. `/deps/*` remains selective-only until dependency projection supports namespace-wide imports.
 - Imports at every lexical depth load their bundled core package and contribute its capability requirements; discovery never leaks their names out of the declaring scope.
 - Prelude names and descriptor constructs need NO import: `print; value` and `value int8 = 42` are complete programs. Importing `print` or `int8` is redundant, not required, and should not appear in examples or fixtures unless the case is specifically about importing.
@@ -179,7 +175,7 @@ Rules:
 
 ## PRELUDE
 
-Version-one default ordinary program-global bindings EXACTLY:
+Version-one default ordinary prelude bindings EXACTLY:
 
 ```text
 print task-scope task-group utf8 utf16-le utf16-be utf32-le utf32-be
@@ -192,7 +188,7 @@ print task-scope task-group utf8 utf16-le utf16-be utf32-le utf32-be
 - Every `/core/types` descriptor — scalar, fixed-width, abstract category, `string`, `bytes`, and `none` — is construct vocabulary available without import independently of prelude selection.
 
 ```yaml
-prelude_bindings: the eight ordinary program-globals listed above
+prelude_bindings: the eight ordinary prelude bindings listed above
 descriptor_constructs: every descriptor registered under /core/types
 construct_availability: usable in construct position without import ('value int8 = 42')
 construct_value_use: still rejected in value position; a construct is not a runtime value
@@ -308,7 +304,6 @@ name int = 42
 name string
 constant max-size int = 1024
 private cache = map;
-global service = service;
 
 function main;
 
@@ -400,7 +395,7 @@ backing_object: real - type returns it, 'is a' compares it, identity survives re
 
 - Union destinations choose an exact type match first, otherwise the unique arm admitted by contextual constant typing or numeric destination conversion. Multiple admitted arms are a compile-time ambiguity; arm order never decides. Repeated arms normalize by canonical semantic identity and each authored duplicate reports `W4003`; aliases of one descriptor are duplicates.
 - `T|none` is a declared type anywhere a source type is accepted: bindings, parameters, and returns. A direct guard `value != none`, `none != value`, or `not (value is a none)` narrows that named binding to `T` in the guarded block; `and`/`or` combinations do not, and assignment invalidates the fact. Member/index/call expressions are not narrowing subjects because repeated evaluation may change; bind once, then guard and use the stable name.
-- Heterogeneous scalar unions in declared parameters, results, fields, globals and enum payloads (including nested occurrences) currently report `T0012`: the general declared runtime carrier is not implemented. Use an explicit enum. Local flow unions, ordinary optionals and aliases normalizing to one arm remain supported; incompatible scalar, generic and collection-element uses of a local union are diagnosed before lowering.
+- Heterogeneous scalar unions in declared parameters, results, fields and enum payloads (including nested occurrences) currently report `T0012`: the general declared runtime carrier is not implemented. Use an explicit enum. Local flow unions, ordinary optionals and aliases normalizing to one arm remain supported; incompatible scalar, generic and collection-element uses of a local union are diagnosed before lowering.
 - A local declared union retains its alternative set across reassignment, while boundary checks use the proven reaching arm. Narrowed or otherwise proven single-arm reads may satisfy scalar/generic contracts; unresolved mixed-carrier conversions remain diagnosed. Optional `is a none` checks use optional storage, including the present continuation after an absent branch returns.
 - Returning a narrowed generic optional payload may transfer ownership from inside a loop; return is not a back edge. Reads in catch/finally, after a throwing return's try, or in later owned arguments of the same returned call require preserving the value. Concrete Clone preservation is supported; non-Clone/unconstrained transfers that need preservation report `T0135`.
 - Call arguments and borrowed receivers retain their loans through invocation, including nested argument evaluation: an earlier read-only borrow and later owned read of the same place require one proven Clone conversion (`T0135` without that proof); an explicit overlapping move reports `T0058`, and an earlier exclusive borrow reports `T0149`. Function-value/alias calls follow the same rule; unrelated owners transfer normally, and consuming receivers introduce no borrow loan.
@@ -609,7 +604,7 @@ callable_field_payloads: direct invocation calls the initialized field payload r
 callable_field_consumption: implicit consuming instance-field calls and owned snapshots (including unused aliases, returns and nullable/async fields) report T0135; explicitly move an instance field when ownership permits; static consuming-field reads, presence checks and moves currently report T0135 (no static take/borrowed-presence lowering); static declarations and owned-callable assignments remain supported; real consuming-method references retain bound-callable construction
 static_field_assignment: bare RHS names are value operands, never local declarations; validate against the complete declared destination type, including optional callable erasure; missing/instance-only members report T0105 and read-only static methods T0072; grouped targets remain writes; RHS evaluates once before slot acquisition; storing an owned consuming closure transfers it and later local reuse reports T0058
 static_callable_invocation: shared/mutable static fields invoke an owned snapshot after releasing the slot guard, preserving async/throwing ABI in expressions and discarded-result statements; repeated direct mutable calls use independent state, while repeated calls of one local snapshot retain its state; real static methods retain method dispatch
-transparent_grouping: parenthesized assignment places retain namespace/global permissions (S2021), constant protection (S2022), availability and ownership; grouped call statements execute once with ordinary mutation, await, throwing and callable-release behavior
+transparent_grouping: parenthesized assignment places retain namespace permissions (S2021), constant protection (S2022), availability and ownership; grouped call statements execute once with ordinary mutation, await, throwing and callable-release behavior
 field_method_names: fields and real methods cannot share an effective instance/static member name (T0063), including inheritance/trait composition; static and instance namespaces remain distinct; field-initializer function metadata is not a real method
 reference_argument_contracts: borrowing is selected by the source or projected declaration; callers pass ordinary expressions; explicit ref at any call argument or return expression rejects with T0146 ("remove `ref`"); projected Rust borrowed arguments and invocation-scoped native views retain their declared conversion contracts
 reference_argument_places: source ref parameters borrow compatible places implicitly; a computed value may supply a read through a synchronous call or direct await when it cannot escape in the result or a store. An owned call result can be read directly, but borrowing its field requires binding the result or the field value first (T0064). A temporary cannot supply a mutable loan, retained task or selection case (T0064). Local ref bindings remain explicit; referent representation is invariant (exact referent type only), so subtype/interface-to-ref-base borrowing is currently unsupported; future assignability support is undecided
@@ -634,8 +629,7 @@ owning_interfaces: explicit owning interface declarations and interfaces declari
 resource_argument: a statically non-copyable value passed by value transfers automatically; lowering may use a target-language move
 move: explicit transfer request for a value ordinary assignment would copy; optional emphasis for an already-required non-copyable transfer
 constants: cannot rebind
-constant_scope: rejects reassignment regardless of lexical, namespace-local, or program-global identity tier
-shadowing: a namespace-local binding may shadow a distinct program-global constant; writes resolve to the local identity
+constant_scope: rejects reassignment regardless of lexical or namespace-local identity tier
 parameter_and_for_target_reassignment: allowed within lexical scope; value semantics preserve caller arguments and iterated collections
 lowering_mutability: emit mutable target storage only when resolver-backed write analysis finds a reassignment
 cleanup: deterministic lexical destruction; each independently owned source value has one lifecycle lineage and invokes each applicable `destruct` once when that lineage ends, ordered most-derived class to root base; value separation copies state into a fresh lineage, compiler representation clones cannot multiply the hook, transfer moves it, and `ref` never delays it
@@ -977,13 +971,10 @@ encoding: explicit utf8/utf16-le/utf16-be/utf32-le/utf32-be; encode total; decod
   `field-count`. Document mapping and redaction consume this same metadata; no facility-specific
   annotation or generated-Rust field name participates.
 
-## GLOBAL
+## NAMESPACE-INITIALIZATION
 
-- Program globals form explicit initialization graph; cycles diagnosed.
-- At most one top-level declaration introduces each program-global name (`S2005` otherwise). Collect it before function-body updates regardless of namespace order, and check every write against its declared scalar type. Matching explicit update types remain allowed. Without a top-level declaration, function-body `global` retains declaration behavior.
-- Materialized program-global and namespace `constant`/ordinary data storage currently supports scalars only. Object/composite data is rejected with `T0226`; use locals or parameters. Compiler-resolved descriptor/callable identities are unaffected. See `lang.declarations.globals`.
-- Mutable globals used across threads must satisfy shared-thread-safe protocol.
-- Prefer standard thread-local object over second global grammar.
+- Namespace initialization follows direct and function-mediated dependencies; cycles report `S2024` and self-reference reports `S2023`.
+- Materialized namespace `constant`/ordinary data storage currently supports scalars only. Object/composite data is rejected with `T0226`; use locals or parameters. Compiler-resolved descriptor/callable identities are unaffected. See `lang.declarations.namespace-initialization`.
 
 ## ASYNC
 
@@ -1523,7 +1514,7 @@ Contracts:
 - Conformance cases are implementation truth. Accepted compile cases compile generated crates; runtime changes execute; generated-Rust goldens reviewed.
 - Source warnings do not fail `check`/`rust`/`build`/`run`; generated/compiler Rust warnings remain denied. Warning conformance files match code, source-relative span, severity, message, order, and multiplicity exactly.
 - Binding and function usage is resolved by declaration identity. `W4001`: initialized local value is never read; suppressed for a name beginning with `_`. `W4002`: initial/later store cannot reach a read before definite replacement; conditional stores do not kill incoming values. Bare `_` creates no binding and receives neither warning. `W4006`: the first read of an underscore-prefixed retained binding reports that its intentionally-unused name is stale and suggests removing the leading underscore. Parameters and loop targets are excluded from `W4001`; parameter-name linting is deferred to an explicit policy. Lowering consumes warning-only locals so generated Rust stays warning-free. `W4003`: authored union arm repeats an earlier canonical semantic identity; lowering normalizes it away. `W4004`: namespace-wide import shadows, replaces, or is skipped for a different visible object. `W4005`: authored top-level function is never referenced.
-- Namespace reads count regardless of declaration or file order; an import alone is not a read. Public library constants and globals are exempt from `W4001`. A global update or increment that reaches a call or function exit before replacement can be read by another function, including a downstream reader of a public library global. `W4002` still reports a definite overwrite with no intervening read or possible observation. The original declaration determines visibility and source role, even for updates in tests. Private bindings, locals and test declarations retain the usual checks. Package builds, test discovery and compiled test reports omit warnings located in source dependencies, not errors.
+- Namespace reads count regardless of declaration or file order; an import alone is not a read. Public library constants are exempt from `W4001`. Private bindings, locals and test declarations retain the usual checks. Package builds, test discovery and compiled test reports omit warnings located in source dependencies, not errors.
 - Unreferenced authored functions are silent by default because they may be package surface, callbacks, or staged work. `--lint-unused-functions` opt-in reports `W4005` using resolved declaration identity.
 - See `docs/compiler-plan.md` for milestone sequencing; do not infer implementation status from this design reference.
 

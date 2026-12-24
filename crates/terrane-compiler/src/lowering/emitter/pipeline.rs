@@ -805,7 +805,7 @@ fn lower_with_tests(
     if requirements.builtin_error_types {
         runtime.push(builtin_error_types_module());
     }
-    emit_global_storage(package, &registry, &mut globals);
+    emit_uninitialized_binding_helper(package, &mut globals);
     // Lower callers first, then fill the dependency modules in their original
     // positions. Only an emitted shim name creates a wrapper requirement.
     let mut dependencies = Vec::new();

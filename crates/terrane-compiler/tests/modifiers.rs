@@ -24,7 +24,7 @@ fn modifier_name_alone_cannot_grant_structural_authority() {
 #[test]
 fn valid_unimplemented_realization_is_not_a_noop() {
     rejects(
-        "namespace modifier-boundary\nfrom /core/modifiers import modifier\n@[modifier; operation = 'future-storage']\nclass storage\n    size int = 8\nwith (storage; size = 64) global value int = 1\nfunction main;\n    print; value\n",
+        "namespace modifier-boundary\nfrom /core/modifiers import modifier\n@[modifier; operation = 'future-storage']\nclass storage\n    size int = 8\nwith (storage; size = 64) value int = 1\nfunction main;\n    print; value\n",
         "S2120",
     );
 }
@@ -32,7 +32,7 @@ fn valid_unimplemented_realization_is_not_a_noop() {
 #[test]
 fn modifier_arguments_obey_schema_before_operation_admission() {
     rejects(
-        "namespace modifier-boundary\nfrom /core/modifiers import modifier\n@[modifier; operation = 'future-storage']\nclass storage\n    size int = 8\nwith (storage; size = 'not an integer') global value int = 1\nfunction main;\n    print; value\n",
+        "namespace modifier-boundary\nfrom /core/modifiers import modifier\n@[modifier; operation = 'future-storage']\nclass storage\n    size int = 8\nwith (storage; size = 'not an integer') value int = 1\nfunction main;\n    print; value\n",
         "S2113",
     );
 }

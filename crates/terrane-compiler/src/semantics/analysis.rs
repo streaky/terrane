@@ -206,7 +206,6 @@ fn new_unit(
         flow_availability: BTreeMap::new(),
         uncertain_reads: std::sync::OnceLock::new(),
         flow_read_bindings: BTreeMap::new(),
-        global_stores: super::diagnostics::GlobalStores::default(),
         async_callable_joined_reads: BTreeMap::new(),
         completion_capture_slots: BTreeSet::new(),
         invocation_scoped_function_results: BTreeMap::new(),
@@ -930,10 +929,8 @@ fn analyze_parsed_with_projection(
             .symbols = symbols;
     }
     let mut imports = projected_names.imports;
-    let mut globals = BTreeMap::<String, Symbol>::new();
-    collect_top_level_globals(&units, &mut globals, None)?;
     for unit in &units {
-        collect_unit(unit, &mut namespaces, &mut globals, &mut imports)?;
+        collect_unit(unit, &mut namespaces, &mut imports)?;
     }
     let discovered_imports = units
         .iter()
@@ -1146,19 +1143,13 @@ fn analyze_parsed_with_projection(
     let mut import_warnings = resolve_imports(
         &imports,
         &mut namespaces,
-        &globals,
         &prelude_bindings,
         &prelude_namespaces,
     )?;
     let mut scope_cache = NamespaceScopes::default();
     for unit in &mut units {
-        unit.scopes = collect_lexical_scopes(
-            unit,
-            &namespaces,
-            &globals,
-            &prelude_bindings,
-            &mut scope_cache,
-        )?;
+        unit.scopes =
+            collect_lexical_scopes(unit, &namespaces, &prelude_bindings, &mut scope_cache)?;
         import_warnings.extend(
             unit.scopes
                 .iter()
@@ -1170,7 +1161,6 @@ fn analyze_parsed_with_projection(
         projection,
         units,
         namespaces,
-        globals,
         prelude_bindings,
         import_warnings,
     );
@@ -1204,7 +1194,6 @@ fn bound_package(
     projection: std::sync::Arc<crate::rust_interop::projection::Projection>,
     units: Vec<SemanticUnit>,
     namespaces: BTreeMap<String, Namespace>,
-    globals: BTreeMap<String, Symbol>,
     prelude_bindings: BTreeMap<String, Symbol>,
     import_warnings: Vec<Diagnostic>,
 ) -> SemanticPackage {
@@ -1221,7 +1210,6 @@ fn bound_package(
         profile: package.profile.clone(),
         root: package.root.clone(),
         namespaces,
-        globals,
         prelude_bindings,
         unresolved_wildcards: BTreeSet::new(),
         descriptor_constructs,
@@ -1270,7 +1258,6 @@ fn check_bound_package(
     let interface_slots = analyze_types(semantic)?;
     super::mutation::record_shared_arguments(semantic);
     super::written_types::validate(semantic)?;
-    validate_global_writes(semantic)?;
     stage.finish();
     super::documents::validate_package_document_codecs(semantic)?;
     let references = crate::compilation_progress::start(
@@ -1358,8 +1345,6 @@ fn validate_final_semantics(
     analyze_selections(semantic)?;
     validate_class_field_initializers(semantic)?;
     validate_constant_reassignment(semantic)?;
-    validate_global_definite_assignment(semantic)?;
-    super::diagnostics::index_global_stores(semantic);
     validate_definite_assignment(semantic)?;
     // Preserve source availability errors before checking backend storage support.
     super::bindings::validate_namespace_storage(semantic)?;
@@ -2019,10 +2004,7 @@ impl SemanticPackage {
             if let Some(symbol) = self.symbol(&path, name).filter(|symbol| {
                 (!wildcard || symbol.namespace == path)
                     && visible_from(symbol, namespace)
-                    && (symbol.kind != SymbolKind::Binding
-                        || symbol.constant
-                        || symbol.global
-                        || symbol.namespace == namespace)
+                    && (symbol.available_in_function_body() || symbol.namespace == namespace)
             }) {
                 return Some(symbol);
             }
@@ -2030,10 +2012,7 @@ impl SemanticPackage {
                 return None;
             }
         }
-        self.globals
-            .get(name)
-            .filter(|symbol| visible_from(symbol, namespace))
-            .or_else(|| self.symbol("/core/types", name))
+        self.symbol("/core/types", name)
             .or_else(|| prelude.then(|| self.prelude_bindings.get(name)).flatten())
     }
 

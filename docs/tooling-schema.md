@@ -214,7 +214,7 @@ snapshots. All locations refer to captured source, not subsequent disk contents.
 - `change-impact` returns `analysis`, the availability-tagged `impact`, separate
   `test_tiers` and `complete`. Callers have distances; a candidate test has one
   shortest checked path from test to target. `unscoped_calls` (`unscopedCalls`
-  in LSP) lists invocations such as global initializers with no enclosing
+  in LSP) lists invocations such as namespace initializers with no enclosing
   callable. They are not synthetic callers. `non_call_references`,
   `possible_calls` and `possible_implementations` are separate from direct
   edges. Read `limitations` even on a complete search. Evidence is bounded to

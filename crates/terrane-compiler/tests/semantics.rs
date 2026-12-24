@@ -444,27 +444,52 @@ fn duplicate_declarations_and_private_imports_are_rejected() {
 }
 
 #[test]
-fn namespace_local_bindings_may_shadow_program_globals() {
+fn namespace_constants_keep_their_declaring_identity() {
     let analyzed = analyze(&package(
-        false,
+        true,
         &[
-            ("global.trn", "namespace owner\nglobal shared = 1\n"),
-            ("local.trn", "namespace consumer\nconstant shared = 2\n"),
-            ("peer.trn", "namespace peer\n"),
+            (
+                "root.trn",
+                "namespace application\nconstant maximum-connections = 100\n",
+            ),
+            (
+                "server.trn",
+                "namespace application/server\nfunction start;\n    print; maximum-connections\n",
+            ),
+            (
+                "peer.trn",
+                "namespace peer\nconstant maximum-connections = 10\n",
+            ),
+            (
+                "other.trn",
+                "namespace other\nfrom /application import maximum-connections as limit\n",
+            ),
         ],
     ))
     .unwrap();
 
+    let root = analyzed
+        .symbol("/application", "maximum-connections")
+        .unwrap();
     assert_eq!(
-        analyzed
-            .resolve_name("/consumer", "shared")
-            .unwrap()
-            .namespace,
-        "/consumer"
+        analyzed.resolve_name("/application/server", "maximum-connections"),
+        Some(root)
     );
     assert_eq!(
-        analyzed.resolve_name("/peer", "shared").unwrap().namespace,
-        "/owner"
+        analyzed.resolve_name("/other", "limit").unwrap().identity,
+        root.identity
+    );
+    assert!(
+        analyzed
+            .resolve_name("/other", "maximum-connections")
+            .is_none()
+    );
+    assert_ne!(
+        analyzed
+            .resolve_name("/peer", "maximum-connections")
+            .unwrap()
+            .identity,
+        root.identity
     );
 }
 
@@ -473,7 +498,7 @@ fn plain_function_assignment_cannot_replace_namespace_bindings() {
     for source in [
         "namespace app\nconstant counter int = 0\nfunction main;\n  counter = 1\n",
         "namespace app\nconstant value int8 = 7\nfunction main;\n  value = 16\n",
-        "namespace app\nglobal counter int = 0\nfunction main;\n  counter = 1\n",
+        "namespace app\ncounter int = 0\nfunction main;\n  counter = 1\n",
         "namespace app\nvalue int8\nfunction main;\n  value = 16\n",
     ] {
         let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
@@ -538,7 +563,6 @@ fn namespace_variables_stay_at_their_own_namespace_tier() {
         assert!(diagnostic.help.as_deref().is_some_and(|help| {
             help.contains("pass `value` as a parameter")
                 && help.contains("return it from a function")
-                && !help.contains("global")
         }));
     }
 
@@ -609,9 +633,7 @@ fn constants_cannot_be_reassigned() {
         "namespace app\nfunction main;\n  constant limit int = 10\n  limit = 11\n",
         "namespace app\nfunction main;\n  constant limit int = 10\n  limit++\n",
         "namespace app\nconstant limit int = 10\nfunction main;\n  limit = 11\n",
-        "namespace app\nconstant limit int = 10\nfunction main;\n  limit = 11\n",
-        "namespace app\nconstant limit int = 10\nfunction main;\n  global limit int = 11\n",
-        "namespace app\nfunction main;\n  constant limit int = 10\n  global limit int = 11\n",
+        "namespace app\nconstant limit int = 10\nfunction main;\n  limit++\n",
     ] {
         let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
         let diagnostic = &failure.diagnostics[0];
@@ -658,55 +680,20 @@ fn namespace_binding_initialization_cycles_are_rejected() {
 }
 
 #[test]
-fn plain_namespace_assignment_cannot_target_a_program_global() {
-    let source =
-        "namespace app\nglobal counter int = 0\ncounter = 11\nfunction main;\n  print; counter\n";
-    let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
-    let diagnostic = &failure.diagnostics[0];
-    assert_eq!(diagnostic.code, "S2021");
-    assert_eq!(
-        diagnostic.message,
-        "plain namespace assignment cannot replace program-global binding `counter`"
-    );
-    assert_eq!(
-        diagnostic.help.as_deref(),
-        Some("pass changing values through parameters and returns instead")
-    );
-}
-
-#[test]
-fn uninitialized_globals_require_assignment_before_same_function_reads() {
-    for source in [
-        "namespace app\nglobal counter int\nfunction main;\n  print; counter\n",
-        "namespace app\nglobal counter int\nfunction main;\n  global counter ++\n",
+fn inherited_and_imported_constants_cannot_be_written() {
+    let owner = ("root.trn", "namespace app\nconstant limit int = 10\n");
+    for (scope, name) in [
+        ("namespace app/server", "limit"),
+        ("namespace peer\nfrom /app import limit as bound", "bound"),
     ] {
-        let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
-        assert_eq!(failure.diagnostics[0].code, "T0007", "{source}");
+        for write in [format!("{name} = 11"), format!("{name}++")] {
+            let source = format!("{scope}\nfunction main;\n    {write}\n");
+            let failure = analyze(&package(true, &[owner, ("main.trn", &source)])).unwrap_err();
+            let error = &failure.diagnostics[0];
+            assert_eq!(error.code, "S2022", "{source}");
+            assert_eq!(error.primary.unwrap().file, 1);
+        }
     }
-}
-
-#[test]
-fn unconditional_global_assignment_precedes_same_function_reads() {
-    analyze(&package(
-        true,
-        &[(
-            "main.trn",
-            "namespace app\nglobal counter int\nfunction main;\n  global counter = 1\n  print; counter\n",
-        )],
-    ))
-    .unwrap();
-}
-
-#[test]
-fn global_assignment_joins_complete_if_else_branches() {
-    analyze(&package(
-        true,
-        &[(
-            "main.trn",
-            "namespace app\nglobal counter int\nfunction decide bool;\n  return true\nfunction main;\n  if (decide;)\n    global counter = 1\n  else\n    global counter = 2\n  print; counter\n",
-        )],
-    ))
-    .unwrap();
 }
 
 #[test]
@@ -722,7 +709,7 @@ fn inner_binding_may_shadow_a_constant() {
 }
 
 #[test]
-fn ordinary_lookup_uses_namespace_global_and_prelude_tiers() {
+fn ordinary_lookup_uses_namespace_and_prelude_tiers() {
     let analyzed = analyze(&package(
         true,
         &[
@@ -732,7 +719,7 @@ fn ordinary_lookup_uses_namespace_global_and_prelude_tiers() {
             ),
             (
                 "child.trn",
-                "namespace app/child\nconstant parent-value = 2\nglobal shared = 1\n",
+                "namespace app/child\nconstant parent-value = 2\n",
             ),
             ("peer.trn", "namespace peer\n"),
         ],
@@ -747,8 +734,10 @@ fn ordinary_lookup_uses_namespace_global_and_prelude_tiers() {
         "/app/child"
     );
     assert!(analyzed.resolve_name("/app/child", "inherited").is_some());
+    assert!(analyzed.resolve_name("/app", "hidden").is_some());
+    assert!(analyzed.resolve_name("/app/child", "hidden").is_none());
     assert!(analyzed.resolve_name("/peer", "hidden").is_none());
-    assert!(analyzed.resolve_name("/peer", "shared").is_some());
+    assert!(analyzed.resolve_name("/peer", "parent-value").is_none());
     assert!(analyzed.resolve_name("/peer", "print").is_some());
 }
 
@@ -824,21 +813,28 @@ fn duplicate_parameters_and_same_scope_bindings_are_rejected() {
 }
 
 #[test]
-fn nested_global_declarations_populate_the_package_global_tier() {
-    let analyzed = analyze(&package(
-        false,
-        &[(
-            "main.trn",
-            "namespace app\nfunction run;\n  public global counter = 1\n",
-        )],
-    ))
-    .unwrap();
-
-    let counter = analyzed.globals.get("counter").unwrap();
-    assert!(counter.global);
+fn a_type_alias_can_annotate_a_binding_named_global() {
+    let source = concat!(
+        "namespace app\nfrom /core/types import int as count\n",
+        "function main;\n    global count = 1\n    print; global\n",
+    );
+    let analyzed = analyze(&package(true, &[("main.trn", source)])).unwrap();
+    let symbol = analyzed
+        .resolve_name_at(
+            &analyzed.units[0],
+            source.rfind("global").unwrap(),
+            "global",
+        )
+        .unwrap();
+    assert_eq!(symbol.kind, SymbolKind::Binding);
     assert_eq!(
-        counter.visibility,
-        terrane_compiler::semantics::Visibility::Public
+        symbol.declaration_span.unwrap().start,
+        source.find("global").unwrap()
+    );
+    assert!(analyzed.resolve_name("/app", "global").is_none());
+    assert_eq!(
+        analyzed.resolve_name("/app", "count").unwrap().kind,
+        SymbolKind::TypeDescriptor
     );
 }
 
@@ -2522,12 +2518,10 @@ fn cross_file_ref_closure_rejects_own_local() {
 #[test]
 fn namespace_storage_rejects_materialized_objects_but_keeps_scalars_and_locals() {
     for declaration in [
-        "global base item = instance item;",
         "constant base item = instance item;",
         "base = instance item;",
-        "global base item",
-        "global base item = instance item; { value = 2 }",
-        "function initialize;\n  global base item = instance item;",
+        "base item",
+        "constant base item = instance item; { value = 2 }",
     ] {
         let source = format!(
             "namespace app\nclass item\n  value int = 0\n{declaration}\nfunction main;\n  return\n"
@@ -2579,53 +2573,23 @@ fn namespace_reads_are_independent_of_source_order() {
 }
 
 #[test]
-fn global_reads_follow_updates_without_hiding_unread_locals() {
-    for update in [
-        "    global calls = 5\n",
-        "    if 1 < 2\n        global calls = 5\n",
-    ] {
-        let source = format!(
-            "namespace app\nglobal calls int = 0\nfunction main;\n{update}    print; calls\n    unread-local = 9\n"
-        );
-        let compilation = terrane_compiler::compile("main.trn", source.clone()).unwrap();
-        let unread = compilation
-            .warnings
-            .iter()
-            .filter(|warning| warning.code.as_ref() == "W4001")
-            .collect::<Vec<_>>();
-        assert!(
-            unread.iter().all(|warning| {
-                warning
-                    .primary
-                    .is_some_and(|span| source[span.start..span.end].contains("unread-local"))
-            }),
-            "a read global is not an unread binding: {unread:?}"
-        );
-        assert!(
-            unread.iter().any(|warning| {
-                warning
-                    .primary
-                    .is_some_and(|span| source[span.start..span.end].contains("unread-local"))
-            }),
-            "global read aggregation must not hide an unrelated unread local"
-        );
-    }
-
+fn namespace_reads_do_not_hide_unread_locals() {
     let compilation = terrane_compiler::compile(
-        "unread.trn",
-        "namespace app\nglobal calls int = 0\nfunction main;\n    global calls = 5\n    print; 1\n"
-            .to_owned(),
+        "main.trn",
+        concat!(
+            "namespace app\nconstant calls int = 5\n",
+            "function main;\n    print; calls\n    unread-local = 9\n",
+        )
+        .to_owned(),
     )
     .unwrap();
-    assert!(
-        compilation.warnings.iter().any(|warning| {
-            warning.code.as_ref() == "W4001"
-                && warning.primary.is_some_and(|span| {
-                    compilation.source.text()[span.start..span.end].contains("calls")
-                })
-        }),
-        "a truly unread global still needs W4001"
-    );
+    let unread = compilation
+        .warnings
+        .iter()
+        .filter(|warning| warning.code.as_ref() == "W4001")
+        .map(|warning| warning.message.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(unread, ["binding `unread-local` is never read"]);
 }
 
 #[test]

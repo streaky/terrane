@@ -1,0 +1,5 @@
+package = "global-identifier-ancestor"
+prelude = true
+
+[namespaces]
+parent = "parent"

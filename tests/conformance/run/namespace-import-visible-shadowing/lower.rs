@@ -1,5 +1,4 @@
 // Generated deterministically by Terrane <version>.
-include!("lower.support.rs");
 // Source: body-shadow/value.trn
 // Namespace: body-shadow
 fn parent_body_terrane_body_shadow() -> String {
@@ -37,31 +36,15 @@ fn main() {
 }
 // Source: parent/main.trn
 // Namespace: parent
+static __TERRANE_F2_GLOBAL_ROOT: std::sync::LazyLock<terrane_int_support::Int> = std::sync::LazyLock::new(||
+terrane_int_support::Int::from(1_i128));
+static __TERRANE_F2_GLOBAL_BODY: std::sync::LazyLock<terrane_int_support::Int> = std::sync::LazyLock::new(||
+terrane_int_support::Int::from(2_i128));
 fn parent_root_terrane_parent() -> terrane_int_support::Int {
-    return __TERRANE_GLOBAL_GLOBAL_ROOT
-        .lock()
-        .expect("program-global lock poisoned")
-        .clone()
-        .unwrap_or_else(|| __terrane_uninitialized_binding(
-            "global-root",
-            "main.trn",
-            7,
-            12,
-        ))
-        .clone();
+    return (*__TERRANE_F2_GLOBAL_ROOT).clone();
 }
 fn parent_body_terrane_parent() -> terrane_int_support::Int {
-    return __TERRANE_GLOBAL_GLOBAL_BODY
-        .lock()
-        .expect("program-global lock poisoned")
-        .clone()
-        .unwrap_or_else(|| __terrane_uninitialized_binding(
-            "global-body",
-            "main.trn",
-            10,
-            12,
-        ))
-        .clone();
+    return (*__TERRANE_F2_GLOBAL_BODY).clone();
 }
 fn original_total() -> terrane_int_support::Int {
     return parent_root_terrane_parent() + parent_body_terrane_parent();

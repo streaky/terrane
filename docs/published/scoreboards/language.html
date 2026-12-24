@@ -268,7 +268,7 @@
           "manual/reference/records/language/declarations/bindings.yaml"
         ]
       },
-      "notes": "Typed and inferred bindings, constants, globals, visibility, and structural declaration modifiers are implemented.",
+      "notes": "Typed and inferred bindings, constants, visibility, and structural declaration modifiers are implemented.",
       "sources": [
         "docs/language-spec-concise.md#DECL",
         "docs/compiler-plan.md#Milestone 2"
@@ -481,8 +481,8 @@
       ]
     },
     {
-      "id": "global-initialization",
-      "name": "Program global initialization graph",
+      "id": "namespace-initialization",
+      "name": "Namespace initialization graph",
       "category": "names",
       "status": "done",
       "completion": 100,
@@ -490,12 +490,12 @@
       "reference": {
         "state": "documented",
         "paths": [
-          "manual/reference/records/language/declarations/globals.yaml"
+          "manual/reference/records/language/declarations/namespace-initialization.yaml"
         ]
       },
-      "notes": "Global dependency analysis follows direct and function-mediated reads and rejects cycles before lowering.",
+      "notes": "Namespace dependency analysis follows direct and function-mediated reads and rejects cycles before lowering.",
       "sources": [
-        "docs/language-spec-concise.md#GLOBAL / BUILD",
+        "docs/language-spec-concise.md#NAMESPACE-INITIALIZATION",
         "docs/compiler-plan.md#Milestone 30.5"
       ]
     },

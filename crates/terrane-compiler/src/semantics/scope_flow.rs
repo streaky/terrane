@@ -157,14 +157,6 @@ pub(super) fn is_flow_value_child(node: &SyntaxNode, index: usize, child: &Synta
 }
 
 fn record_flow_reads(unit: &mut SemanticUnit, node: &SyntaxNode, active: &FlowEnv) {
-    if matches!(
-        node.kind,
-        SyntaxKind::CallExpression | SyntaxKind::ConstructionExpression
-    ) {
-        // A call can re-enter the program before even the enclosing assignment
-        // commits. A callback need not mention the global at this call site.
-        active.expose_globals(unit);
-    }
     if node.kind == SyntaxKind::InitializationExpression {
         let [binding, block, result] = node.children.as_slice() else {
             unreachable!("initialization expressions have a constructor, operations and result");
@@ -333,9 +325,6 @@ struct FlowEnv {
     carrier_types: BTreeMap<String, ValueType>,
     uncertain: BTreeSet<String>,
     origins: BTreeMap<String, BTreeSet<Span>>,
-    // Only global writes need observation across invocations. Keep them out
-    // of local read provenance: an increment reads one value and writes another.
-    global_writes: BTreeMap<Span, BTreeSet<Span>>,
     context: Option<std::sync::Arc<FlowContext>>,
 }
 
@@ -349,34 +338,6 @@ impl PartialEq for FlowEnv {
 impl Eq for FlowEnv {}
 
 impl FlowEnv {
-    fn record_global_write(&mut self, unit: &SemanticUnit, store: Span) {
-        if let Some(&declaration) = unit.global_stores.declarations.get(&store) {
-            self.global_writes
-                .insert(declaration, BTreeSet::from([store]));
-        }
-    }
-
-    fn merge_global_writes(&mut self, paths: Vec<Self>) {
-        for path in paths {
-            if self.global_writes.is_empty() {
-                self.global_writes = path.global_writes;
-                continue;
-            }
-            for (declaration, stores) in path.global_writes {
-                self.global_writes
-                    .entry(declaration)
-                    .or_default()
-                    .extend(stores);
-            }
-        }
-    }
-
-    fn expose_globals(&self, unit: &mut SemanticUnit) {
-        unit.global_stores
-            .exposed
-            .extend(self.global_writes.values().flatten());
-    }
-
     fn take_unmentioned(&mut self, index: &FinalizerNames, region: Span) -> Self {
         let unmentioned = |name: &String| {
             index
@@ -402,8 +363,6 @@ impl FlowEnv {
                 .origins
                 .extract_if(.., |name, _| unmentioned(name))
                 .collect(),
-            // An unmentioned global can still be observed by a finalizer call.
-            global_writes: BTreeMap::new(),
             context: None,
         }
     }
@@ -421,7 +380,6 @@ impl FlowEnv {
             && self.binding_ids == other.binding_ids
             && self.carrier_types == other.carrier_types
             && self.uncertain == other.uncertain
-            && self.global_writes == other.global_writes
     }
 }
 
@@ -603,7 +561,6 @@ fn merge_flow_states(
                     merged.uncertain.insert(name);
                 }
             }
-            merged.merge_global_writes(envs);
             (exit, merged)
         })
         .collect()
@@ -619,8 +576,6 @@ fn analyze_nested_function_flow(unit: &mut SemanticUnit, node: &SyntaxNode, capt
         SyntaxKind::FunctionDeclaration | SyntaxKind::AnonymousFunction
     ) {
         let mut active = captured.clone();
-        // Declaring a nested function does not invoke it.
-        active.global_writes.clear();
         if let Some(parameters) = node
             .children
             .iter()
@@ -773,11 +728,7 @@ fn leave_region(mut env: FlowEnv, outer: &FlowEnv, locals: &[(String, Span)]) ->
 }
 
 fn flow_function_body(unit: &mut SemanticUnit, body: &SyntaxNode, initial: FlowEnv) {
-    // Observe actual completions after loop exits and finalizers, not the
-    // source position of a return or break that may still cross a write.
-    for state in flow_block(unit, body, initial).values() {
-        state.expose_globals(unit);
-    }
+    flow_block(unit, body, initial);
 }
 
 fn flow_block(unit: &mut SemanticUnit, block: &SyntaxNode, initial: FlowEnv) -> FlowStates {
@@ -829,10 +780,6 @@ fn flow_block(unit: &mut SemanticUnit, block: &SyntaxNode, initial: FlowEnv) -> 
             _ => {
                 analyze_nested_function_flow(unit, statement, &state);
                 record_flow_reads(unit, statement, &state);
-                let mut state = state;
-                if statement.kind == SyntaxKind::PostfixExpression {
-                    state.record_global_write(unit, statement.span);
-                }
                 paths.insert(FlowExit::Normal, state);
             }
         }
@@ -1042,7 +989,6 @@ fn validate_unit_assignment(unit: &mut SemanticUnit) -> Result<(), SemanticFailu
         unit.mutations.conditional_updates.clear();
         unit.flow_replacements.clear();
         unit.flow_read_bindings.clear();
-        unit.global_stores.exposed.clear();
         let mut functions = Vec::new();
         let tree = unit.tree.clone();
         collect_functions(&tree.root, &mut functions);
@@ -1791,19 +1737,18 @@ fn flow_loop(
                 .filter(|(exit, _)| matches!(exit, FlowExit::Return | FlowExit::Throw))
                 .map(|(exit, env)| FlowStates::from([(*exit, env.clone())])),
         );
-        let mut backedge = result
+        let backedge = result
             .iter()
             .filter(|(exit, _)| matches!(exit, FlowExit::Normal | FlowExit::Continue))
             .map(|(_, env)| env.clone())
             .collect::<Vec<_>>();
-        for env in &mut backedge {
+        for env in &backedge {
             for update in statement
                 .children
                 .iter()
                 .filter(|child| child.kind == SyntaxKind::PostfixExpression)
             {
                 record_flow_reads(unit, update, env);
-                env.record_global_write(unit, update.span);
             }
         }
         if backedge.is_empty() {
@@ -2028,7 +1973,6 @@ fn flow_assignment(
             unit.flow_replacements.insert(statement.span, previous);
         }
         let mut next = state;
-        next.record_global_write(unit, statement.span);
         if let Some(value_type) = value_type {
             if let Some(carrier) = next
                 .binding_ids

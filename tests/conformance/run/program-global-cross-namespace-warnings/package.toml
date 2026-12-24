@@ -1,4 +1,0 @@
-package = "program-global-cross-namespace-warnings"
-[namespaces]
-a = "a"
-b = "b"

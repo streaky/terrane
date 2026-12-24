@@ -237,20 +237,11 @@ impl Parser<'_> {
                 self.parse_object_declaration(SyntaxKind::TraitDeclaration)
             }
             "trait" => self.parse_object_declaration(SyntaxKind::TraitDeclaration),
-            "global" | "constant" | "pure" | "io" | "blocks" | "mutating" | "mutates"
-            | "awaits" | "foreign"
+            "constant" | "pure" | "io" | "blocks" | "mutating" | "mutates" | "awaits"
+            | "foreign"
                 if self.peek_text(1) == Some("function") =>
             {
                 self.parse_invalid_function_qualifier()
-            }
-            "global"
-                if self.peek_kind(1) == Some(TokenKind::Identifier)
-                    && matches!(
-                        self.peek_kind(2),
-                        Some(TokenKind::Increment | TokenKind::Decrement)
-                    ) =>
-            {
-                self.parse_global_postfix()
             }
             _ if self.looks_like_function_declaration() => self.parse_function(),
             "if" => self.parse_if(),
@@ -307,19 +298,6 @@ impl Parser<'_> {
             start,
             self.position,
             children,
-        )
-    }
-
-    fn parse_global_postfix(&mut self) -> SyntaxNode {
-        let start = self.position;
-        let qualifier = self.leaf(SyntaxKind::DeclarationQualifier);
-        let value = self.leaf(SyntaxKind::Name);
-        self.bump();
-        self.node(
-            SyntaxKind::PostfixExpression,
-            start,
-            self.position,
-            vec![value, qualifier],
         )
     }
 
@@ -915,7 +893,7 @@ impl Parser<'_> {
         let mut children = Vec::new();
         self.parse_visibility(&mut children);
         let mut qualifiers = std::collections::BTreeSet::new();
-        while matches!(self.text(), "global" | "constant" | "static") {
+        while matches!(self.text(), "constant" | "static") {
             let qualifier = self.text().to_owned();
             if !qualifiers.insert(qualifier.clone()) {
                 self.error_here("S1029", "duplicate binding qualifier");
@@ -926,7 +904,7 @@ impl Parser<'_> {
             if qualifiers.len() > 1 {
                 self.error_here(
                     "S1029",
-                    "a binding may have only one of `global`, `constant`, or `static`",
+                    "a binding may have only one of `constant` or `static`",
                 );
             }
             children.push(self.leaf(SyntaxKind::DeclarationQualifier));
@@ -2318,10 +2296,7 @@ impl Parser<'_> {
             has_prefix = true;
             offset += 1;
         }
-        while matches!(
-            self.peek_text(offset),
-            Some("global" | "constant" | "static")
-        ) {
+        while matches!(self.peek_text(offset), Some("constant" | "static")) {
             has_prefix = true;
             offset += 1;
         }

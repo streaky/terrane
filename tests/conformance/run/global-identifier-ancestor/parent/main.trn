@@ -1,0 +1,2 @@
+namespace parent
+constant seed int = 7

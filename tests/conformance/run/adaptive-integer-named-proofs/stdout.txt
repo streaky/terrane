@@ -12,4 +12,4 @@
 named zero divisor
 zero still rejects a negative shift
 nonzero still rejects an oversized shift
-mutable shadow does not borrow the global proof
+mutable shadow does not borrow the namespace proof

@@ -1,0 +1,7 @@
+namespace closure-after-write
+function main;
+    calls int = 0
+    calls = 5
+    f = function int;
+        return calls
+    print; (f;)

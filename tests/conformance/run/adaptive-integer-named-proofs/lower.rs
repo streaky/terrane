@@ -299,7 +299,7 @@ fn main() {
                     __terrane_handled_3 = true;
                     println!(
                         "{}",
-                        String::from("mutable shadow does not borrow the global proof")
+                        String::from("mutable shadow does not borrow the namespace proof")
                     );
                 }
                 if !__terrane_handled_3 {

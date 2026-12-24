@@ -47,7 +47,7 @@ pub struct ChangeImpact {
     pub target: CallItem,
     pub callers: Vec<ImpactedCaller>,
     pub tests: Vec<ImpactedTest>,
-    /// Checked calls to the target without a callable caller, e.g. global initializers.
+    /// Checked calls to the target without a callable caller, e.g. namespace initializers.
     pub unscoped_calls: Vec<Location>,
     pub non_call_references: Vec<Location>,
     pub possible_calls: Vec<Location>,

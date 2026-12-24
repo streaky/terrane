@@ -1,0 +1,4 @@
+namespace namespace-initialization-direct-cycle
+constant first = second
+constant second = first
+function main;

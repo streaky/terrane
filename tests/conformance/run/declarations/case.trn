@@ -1,5 +1,5 @@
 namespace declarations
-global namespace-value int = 12
+constant namespace-value int = 12
 function main;
   local-value int8
   local-value = 16

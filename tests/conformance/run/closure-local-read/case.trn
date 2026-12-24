@@ -1,0 +1,6 @@
+namespace closure-local-read
+function main;
+    calls int = 0
+    f = function int;
+        return calls
+    print; (f;)

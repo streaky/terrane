@@ -106,8 +106,8 @@ and body artifact. It would need stable declaration identities, canonical
 inferred types, effects and ownership contracts, dependency interface
 fingerprints, and proof that consumer-selected Rust projection and build
 profiles agree with the artifact. Rebind source provenance at composition:
-numeric source IDs belong to the consumer graph. Keep graph-wide namespace,
-global initialization and native ABI reconciliation at that boundary. Prove
+numeric source IDs belong to the consumer graph. Keep graph-wide namespace
+initialization and native ABI reconciliation at that boundary. Prove
 reuse with two independent consumers and exercise changes to a library body,
 an exported contract, a transitive dependency, and a local Rust dependency.
 Do not treat skipping analysis of unreferenced bodies as a substitute for
@@ -116,7 +116,7 @@ validating the owning package.
 Code-emission reachability is a separate concern. The support sidecar contains
 selected runtime slices, bundled source and projected Rust bindings; ordinary
 Terrane library code is normally emitted with application modules. Pruning
-generated items needs roots for callable values, dynamic dispatch, globals,
+generated items needs roots for callable values, dynamic dispatch, namespace initializers,
 reflection, test entrypoints and opaque Rust. A Cargo `include!` sidecar is
 still part of the same Rust crate, not a separate compilation or reuse boundary.
 
@@ -137,7 +137,7 @@ Runtime bundle selection and Cargo dependency binding precede this pass.
 For example, an unused async function may still bring in Tokio even if the
 function itself is pruned. Reducing that overhead requires reachability-aware
 runtime requirements, including support for roots such as destructors and
-global initialization; the post-lowering pass alone does not establish them.
+namespace initialization; the post-lowering pass alone does not establish them.
 
 ## 4. Proposed repository layout
 
@@ -1752,7 +1752,7 @@ The release pipeline must prove, from a clean checkout:
 - normative §34 precedence, associativity, non-associative comparisons, call-free arguments, explicit semicolon calls, and grouping rules;
 - a minimal package manifest, manifest-enumerated source units, implicit single-file package identity, namespace declarations, and the fixed version-one bootstrap module table;
 - ordinary/object-form lexical lookup distinction, collision/idempotent-import rules, and structural imports unaffected by ordinary bindings;
-- locals, namespace bindings, visibility, explicit `global` bindings, definite assignment, and the exact default prelude;
+- locals, namespace bindings, visibility, definite assignment, and the exact default prelude;
 - core literals and static scalar types, including adaptive exact `int`, fixed-width integer contracts, `float` with its explicit `float32`/`float64` widths, the grouped integer `.coerce` family, normative arithmetic/conversion failures, and target capability diagnostics;
 - functions, required, optional, and variadic parameters, positional/named arguments, calls, and return values;
 - basic expressions, descriptor-object identity and `.type`, type-membership predicates, assignment, shifts, bitwise operators, and specified evaluation order; ordinary values remain identity-less and `===` is rejected;
@@ -2427,7 +2427,7 @@ The parser now owns grammar-defined continuation and recovery decisions. Blank a
 Deliver:
 
 - namespace declarations;
-- namespace-local bindings, typed bindings with and without initializers, visibility modifiers, `global`, and `constant`;
+- namespace-local bindings, typed bindings with and without initializers, visibility modifiers, and `constant`;
 - function declarations and parameter lists;
 - block statements and legal empty blocks;
 - literals, names, object-form lookup, member access, calls, unary/binary expressions, assignment, grouping, and postfix `++`/`--` as an update *statement* rather than an expression, so a value-position use fails to parse;
@@ -2529,8 +2529,7 @@ Deliver:
 - deterministic multi-file discovery and source-unit assembly order;
 - exact root `/` and parent `..` anchoring;
 - separate ordinary and object-form symbol tables, with lexical object-form lookup;
-- namespace-local, function-local, parameter, and program-global scopes needed by the first version;
-- explicit `global` handling for program-global creation/replacement and rejection of plain top-level assignment where a global operation is required;
+- namespace-local, function-local, and parameter scopes;
 - duplicate, shadowing, visibility/inaccessibility, unresolved-name, and same-scope object-form collision diagnostics;
 - idempotent reimport of the same object-form export, with aliases required for distinct colliding exports;
 - fixed bootstrap importer whose milestone-3 module table registers versioned `/core/output`, `/core/types`, `/core/errors`, and `/core/collections` namespaces as structural compiler-owned modules rather than runtime calls; milestone 3 populates the first three, including all fixed-width numeric descriptor objects under `/core/types`, while `/core/collections` remains an empty reserved namespace until the iterator protocol and collections ship in milestones 13 and 14;
@@ -2539,7 +2538,7 @@ Deliver:
 
 Defer custom importer execution and package acquisition. The initial bootstrap environment may resolve compiler-owned modules from a fixed, versioned table.
 
-Exit criterion: a purpose-built manifest-enumerated multi-file test proves manifest loading, complete source-unit assembly, implicit single-file package identity, symmetric namespace declaration/import resolution, explicit object-to-ordinary binding, lexical object-form lookup, collision and idempotent-reimport rules, prelude enablement and disablement, `global` versus namespace-local assignment, visibility, shadowing, root/parent lookup, and structural import independence from ordinary bindings.
+Exit criterion: a purpose-built manifest-enumerated multi-file test proves manifest loading, complete source-unit assembly, implicit single-file package identity, symmetric namespace declaration/import resolution, explicit object-to-ordinary binding, lexical object-form lookup, collision and idempotent-reimport rules, prelude enablement and disablement, namespace-local assignment, visibility, shadowing, root/parent lookup, and structural import independence from ordinary bindings.
 
 Implemented evidence: package input now uses the authored `package.toml` contract and
 deterministically loads its complete enumerated source set before analysis. The shared
@@ -2551,7 +2550,7 @@ core packages and contribute their capability requirements without widening lexi
 fixed bootstrap table and exact default prelude are versioned compiler-owned data. Every
 `/core/types` descriptor also resolves as an implicit construct independently of prelude selection.
 `import /namespace` binds all public function-body objects in source order. It checks the full visible
-lookup chain, including enclosing lexical scopes, namespace parents, globals, `/core/types`, and the
+lookup chain, including enclosing lexical scopes, namespace parents, `/core/types`, and the
 prelude, and reports `W4004` before shadowing a different object. A top-level declaration in the
 importing namespace always retains its name; a conflicting namespace-wide object is skipped with
 `W4004`. Namespace-wide imports otherwise replace one another in normalized relative source-path
@@ -2564,7 +2563,7 @@ Focused accepted and rejected cases cover explicit and namespace-wide binding, d
 precedence, deterministic cross-file replacement and diagnostic attribution, complete root and
 lexical visible-chain warnings, imported core-package replacement, alias preservation, nested import
 loading and capability enforcement, visibility, selective collision rules, idempotent reimports,
-`global` assignment, legal namespace-local shadowing of program globals, unresolved references,
+namespace-local confinement, unresolved references,
 and ordinary bindings named `import`; manifest-driven multi-source contract tests exercise package
 assembly and cross-unit resolution. Semantic phases report the first failure in
 deterministic package and source order because subsequent resolution failures can depend
@@ -2901,7 +2900,7 @@ Deliver:
   namespace tiers, and never a namespace variable. A variable's value depends on when it is read,
   so a body that can name one takes execution order as an implicit input, which is what parameters
   and returns exist to express. The namespace tier is where a variable composes a value; `constant`,
-  `global`, a parameter, or a return is how one leaves. Today the tier is unrestricted and
+  a parameter, or a return is how one leaves. Today the tier is unrestricted and
   `run/declarations` reads a namespace variable inside `main`, so this inverts a shipped behaviour
   and the fixture becomes the test of the new rule;
 - confine a namespace variable to its own namespace: not a descendant namespace, not an importer.
@@ -2926,8 +2925,7 @@ Deliver:
   read when the author is most willing to be told what to do, so it should teach the value path —
   a parameter, a return, or `constant` where the value never varies. `S2021` currently says
   `use 'global counter = ...'`, which routes an author from a caught error toward program-wide
-  mutable state as the shortcut rather than the exception. `global` stays documented in the
-  specification for the cases that need it;
+  mutable state as the shortcut rather than the exception.
 - migration of every remaining fixture, golden, example, and document.
 
 Exit criterion: no source anywhere in the repository contains a leading `.` outside member
@@ -2936,7 +2934,7 @@ collision, visibility, and shadowing cases fail for their original reasons under
 lookup; no compiler type carries an object-form discriminator; a value declared `float`
 answers `true` to `is a float64`, with one descriptor reported by `.type` and by diagnostics; a
 function body that names a namespace variable fails at its source span, while a `constant`, a
-construct, an imported name, and a `global` all resolve there; `public` on a namespace variable
+construct, and an imported name resolve there; `public` on a namespace variable
 fails; `byte = int8` fails while `from /core/types import int8 as byte` succeeds; `a int8 = 12` followed by
 `a int = a.coerce; int` compiles and runs in a function body while the same pair at namespace top
 level still fails; and no diagnostic in the compiler names `global` as a suggested fix.
@@ -2948,11 +2946,11 @@ because they are separate language changes with separate exit criteria, not beca
 migrations are independent.
 
 Implemented evidence: the compiler now assembles one symbol table per namespace and resolves
-imports, lexical names, namespace names, program globals, and prelude names through one lookup
+imports, lexical names, namespace names, and prelude names through one lookup
 view. Leading-dot receiverless expressions fail with `S1017`; member dots remain receiver-only.
 Collision, visibility, shadowing, construct-import, and descriptor-import cases exercise the
 single view. `float` resolves to the canonical `float64` descriptor. Function bodies reject
-namespace-local variables and accept explicit globals, constants, constructs, and imports;
+namespace-local variables and accept constants, constructs, and imports;
 namespace variables reject `public`. Plain assignment no longer aliases compile-time constructs,
 while same-scope local replacement is source-ordered, initializer-safe, and lowered as Rust
 shadowing. The conformance corpus, unit fixtures, generated-Rust goldens, and exploratory demos
@@ -6140,10 +6138,9 @@ Resolve the implementation defects confirmed during the reference-record review.
 
 Deliver:
 
-- program-global initialization dependency analysis, including direct and function-mediated
-  global reads, that rejects cycles deterministically before lowering rather than allowing
-  recursive lazy initialization to hang at runtime; preserve the documented thread-safety
-  boundary for mutable globals; and
+- namespace initialization dependency analysis, including direct and function-mediated
+  reads, that rejects cycles deterministically before lowering rather than allowing
+  recursive lazy initialization to hang at runtime; and
 - exact escaping-throwable inference through `try`/`catch`/`finally`, so a `return` or `throw`
   in `finally` replaces the pending outcome on that path instead of retaining superseded
   throwables in the callable's inferred contract; and

@@ -1,4 +1,0 @@
-phase = "run"
-status = "accept"
-entrypoint = "package.toml"
-warnings = "warnings.txt"

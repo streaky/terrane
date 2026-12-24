@@ -33,22 +33,9 @@ pub(in crate::semantics) use callbacks::{
 pub(super) fn validate_constant_reassignment(
     package: &SemanticPackage,
 ) -> Result<(), SemanticFailure> {
-    fn visit_declarations(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-    ) -> Result<(), SemanticFailure> {
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && node.children.iter().any(|child| {
-                child.kind == SyntaxKind::DeclarationQualifier
-                    && node_text(&unit.source, child) == "constant"
-            })
-            && let Some(target) = first_write_to(package, unit, node.span, &unit.tree.root)
-        {
-            let name = node
-                .assignment_target()
-                .filter(|child| child.kind == SyntaxKind::Name)
-                .map_or("constant", |child| node_text(&unit.source, child));
+    for unit in &package.units {
+        if let Some(target) = first_constant_write(package, unit, &unit.tree.root) {
+            let name = node_text(&unit.source, target);
             return Err(failure(
                 &unit.source,
                 "S2022",
@@ -56,38 +43,6 @@ pub(super) fn validate_constant_reassignment(
                 target.span,
             ));
         }
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && node.children.iter().any(|child| {
-                child.kind == SyntaxKind::DeclarationQualifier
-                    && node_text(&unit.source, child) == "global"
-            })
-            && let Some(target) = node
-                .assignment_target()
-                .filter(|child| child.kind == SyntaxKind::Name)
-            && let Some(symbol) =
-                package.resolve_name_at(unit, target.span.start, node_text(&unit.source, target))
-            && symbol
-                .declaration_span
-                .is_some_and(|span| declaration_is_constant(package, span))
-        {
-            return Err(failure(
-                &unit.source,
-                "S2022",
-                format!(
-                    "constant binding `{}` cannot be reassigned",
-                    node_text(&unit.source, target)
-                ),
-                target.span,
-            ));
-        }
-        for child in &node.children {
-            visit_declarations(package, unit, child)?;
-        }
-        Ok(())
-    }
-
-    for unit in &package.units {
-        visit_declarations(package, unit, &unit.tree.root)?;
     }
     Ok(())
 }
@@ -123,337 +78,55 @@ pub(super) fn declaration_is_constant(package: &SemanticPackage, span: Span) -> 
 }
 
 pub(super) fn validate_namespace_storage(package: &SemanticPackage) -> Result<(), SemanticFailure> {
-    fn visit(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        namespace_level: bool,
-    ) -> Result<(), SemanticFailure> {
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && (namespace_level || node.children.iter().any(|child| {
-                child.kind == SyntaxKind::DeclarationQualifier
-                    && node_text(&unit.source, child) == "global"
-            }))
-            && let Some(name) = node.assignment_target().filter(|child| child.kind == SyntaxKind::Name)
-            && let Some(symbol) =
-                package.resolve_name_at(unit, name.span.start, node_text(&unit.source, name))
-            && symbol.declaration_span == Some(node.span)
-            && let Some(binding) = unit.typed_bindings.iter().find(|binding| binding.span == node.span)
-            // Descriptor and callable declarations carry compiler-resolved identities;
-            // this restriction concerns materialized namespace data, not those contracts.
-            && !matches!(
-                binding.value_type,
-                ValueType::Scalar(_)
-                    | ValueType::Descriptor(_)
-                    | ValueType::Function(..)
-                    | ValueType::AsyncFunction(..)
-            )
-        {
-            return Err(failure(
-                &unit.source,
-                "T0226",
-                format!(
-                    "namespace storage does not support `{}` values; use a local binding or parameter instead",
-                    binding.value_type
-                ),
-                node.span,
-            ));
-        }
-        for child in &node.children {
-            visit(package, unit, child, false)?;
-        }
-        Ok(())
-    }
-
-    for unit in &package.units {
-        for node in &unit.tree.root.children {
-            visit(package, unit, node, true)?;
-        }
-    }
-    Ok(())
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "the global assignment transfer rules remain visible as one analysis"
-)]
-pub(super) fn validate_global_definite_assignment(
-    package: &SemanticPackage,
-) -> Result<(), SemanticFailure> {
-    fn has_qualifier(unit: &SemanticUnit, node: &SyntaxNode, qualifier: &str) -> bool {
-        node.children.iter().any(|child| {
-            child.kind == SyntaxKind::DeclarationQualifier
-                && node_text(&unit.source, child) == qualifier
-        })
-    }
-
-    fn has_initializer(unit: &SemanticUnit, node: &SyntaxNode) -> bool {
-        unit.source.text()[node.span.start..node.span.end].contains('=')
-    }
-
-    fn global_name<'a>(unit: &'a SemanticUnit, node: &'a SyntaxNode) -> Option<&'a str> {
-        node.assignment_target()
-            .filter(|child| child.kind == SyntaxKind::Name)
-            .map(|child| node_text(&unit.source, child))
-    }
-
-    fn collect_writes(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        writes: &mut BTreeSet<String>,
-    ) {
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && has_qualifier(unit, node, "global")
-            && has_initializer(unit, node)
-            && let Some(name) = global_name(unit, node)
-        {
-            writes.insert(name.to_owned());
-        } else if node.kind == SyntaxKind::PostfixExpression
-            && let Some(target) = node.children.first()
-            && package
-                .resolve_name_at(unit, target.span.start, node_text(&unit.source, target))
-                .is_some_and(|symbol| symbol.global)
-        {
-            writes.insert(node_text(&unit.source, target).to_owned());
-        }
-        for child in &node.children {
-            collect_writes(package, unit, child, writes);
-        }
-    }
-
-    fn validate_node(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        relevant: &BTreeSet<String>,
-        assigned: &mut BTreeSet<String>,
-    ) -> Result<(), SemanticFailure> {
-        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-            && has_qualifier(unit, node, "global")
-        {
-            let name_node = node
-                .assignment_target()
-                .filter(|child| child.kind == SyntaxKind::Name);
-            for child in &node.children {
-                if Some(child.span) != name_node.map(|name| name.span) {
-                    validate_node(package, unit, child, relevant, assigned)?;
-                }
-            }
-            if has_initializer(unit, node)
-                && let Some(name) = name_node.map(|name| node_text(&unit.source, name))
-            {
-                assigned.insert(name.to_owned());
-            }
-            return Ok(());
-        }
-        if node.kind == SyntaxKind::PostfixExpression
-            && let Some(target) = node.children.first()
-            && let Some(symbol) =
-                package.resolve_name_at(unit, target.span.start, node_text(&unit.source, target))
-            && symbol.global
-        {
-            let name = node_text(&unit.source, target);
-            if relevant.contains(name) && !assigned.contains(name) {
-                return Err(failure(
-                    &unit.source,
-                    "T0007",
-                    format!("`{name}` may be read before it is assigned"),
-                    target.span,
-                ));
-            }
-            assigned.insert(name.to_owned());
-            return Ok(());
-        }
-        if node.kind == SyntaxKind::Name
-            && let Some(symbol) =
-                package.resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
-            && symbol.global
-        {
-            let name = node_text(&unit.source, node);
-            if relevant.contains(name) && !assigned.contains(name) {
-                return Err(failure(
-                    &unit.source,
-                    "T0007",
-                    format!("`{name}` may be read before it is assigned"),
-                    node.span,
-                ));
-            }
-            return Ok(());
-        }
-        if node.kind == SyntaxKind::IfStatement {
-            if let Some(condition) = node.children.first() {
-                validate_node(package, unit, condition, relevant, assigned)?;
-            }
-            let incoming = assigned.clone();
-            let mut branch_results = Vec::new();
-            for branch in node.children.iter().skip(1) {
-                let branch_block = if branch.kind == SyntaxKind::Block {
-                    Some(branch)
-                } else {
-                    branch
-                        .children
-                        .iter()
-                        .find(|child| child.kind == SyntaxKind::Block)
-                };
-                if let Some(branch_block) = branch_block {
-                    let mut branch_assigned = incoming.clone();
-                    validate_node(package, unit, branch_block, relevant, &mut branch_assigned)?;
-                    branch_results.push(branch_assigned);
-                }
-            }
-            if !node
-                .children
-                .iter()
-                .any(|child| child.kind == SyntaxKind::ElseClause)
-            {
-                branch_results.push(incoming);
-            }
-            if let Some(first) = branch_results.first() {
-                *assigned = branch_results
-                    .iter()
-                    .skip(1)
-                    .fold(first.clone(), |common, branch| {
-                        common.intersection(branch).cloned().collect()
-                    });
-            }
-            return Ok(());
-        }
-        if matches!(
-            node.kind,
-            SyntaxKind::SelectStatement | SyntaxKind::MatchStatement | SyntaxKind::SwitchStatement
-        ) {
-            if node.kind == SyntaxKind::MatchStatement
-                && let Some(scrutinee) = node.children.first()
-            {
-                validate_node(package, unit, scrutinee, relevant, assigned)?;
-            }
-            if let Some(selector) = node.switch_selector() {
-                validate_node(package, unit, selector, relevant, assigned)?;
-            }
-            let incoming = assigned.clone();
-            let mut branch_results = Vec::with_capacity(node.children.len() + 1);
-            for case in node.children.iter().filter(|child| {
-                matches!(
-                    child.kind,
-                    SyntaxKind::SelectCase
-                        | SyntaxKind::MatchCase
-                        | SyntaxKind::ElseClause
-                        | SyntaxKind::SwitchCase
-                )
-            }) {
-                let Some(block) = case
-                    .children
-                    .last()
-                    .filter(|child| child.kind == SyntaxKind::Block)
-                else {
-                    continue;
-                };
-                if let Some(header) = case.children.first() {
-                    if node.kind == SyntaxKind::SwitchStatement
-                        && header.kind == SyntaxKind::ArgumentList
-                    {
-                        for expression in &header.children {
-                            validate_node(
-                                package,
-                                unit,
-                                expression,
-                                relevant,
-                                &mut assigned.clone(),
-                            )?;
-                        }
-                    } else if node.kind == SyntaxKind::SwitchStatement
-                        && header.kind != SyntaxKind::MatchCatchAll
-                    {
-                        validate_node(package, unit, header, relevant, &mut assigned.clone())?;
-                    } else if case.kind == SyntaxKind::SelectCase {
-                        validate_node(package, unit, header, relevant, assigned)?;
-                    }
-                }
-                let mut branch_assigned = incoming.clone();
-                validate_node(package, unit, block, relevant, &mut branch_assigned)?;
-                branch_results.push(branch_assigned);
-            }
-            if node.kind == SyntaxKind::SwitchStatement && !node.switch_has_default() {
-                branch_results.push(incoming);
-            }
-            if let Some(first) = branch_results.first() {
-                *assigned = branch_results
-                    .iter()
-                    .skip(1)
-                    .fold(first.clone(), |common, branch| {
-                        common.intersection(branch).cloned().collect()
-                    });
-            }
-            return Ok(());
-        }
-
-        if node.kind == SyntaxKind::WhileStatement {
-            let before = assigned.clone();
-            for child in &node.children {
-                let mut branch = before.clone();
-                validate_node(package, unit, child, relevant, &mut branch)?;
-            }
-            return Ok(());
-        }
-        for child in &node.children {
-            validate_node(package, unit, child, relevant, assigned)?;
-        }
-        Ok(())
-    }
-
-    let mut uninitialized = package
-        .globals
-        .values()
-        .filter(|symbol| symbol.kind == SymbolKind::Binding)
-        .map(|symbol| symbol.name.clone())
-        .collect::<BTreeSet<_>>();
     for unit in &package.units {
         for node in &unit.tree.root.children {
             if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-                && has_qualifier(unit, node, "global")
-                && has_initializer(unit, node)
-                && let Some(name) = global_name(unit, node)
+                && let Some(name) = node.assignment_target().filter(|child| child.kind == SyntaxKind::Name)
+                && let Some(symbol) =
+                    package.resolve_name_at(unit, name.span.start, node_text(&unit.source, name))
+                && symbol.declaration_span == Some(node.span)
+                && let Some(binding) = unit.binding_by_span(node.span)
+                // Descriptors and callables have compiler-resolved identities,
+                // not materialized namespace data.
+                && !matches!(
+                    binding.value_type,
+                    ValueType::Scalar(_)
+                        | ValueType::Descriptor(_)
+                        | ValueType::Function(..)
+                        | ValueType::AsyncFunction(..)
+                )
             {
-                uninitialized.remove(name);
+                return Err(failure(
+                    &unit.source,
+                    "T0226",
+                    format!(
+                        "namespace storage does not support `{}` values; use a local binding or parameter instead",
+                        binding.value_type
+                    ),
+                    node.span,
+                ));
             }
-        }
-    }
-    if uninitialized.is_empty() {
-        return Ok(());
-    }
-
-    let mut writes = BTreeSet::new();
-    for unit in &package.units {
-        collect_writes(package, unit, &unit.tree.root, &mut writes);
-    }
-    for unit in &package.units {
-        for function in unit
-            .tree
-            .root
-            .children
-            .iter()
-            .filter(|node| node.kind == SyntaxKind::FunctionDeclaration)
-        {
-            let mut function_writes = BTreeSet::new();
-            collect_writes(package, unit, function, &mut function_writes);
-            let relevant = uninitialized
-                .iter()
-                .filter(|name| function_writes.contains(*name) || !writes.contains(*name))
-                .cloned()
-                .collect();
-            validate_node(package, unit, function, &relevant, &mut BTreeSet::new())?;
         }
     }
     Ok(())
 }
 
-pub(super) fn first_write_to<'a>(
+fn first_constant_write<'a>(
     package: &SemanticPackage,
     unit: &SemanticUnit,
-    declaration_span: Span,
     node: &'a SyntaxNode,
 ) -> Option<&'a SyntaxNode> {
+    // Check the resolved target at each write, including writes in a different
+    // source file from the constant and writes through an import alias.
+    let is_constant = |target: &SyntaxNode| {
+        package
+            .resolve_name_at(unit, target.span.start, node_text(&unit.source, target))
+            .is_some_and(|symbol| {
+                symbol.kind == SymbolKind::Binding
+                    && symbol.constant
+                    && symbol.declaration_span != Some(node.span)
+            })
+    };
     if node.kind == SyntaxKind::CallExpression
         && let [callee, arguments] = node.children.as_slice()
         && let Some(function) =
@@ -496,9 +169,7 @@ pub(super) fn first_write_to<'a>(
                 .get(index)
                 .is_some_and(|parameter| parameter.mutable_borrow)
                 && value.kind == SyntaxKind::Name
-                && package
-                    .resolve_name_at(unit, value.span.start, node_text(&unit.source, value))
-                    .is_some_and(|symbol| symbol.declaration_span == Some(declaration_span))
+                && is_constant(value)
             {
                 return Some(value);
             }
@@ -507,19 +178,16 @@ pub(super) fn first_write_to<'a>(
     if matches!(
         node.kind,
         SyntaxKind::Assignment | SyntaxKind::PostfixExpression
-    ) && node.span != declaration_span
-        && let Some(target) = node.children.first()
+    ) && let Some(target) = node.children.first()
         && let target = super::types::ungrouped_expression(target)
         && target.kind == SyntaxKind::Name
-        && package
-            .resolve_name_at(unit, target.span.start, node_text(&unit.source, target))
-            .is_some_and(|symbol| symbol.declaration_span == Some(declaration_span))
+        && is_constant(target)
     {
         return Some(target);
     }
     node.children
         .iter()
-        .find_map(|child| first_write_to(package, unit, declaration_span, child))
+        .find_map(|child| first_constant_write(package, unit, child))
 }
 
 pub(super) fn record_binding_mutability(package: &mut SemanticPackage) {

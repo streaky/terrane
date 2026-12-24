@@ -4,58 +4,14 @@ mod projected_interfaces;
 mod unions;
 
 use crate::{
-    lowering::helpers::{global_binding_name, namespace_binding_name, rust_name, rust_type},
-    semantics::{SymbolKind, ValueType},
-    syntax::{SyntaxKind, SyntaxNode},
+    lowering::helpers::{namespace_binding_name, rust_name, rust_type},
+    semantics::ValueType,
+    syntax::SyntaxNode,
 };
 
 use super::Emitter;
 
 impl Emitter<'_> {
-    pub(super) fn global_storage(&self, node: &SyntaxNode) -> Option<String> {
-        (node.kind == SyntaxKind::Name)
-            .then(|| {
-                self.package
-                    .resolve_name_at(self.unit, node.span.start, self.text(node))
-            })
-            .flatten()
-            .filter(|symbol| symbol.global && symbol.kind == SymbolKind::Binding)
-            .map(|symbol| global_binding_name(&symbol.name))
-    }
-
-    pub(super) fn global_assignment(
-        &mut self,
-        name: &SyntaxNode,
-        initializer: Option<&SyntaxNode>,
-        declared_global: bool,
-    ) -> bool {
-        let Some(initializer) = initializer else {
-            return false;
-        };
-        let storage = if declared_global {
-            Some(global_binding_name(self.text(name)))
-        } else {
-            self.global_storage(name)
-        };
-        let Some(storage) = storage else {
-            return false;
-        };
-        let value = if let Some(ty) = self.value_type(name) {
-            self.expression_as(initializer, ty)
-        } else {
-            self.expression(initializer)
-        };
-        let value = Self::unwrapped_expression(value);
-        self.line("{");
-        self.indent += 1;
-        self.line(&format!("let value = {value};"));
-        self.line(&format!(
-            "*{storage}.lock().expect(\"program-global lock poisoned\") = Some(value);"
-        ));
-        self.indent -= 1;
-        self.line("}");
-        true
-    }
     pub(super) fn namespace_binding(
         &mut self,
         source_name: &str,

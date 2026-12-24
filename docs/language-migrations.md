@@ -278,3 +278,29 @@ The language server keeps the signature label but omits the parameter list when 
 **Change:** For automatic discovery, mark the application class and use `root = "/app::server"` instead of `declarations` to disambiguate it. If `S2060` reports an inherited handler, override and annotate it on the receiving class; unmarked overrides hide the annotation. When a dependency hides the declaring class or trait, the diagnostic names only the receiver. Regenerate interfaces for such routers even if the previous version reported no error: it could omit the handler entirely. Give a branch a result containing a concrete class rather than only an interface or scalar. Regenerate other old declaration interfaces when requested. Branch parameters and classes used as both routers and models can now bring additional fields into the request; check the generated schema.
 
 **Verify:** Check the generated inventory and a real invocation, including a nested handler or model. File-only generation can supply types for authored signatures only when no consumer needs an initial declaration pass. See [build-time tools](../manual/reference/records/tooling/build-time-tools.yaml) and the [consumer tool fixtures](../crates/terrane-compiler/tests/consumer_tools.rs).
+
+### 2026-12-24 — Replace program-global bindings
+
+**`replace-program-globals` · Required edit and behaviour review.** Program-global bindings no longer exist. Search authored source, generators and templates for former `global` declarations and updates, and for their readers across namespaces. `global` is an ordinary identifier, not a reserved word or a qualifier, and no migration diagnostic is guaranteed. In particular, `global count = 1` can now be interpreted as a typed declaration of `global` when `count` names a type. Other former forms may fail or resolve to different visible names.
+
+**Change.** Carry mutable state through parameters and return values, keeping ownership and update order explicit:
+
+```diff
+-global count int = 0
+-function increment;
+-    global count = count + 1
++function increment int; count int
++    return count + 1
+ function main;
+-    increment;
+-    print; count
++    count = 0
++    count = increment; count
++    print; count
+```
+
+For immutable values, use a namespace `constant` where appropriate. Namespace constants are public by default and accessible to descendants without imports; private constants are confined to their declaring namespace. Function constants remain lexical. Namespace variables cannot substitute for mutable state read by functions: they remain confined to namespace-level declarations in their own namespace.
+
+**Keep.** Do not mechanically rewrite ordinary identifiers or namespace paths such as `/deps/godot/global`, the structural importer form, class static fields, thread-local facilities or prelude names.
+
+**Verify.** Exercise readers and updates, including callbacks and cross-namespace callers, and compare ordering and state. The revised example prints `1`. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml); direct and function-mediated dependency cycles remain rejected.
