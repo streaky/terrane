@@ -1231,7 +1231,14 @@ mod tests {
 
     #[test]
     fn recovery_excludes_shadowed_ambiguous_and_broken_names() {
-        let app = "namespace app\nfunction first;\n    _ = answer;\nfunction collision; answer int\n    _ = answer\nfunction shadow;\n    answer int = 2\n    _ = answer\nfunction bad;\n    print; 'unfinished\n";
+        let app = concat!(
+            "namespace app\n",
+            "function first;\n    _ = answer;\n",
+            "function echo; answer int\n    print; answer\n",
+            "function collision; answer int, answer int\n    _ = answer\n",
+            "function shadow;\n    answer int = 2\n    _ = answer\n",
+            "function bad;\n    print; 'unfinished\n",
+        );
         let lib = "namespace app\nfunction answer int;\n    return 42\n";
         let (engine, id) = open(&[(URI, app), (LIB, lib)]);
         let offset = app.find("answer").unwrap();
@@ -1246,6 +1253,12 @@ mod tests {
                 .map(|site| site.span.start)
                 .collect::<Vec<_>>(),
             [offset]
+        );
+        let parameter_use = app.find("print; answer").unwrap() + "print; ".len();
+        let parameter = engine.definition(&id, URI, parameter_use).unwrap();
+        assert!(
+            matches!(&parameter, Availability::Known(site) if site.uri == URI && site.span.start == app.find("answer int").unwrap()),
+            "{parameter:?}"
         );
         let collision = app.find("_ = answer\n").unwrap() + 4;
         assert_eq!(
