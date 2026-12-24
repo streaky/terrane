@@ -12,15 +12,15 @@ id,target,kind,name,active
 11,conformance cases [terrane_compiler],nested,check/descriptor-constructs-no-prelude,1
 12,conformance cases [terrane_compiler],nested,check/empty-tail,1
 13,conformance cases [terrane_compiler],nested,check/filesystem-durability-exports,1
-14,conformance cases [terrane_compiler],nested,check/global-initializer-type-mismatch,1
-15,conformance cases [terrane_compiler],nested,check/global-write-boolean,1
-16,conformance cases [terrane_compiler],nested,check/global-write-cross-namespace-float,1
-17,conformance cases [terrane_compiler],nested,check/global-write-cross-namespace-string,1
-18,conformance cases [terrane_compiler],nested,check/global-write-cross-namespace-variable,1
-19,conformance cases [terrane_compiler],nested,check/global-write-float,1
-20,conformance cases [terrane_compiler],nested,check/global-write-string,1
-21,conformance cases [terrane_compiler],nested,check/global-write-typed-mismatch,1
-22,conformance cases [terrane_compiler],nested,check/global-write-variable,1
+14,conformance cases [terrane_compiler],nested,check/global-initializer-type-mismatch,0
+15,conformance cases [terrane_compiler],nested,check/global-write-boolean,0
+16,conformance cases [terrane_compiler],nested,check/global-write-cross-namespace-float,0
+17,conformance cases [terrane_compiler],nested,check/global-write-cross-namespace-string,0
+18,conformance cases [terrane_compiler],nested,check/global-write-cross-namespace-variable,0
+19,conformance cases [terrane_compiler],nested,check/global-write-float,0
+20,conformance cases [terrane_compiler],nested,check/global-write-string,0
+21,conformance cases [terrane_compiler],nested,check/global-write-typed-mismatch,0
+22,conformance cases [terrane_compiler],nested,check/global-write-variable,0
 26,conformance cases [terrane_compiler],nested,check/inexact-floating-constant,1
 27,conformance cases [terrane_compiler],nested,check/inferred-public-effects,1
 28,conformance cases [terrane_compiler],nested,check/invalid-float-math-receiver,1
@@ -403,17 +403,17 @@ id,target,kind,name,active
 416,conformance cases [terrane_compiler],nested,reject/generic-same-twice-plain,1
 417,conformance cases [terrane_compiler],nested,reject/generic-unordered-map-index-update,1
 418,conformance cases [terrane_compiler],nested,reject/generic-value-list-iteration,1
-419,conformance cases [terrane_compiler],nested,reject/global-callable-closure,1
-420,conformance cases [terrane_compiler],nested,reject/global-enum-match-unassigned,1
-421,conformance cases [terrane_compiler],nested,reject/global-initialization-direct-cycle,1
-422,conformance cases [terrane_compiler],nested,reject/global-initialization-mediated-cycle,1
-423,conformance cases [terrane_compiler],nested,reject/global-scalar-union,1
-424,conformance cases [terrane_compiler],nested,reject/global-switch-selector-unassigned,1
-425,conformance cases [terrane_compiler],nested,reject/global-update-float-on-int,1
-426,conformance cases [terrane_compiler],nested,reject/global-update-float32-on-float,1
-427,conformance cases [terrane_compiler],nested,reject/global-update-int-on-int8,1
-428,conformance cases [terrane_compiler],nested,reject/global-update-int64-on-int,1
-429,conformance cases [terrane_compiler],nested,reject/global-update-int8-on-int,1
+419,conformance cases [terrane_compiler],nested,reject/global-callable-closure,0
+420,conformance cases [terrane_compiler],nested,reject/global-enum-match-unassigned,0
+421,conformance cases [terrane_compiler],nested,reject/global-initialization-direct-cycle,0
+422,conformance cases [terrane_compiler],nested,reject/global-initialization-mediated-cycle,0
+423,conformance cases [terrane_compiler],nested,reject/global-scalar-union,0
+424,conformance cases [terrane_compiler],nested,reject/global-switch-selector-unassigned,0
+425,conformance cases [terrane_compiler],nested,reject/global-update-float-on-int,0
+426,conformance cases [terrane_compiler],nested,reject/global-update-float32-on-float,0
+427,conformance cases [terrane_compiler],nested,reject/global-update-int-on-int8,0
+428,conformance cases [terrane_compiler],nested,reject/global-update-int64-on-int,0
+429,conformance cases [terrane_compiler],nested,reject/global-update-int8-on-int,0
 430,conformance cases [terrane_compiler],nested,reject/grouped-catch-after-all,1
 431,conformance cases [terrane_compiler],nested,reject/grouped-catch-duplicate,1
 432,conformance cases [terrane_compiler],nested,reject/grouped-catch-following,1
@@ -565,9 +565,9 @@ id,target,kind,name,active
 578,conformance cases [terrane_compiler],nested,reject/mutable-reference-readonly-upgrade,1
 579,conformance cases [terrane_compiler],nested,reject/namespace-directory-mismatch,1
 580,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-constant,1
-581,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-global,1
-582,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-global-block,1
-583,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-nested,1
+581,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-global,0
+582,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-global-block,0
+583,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-nested,0
 584,conformance cases [terrane_compiler],nested,reject/namespace-qualified-object-mismatch,1
 585,conformance cases [terrane_compiler],nested,reject/namespace-reassignment-type-mismatch,1
 586,conformance cases [terrane_compiler],nested,reject/namespace-variable-function-read,1
@@ -778,10 +778,10 @@ id,target,kind,name,active
 795,conformance cases [terrane_compiler],nested,reject/print-unknown-string-member,1
 796,conformance cases [terrane_compiler],nested,reject/private-import,1
 797,conformance cases [terrane_compiler],nested,reject/process-signals-capability,1
-798,conformance cases [terrane_compiler],nested,reject/program-global-duplicate-different-type,1
-799,conformance cases [terrane_compiler],nested,reject/program-global-duplicate-same-type,1
-800,conformance cases [terrane_compiler],nested,reject/program-global-implicit-write,1
-801,conformance cases [terrane_compiler],nested,reject/program-global-mismatched-read,1
+798,conformance cases [terrane_compiler],nested,reject/program-global-duplicate-different-type,0
+799,conformance cases [terrane_compiler],nested,reject/program-global-duplicate-same-type,0
+800,conformance cases [terrane_compiler],nested,reject/program-global-implicit-write,0
+801,conformance cases [terrane_compiler],nested,reject/program-global-mismatched-read,0
 802,conformance cases [terrane_compiler],nested,reject/projected-associated-bare,1
 803,conformance cases [terrane_compiler],nested,reject/projected-associated-bound,1
 804,conformance cases [terrane_compiler],nested,reject/projected-associated-erased-binding,1
@@ -1520,12 +1520,12 @@ id,target,kind,name,active
 1538,conformance cases [terrane_compiler],nested,run/generic-return-cross-file,1
 1539,conformance cases [terrane_compiler],nested,run/generic-return-owned-once,1
 1540,conformance cases [terrane_compiler],nested,run/generic-throwable,1
-1541,conformance cases [terrane_compiler],nested,run/global-closure-after-write,1
-1542,conformance cases [terrane_compiler],nested,run/global-closure-read,1
-1543,conformance cases [terrane_compiler],nested,run/global-initialization-function-read,1
-1544,conformance cases [terrane_compiler],nested,run/global-replacement,1
-1545,conformance cases [terrane_compiler],nested,run/global-update-float64-alias,1
-1546,conformance cases [terrane_compiler],nested,run/global-update-matching-int,1
+1541,conformance cases [terrane_compiler],nested,run/global-closure-after-write,0
+1542,conformance cases [terrane_compiler],nested,run/global-closure-read,0
+1543,conformance cases [terrane_compiler],nested,run/global-initialization-function-read,0
+1544,conformance cases [terrane_compiler],nested,run/global-replacement,0
+1545,conformance cases [terrane_compiler],nested,run/global-update-float64-alias,0
+1546,conformance cases [terrane_compiler],nested,run/global-update-matching-int,0
 1547,conformance cases [terrane_compiler],nested,run/grouped-call-statements,1
 1548,conformance cases [terrane_compiler],nested,run/grouped-catch,1
 1549,conformance cases [terrane_compiler],nested,run/grouped-collection-statement,1
@@ -1796,9 +1796,9 @@ id,target,kind,name,active
 1814,conformance cases [terrane_compiler],nested,run/process-exit,1
 1815,conformance cases [terrane_compiler],nested,run/process-facilities,1
 1816,conformance cases [terrane_compiler],nested,run/process-signals-delivery,1
-1817,conformance cases [terrane_compiler],nested,run/program-global-cross-namespace,1
-1818,conformance cases [terrane_compiler],nested,run/program-global-cross-namespace-warnings,1
-1819,conformance cases [terrane_compiler],nested,run/program-global-update-before-declaration,1
+1817,conformance cases [terrane_compiler],nested,run/program-global-cross-namespace,0
+1818,conformance cases [terrane_compiler],nested,run/program-global-cross-namespace-warnings,0
+1819,conformance cases [terrane_compiler],nested,run/program-global-update-before-declaration,0
 1820,conformance cases [terrane_compiler],nested,run/projected-applied-alias,1
 1821,conformance cases [terrane_compiler],nested,run/projected-applied-factory-bound,1
 1822,conformance cases [terrane_compiler],nested,run/projected-applied-factory-inline,1
@@ -2983,8 +2983,8 @@ id,target,kind,name,active
 3001,tests/semantics.rs [semantics],libtest,duplicate_declarations_and_private_imports_are_rejected,1
 3002,tests/semantics.rs [semantics],libtest,duplicate_parameters_and_same_scope_bindings_are_rejected,1
 3003,tests/semantics.rs [semantics],libtest,function_parameters_are_in_scope_during_binding_analysis,1
-3004,tests/semantics.rs [semantics],libtest,global_assignment_joins_complete_if_else_branches,1
-3005,tests/semantics.rs [semantics],libtest,global_reads_follow_updates_without_hiding_unread_locals,1
+3004,tests/semantics.rs [semantics],libtest,global_assignment_joins_complete_if_else_branches,0
+3005,tests/semantics.rs [semantics],libtest,global_reads_follow_updates_without_hiding_unread_locals,0
 3006,tests/semantics.rs [semantics],libtest,identical_reimport_is_idempotent_and_selective_collisions_need_aliases,1
 3007,tests/semantics.rs [semantics],libtest,identity_accepts_typed_scalars_and_canonical_descriptors,1
 3008,tests/semantics.rs [semantics],libtest,implicit_script_namespace_has_an_unspellable_identity,1
@@ -3017,18 +3017,18 @@ id,target,kind,name,active
 3035,tests/semantics.rs [semantics],libtest,names_resolve_to_function_variables_after_control_flow_bodies,1
 3036,tests/semantics.rs [semantics],libtest,namespace_binding_initialization_cycles_are_rejected,1
 3037,tests/semantics.rs [semantics],libtest,namespace_diagnostics_use_source_spelling,1
-3038,tests/semantics.rs [semantics],libtest,namespace_local_bindings_may_shadow_program_globals,1
+3038,tests/semantics.rs [semantics],libtest,namespace_local_bindings_may_shadow_program_globals,0
 3039,tests/semantics.rs [semantics],libtest,namespace_storage_rejects_materialized_objects_but_keeps_scalars_and_locals,1
 3040,tests/semantics.rs [semantics],libtest,namespace_variables_cannot_be_imported_across_the_boundary,1
 3041,tests/semantics.rs [semantics],libtest,namespace_variables_reject_only_public_visibility,1
 3042,tests/semantics.rs [semantics],libtest,namespace_variables_stay_at_their_own_namespace_tier,1
 3043,tests/semantics.rs [semantics],libtest,nested_dot_prefixed_declarations_are_rejected_syntactically,1
-3044,tests/semantics.rs [semantics],libtest,nested_global_declarations_populate_the_package_global_tier,1
+3044,tests/semantics.rs [semantics],libtest,nested_global_declarations_populate_the_package_global_tier,0
 3045,tests/semantics.rs [semantics],libtest,optional_object_member_diagnostic_explains_stable_narrowing,1
 3046,tests/semantics.rs [semantics],libtest,ordinary_import_binding_cannot_change_structural_imports,1
-3047,tests/semantics.rs [semantics],libtest,ordinary_lookup_uses_namespace_global_and_prelude_tiers,1
+3047,tests/semantics.rs [semantics],libtest,ordinary_lookup_uses_namespace_global_and_prelude_tiers,0
 3048,tests/semantics.rs [semantics],libtest,plain_function_assignment_cannot_replace_namespace_bindings,1
-3049,tests/semantics.rs [semantics],libtest,plain_namespace_assignment_cannot_target_a_program_global,1
+3049,tests/semantics.rs [semantics],libtest,plain_namespace_assignment_cannot_target_a_program_global,0
 3050,tests/semantics.rs [semantics],libtest,preserves_calls_member_access_and_dot_objects_as_distinct_forms,1
 3051,tests/semantics.rs [semantics],libtest,records_left_to_right_calls_and_short_circuit_boundaries,1
 3052,tests/semantics.rs [semantics],libtest,records_mutability_against_resolved_binding_identity,1
@@ -3063,8 +3063,8 @@ id,target,kind,name,active
 3081,tests/semantics.rs [semantics],libtest,types_canonical_integer_coercion_family,1
 3082,tests/semantics.rs [semantics],libtest,types_default_float_coercion_destination_as_float64,1
 3083,tests/semantics.rs [semantics],libtest,types_valid_unary_binary_and_comparison_operators,1
-3084,tests/semantics.rs [semantics],libtest,unconditional_global_assignment_precedes_same_function_reads,1
-3085,tests/semantics.rs [semantics],libtest,uninitialized_globals_require_assignment_before_same_function_reads,1
+3084,tests/semantics.rs [semantics],libtest,unconditional_global_assignment_precedes_same_function_reads,0
+3085,tests/semantics.rs [semantics],libtest,uninitialized_globals_require_assignment_before_same_function_reads,0
 3086,tests/semantics.rs [semantics],libtest,untyped_assignment_preserves_the_existing_lexical_binding_type,1
 3087,tests/semantics.rs [semantics],libtest,unused_loop_targets_ignore_sibling_initialization,1
 3088,tests/semantics.rs [semantics],libtest,validates_calls_inside_coercion_receivers,1
@@ -4139,7 +4139,6 @@ id,target,kind,name,active
 4163,tests/protocol.rs [protocol],libtest,workspace::adding_an_external_folder_does_not_authorize_its_consumers,1
 4164,tests/protocol.rs [protocol],libtest,workspace::dependency_overlay_keeps_its_own_navigation_and_diagnostics,1
 4165,tests/protocol.rs [protocol],libtest,workspace::initial_folder_alone_does_not_grant_execution,1
-4166,tests/protocol.rs [protocol],libtest,workspace::navigation_blockers_are_diagnostics_unless_the_client_requests_errors,0
 4167,tests/protocol.rs [protocol],libtest,workspace::nested_folders_resolve_generated_sources_and_isolate_test_overlays,1
 4168,tests/protocol.rs [protocol],libtest,workspace::opening_only_the_source_directory_does_not_authorize_its_parent,1
 4169,unittests src/lib.rs [terrane_compiler],libtest,tooling::tests::testing_snapshot_requires_exactly_one_manifest_tier,1
@@ -4185,7 +4184,7 @@ id,target,kind,name,active
 4209,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::aliases_repeated_sites_and_cycles,1
 4210,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::callback_values_are_not_direct_edges,1
 4211,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::discovered_tests_have_shortest_witnesses,1
-4212,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::global_initializer_is_evidence_not_a_caller,1
+4212,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::global_initializer_is_evidence_not_a_caller,0
 4213,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::hierarchy_and_impact_at_and_over_limit,1
 4214,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::interface_and_implementation_are_distinct,1
 4215,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::test_views_keep_the_captured_dependency_graph,1
@@ -4235,4 +4234,30 @@ id,target,kind,name,active
 4259,tests/consumer_tools.rs [consumer_tools],libtest,mounted_public_router_diagnoses_a_private_base_handler,1
 4260,unittests src/lib.rs [terrane_compiler],libtest,consumers::graph_tests::annotated_private_owners_keep_only_effective_markers,1
 4261,tests/semantics.rs [semantics],libtest,namespace_reads_are_independent_of_source_order,1
-4262,tests/package.rs [package],libtest,global_store_warnings_follow_exits_and_calls_before_replacement,1
+4262,tests/package.rs [package],libtest,global_store_warnings_follow_exits_and_calls_before_replacement,0
+4263,conformance cases [terrane_compiler],nested,reject/namespace-initialization-direct-cycle,1
+4264,conformance cases [terrane_compiler],nested,reject/namespace-initialization-mediated-cycle,1
+4265,conformance cases [terrane_compiler],nested,reject/namespace-object-storage-constant-block,1
+4266,conformance cases [terrane_compiler],nested,run/closure-after-write,1
+4267,conformance cases [terrane_compiler],nested,run/closure-local-read,1
+4268,conformance cases [terrane_compiler],nested,run/global-identifier-ancestor,1
+4269,conformance cases [terrane_compiler],nested,run/namespace-initialization-function-read,1
+4270,tests/parser.rs [parser],libtest,global_is_an_identifier_in_namespaces_and_modifiers,1
+4271,tests/semantics.rs [semantics],libtest,a_type_alias_can_annotate_a_binding_named_global,1
+4272,tests/semantics.rs [semantics],libtest,inherited_and_imported_constants_cannot_be_written,1
+4273,tests/semantics.rs [semantics],libtest,namespace_constants_keep_their_declaring_identity,1
+4274,tests/semantics.rs [semantics],libtest,namespace_reads_do_not_hide_unread_locals,1
+4275,tests/semantics.rs [semantics],libtest,ordinary_lookup_uses_namespace_and_prelude_tiers,1
+4276,unittests src/lib.rs [terrane_compiler],libtest,tooling::calls::tests::namespace_initializer_is_evidence_not_a_caller,1
+4277,conformance cases [terrane_compiler],nested,run/closure-namespace-storage,1
+4278,conformance cases [terrane_compiler],nested,run/namespace-scalar-storage,1
+4279,conformance cases [terrane_compiler],nested,reject/namespace-callable-storage,1
+4280,conformance cases [terrane_compiler],nested,reject/namespace-constant-uninitialized,1
+4281,conformance cases [terrane_compiler],nested,reject/namespace-variable-uninitialized,1
+4282,tests/semantics.rs [semantics],libtest,closure_shadowing_preserves_only_initializer_captures,1
+4283,tests/semantics.rs [semantics],libtest,namespace_initialization_requires_a_value_before_self_updates,1
+4284,tests/semantics.rs [semantics],libtest,namespace_storage_rejects_inferred_callable_values,1
+4285,conformance cases [terrane_compiler],nested,reject/namespace-executable-statement,1
+4286,tests/semantics.rs [semantics],libtest,bare_main_at_namespace_level_suggests_removing_the_line,1
+4287,tests/semantics.rs [semantics],libtest,namespace_statements_cannot_supply_an_initializer_or_run_at_startup,1
+4288,unittests src/lib.rs [terrane_compiler],libtest,tooling::batch::tests::namespace_statements_do_not_mask_inherited_definitions,1
