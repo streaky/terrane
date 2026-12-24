@@ -32,10 +32,10 @@ fn collisions(
     nested = {
         let source_value = source_value.clone();
         std::sync::Arc::new(move || -> terrane_int_support::Int {
-            let source_value_3: terrane_int_support::Int = terrane_int_support::Int::from(
-                7_i128,
-            );
-            return &source_value + &source_value_3;
+            let source_value_4: i64;
+            source_value_4 = 7;
+            return &source_value
+                + &terrane_int_support::Int::from(source_value_4 as i128);
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&nested()));
