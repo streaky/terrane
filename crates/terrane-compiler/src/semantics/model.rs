@@ -2444,6 +2444,8 @@ pub struct SemanticUnit {
     /// Canonical slots with uncertain reads, excluding the declaration itself.
     pub(super) uncertain_reads: std::sync::OnceLock<std::collections::HashSet<Span>>,
     pub(crate) flow_read_bindings: BTreeMap<(u32, usize, usize), BTreeSet<Span>>,
+    /// Program-global stores and their possible observation points, for warnings only.
+    pub(super) global_stores: super::diagnostics::GlobalStores,
     /// Reachable arms of a physically heterogeneous async callable at a joined read.
     pub(crate) async_callable_joined_reads: BTreeMap<Span, BTreeSet<usize>>,
     /// Owned values whose completion closures must transfer the payload without moving its storage.

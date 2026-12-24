@@ -1312,7 +1312,7 @@ pub(crate) fn binding_storage_is_replaced(
             }))
 }
 
-pub(super) fn later_store_replaces(earlier: &[ControlRegion], later: &[ControlRegion]) -> bool {
+fn later_store_replaces(earlier: &[ControlRegion], later: &[ControlRegion]) -> bool {
     later.iter().all(|region| earlier.contains(region))
 }
 

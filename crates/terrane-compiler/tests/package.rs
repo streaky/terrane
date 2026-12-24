@@ -1865,6 +1865,105 @@ fn application_and_library_preludes_are_independent() {
 }
 
 #[test]
+fn global_store_warnings_follow_exits_and_calls_before_replacement() {
+    let workspace = TempPackage::new();
+    workspace.write(
+        "src/writes.trn",
+        concat!(
+            "namespace acme/lib\n",
+            "global early int = 0\n",
+            "global stopped int = 0\n",
+            "global during int = 0\n",
+            "global rhs int = 0\n",
+            "global counted int = 0\n",
+            "global overwritten int = 0\n",
+            "global after-loop int = 0\n",
+            "public function early-return; flag bool\n",
+            "  global early = 1\n",
+            "  if flag\n",
+            "    return\n",
+            "  global early = 2\n",
+            "public function early-break; flag bool\n",
+            "  while true\n",
+            "    global stopped = 1\n",
+            "    if flag\n",
+            "      break\n",
+            "    global stopped = 2\n",
+            "    break\n",
+            "public function observe int; callback function to int\n",
+            "  global during = 1\n",
+            "  seen = callback;\n",
+            "  global during = 2\n",
+            "  return seen\n",
+            "public function replace-from; callback function to int\n",
+            "  global rhs = 1\n",
+            "  global rhs = callback;\n",
+            "public function increment; flag bool\n",
+            "  global counted = 1\n",
+            "  counted++\n",
+            "  if flag\n",
+            "    return\n",
+            "  global counted = 3\n",
+            "public function replace;\n",
+            "  global overwritten = 1\n",
+            "  global overwritten = 2\n",
+            "  while true\n",
+            "    global after-loop = 1\n",
+            "    break\n",
+            "  global after-loop = 2\n",
+        ),
+    );
+    for artifact in ["library", "executable"] {
+        workspace.write(
+            "package.toml",
+            &format!(
+                "package = \"acme/lib\"\nartifact = \"{artifact}\"\nprelude = false\n[namespaces]\n\"acme/lib\" = \"src\"\n"
+            ),
+        );
+        if artifact == "executable" {
+            // The library has no internal reader. In the application a different
+            // function (in an earlier file) can observe the same stores.
+            workspace.write(
+                "src/main.trn",
+                concat!(
+                    "namespace acme/lib\n",
+                    "function current int;\n",
+                    "  return early + stopped + during + rhs + counted + overwritten + after-loop\n",
+                    "function main;\n",
+                    "  early-return; true\n",
+                    "  early-break; true\n",
+                    "  observe; current\n",
+                    "  replace-from; current\n",
+                    "  increment; true\n",
+                    "  replace;\n",
+                    "  current;\n",
+                ),
+            );
+        }
+        let compilation = compile_package(&Package::load(&workspace.0).unwrap()).unwrap();
+        let diagnostics: Vec<_> = compilation
+            .warnings
+            .iter()
+            .map(|warning| (warning.code.as_ref(), warning.message.as_str()))
+            .collect();
+        assert_eq!(
+            diagnostics,
+            [
+                (
+                    "W4002",
+                    "initial value assigned to `overwritten` is never read"
+                ),
+                (
+                    "W4002",
+                    "initial value assigned to `after-loop` is never read"
+                ),
+            ],
+            "{artifact}"
+        );
+    }
+}
+
+#[test]
 fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     fn diagnostics(warnings: &[terrane_compiler::Diagnostic]) -> Vec<(&str, &str)> {
         warnings
