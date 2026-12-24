@@ -329,18 +329,17 @@ pub(crate) fn warnings(
                     .iter()
                     .any(|event| matches!(event, BindingEvent::Write { .. }));
                 let initial_store = *store_span == binding.span;
+                // A dependency can read the final namespace value before its
+                // first store in source order, including a separate assignment.
+                if !later_store
+                    && binding.scope.is_none()
+                    && (matches!(events.first(), Some(BindingEvent::Read { .. }))
+                        || is_exported_constant(package, unit, binding))
+                {
+                    continue;
+                }
                 let (code, message) = if initial_store && !later_store {
                     if parameter || loop_target || binding.name.starts_with('_') {
-                        continue;
-                    }
-                    // Namespace initialization follows dependencies, not the order
-                    // in which we visited declarations and their consumers.
-                    if binding.scope.is_none()
-                        && (events[..index]
-                            .iter()
-                            .any(|event| matches!(event, BindingEvent::Read { .. }))
-                            || is_exported_constant(package, unit, binding))
-                    {
                         continue;
                     }
                     ("W4001", format!("binding `{}` is never read", binding.name))

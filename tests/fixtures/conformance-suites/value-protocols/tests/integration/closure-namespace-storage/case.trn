@@ -1,0 +1,46 @@
+namespace closure-namespace-storage
+from /closure-namespace-external import remote, greeting as remote-label
+
+constant calls int = 5
+constant caption string = 'namespace'
+constant native-value int64 = 27
+
+function returned function to int;
+    return function int;
+        return calls
+
+function shadowed int;
+    calls int = 19
+    read = function int;
+        return calls
+    return read;
+
+function shadowed-rust string;
+    caption string = 'local'
+    read = function string;
+        return rust
+            caption
+    return read;
+
+async function test-scenario;
+    read = function int;
+        return calls
+    native = function string;
+        return rust
+            caption
+    later = async function int;
+        return calls
+    external = function int;
+        return remote
+    external-native = function string;
+        return rust
+            remote_label
+    native-number = function int64;
+        return rust
+            native_value
+    saved = returned;
+    print; (read;), '/', (shadowed;), '/', (saved;)
+    print; (native;), '/', (shadowed-rust;)
+    print; await (later;)
+    print; (external;), '/', (external-native;)
+    print; (native-number;)

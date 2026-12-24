@@ -1346,9 +1346,10 @@ fn validate_final_semantics(
     validate_class_field_initializers(semantic)?;
     validate_constant_reassignment(semantic)?;
     validate_definite_assignment(semantic)?;
-    // Preserve source availability errors before checking backend storage support.
-    super::bindings::validate_namespace_storage(semantic)?;
+    // Namespace availability depends on the resolved stores and reads, not
+    // the order in which source files or their declarations were visited.
     record_binding_events(semantic);
+    super::bindings::validate_namespace_storage(semantic)?;
     super::ownership::validate_return_preservation(semantic)?;
     // Callable values and pending tasks carry the producer's execution
     // contract. A newly local producer may change a caller on the next pass.

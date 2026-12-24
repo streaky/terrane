@@ -96,7 +96,7 @@ fn retains_written_callable_invocation_modes_in_semantic_types() {
         false,
         &[(
             "modes.trn",
-            "namespace app\nmutable function update int; value int\n  return value\nconsuming function finish int; value int\n  return value\nshared-slot function from int to int = update\nmutable-slot mutable function from int to int = update\nconsuming-slot consuming function from int to int = finish\n",
+            "namespace app\nmutable function update int; value int\n  return value\nconsuming function finish int; value int\n  return value\nfunction bind;\n  shared-slot function from int to int = update\n  mutable-slot mutable function from int to int = update\n  consuming-slot consuming function from int to int = finish\n",
         )],
     ))
     .unwrap_err();
@@ -110,7 +110,7 @@ fn retains_written_callable_invocation_modes_in_semantic_types() {
         false,
         &[(
             "modes.trn",
-            "namespace app\nmutable function update int; value int\n  return value\nconsuming function finish int; value int\n  return value\nmutable-slot mutable function from int to int = update\nconsuming-slot consuming function from int to int = finish\n",
+            "namespace app\nmutable function update int; value int\n  return value\nconsuming function finish int; value int\n  return value\nfunction bind;\n  mutable-slot mutable function from int to int = update\n  consuming-slot consuming function from int to int = finish\n",
         )],
     ))
     .unwrap();
@@ -129,11 +129,11 @@ fn retains_written_callable_invocation_modes_in_semantic_types() {
 fn rejects_callable_bodies_needing_stronger_invocation_modes() {
     for (source, expected) in [
         (
-            "namespace app\ncounter = 0\nstep = function int;\n  counter = counter + 1\n  return counter\n",
+            "namespace app\nfunction bind;\n  counter = 0\n  step = function int;\n    counter = counter + 1\n    return counter\n",
             "requires mutable invocation",
         ),
         (
-            "namespace app\nmessage = >ready\ntake = mutable function string;\n  return move message\n",
+            "namespace app\nfunction bind;\n  message = >ready\n  take = mutable function string;\n    return move message\n",
             "requires consuming invocation",
         ),
     ] {
@@ -153,7 +153,7 @@ fn accepts_explicit_mutable_and_consuming_closure_modes() {
         false,
         &[(
             "mode.trn",
-            "namespace app\ncounter = 0\nstep = mutable function int;\n  counter = counter + 1\n  return counter\nmessage = >ready\ntake = consuming function string;\n  return move message\n",
+            "namespace app\nfunction bind;\n  counter = 0\n  step = mutable function int;\n    counter = counter + 1\n    return counter\n  message = >ready\n  take = consuming function string;\n    return move message\n",
         )],
     ))
     .unwrap();
@@ -668,6 +668,7 @@ fn namespace_binding_initialization_cycles_are_rejected() {
     for source in [
         "namespace app\nconstant a int = b\nconstant b int = a\nfunction main;\n  print; b\n",
         "namespace app\nconstant a int = read-b;\nconstant b int = a\nfunction read-b int;\n  return b\nfunction main;\n  print; a\n",
+        "namespace app\nconstant a int64 = read-b;\nconstant b int64 = a\nfunction read-b int64;\n  return rust\n    b\nfunction main;\n  print; a\n",
     ] {
         let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
         let diagnostic = &failure.diagnostics[0];
@@ -683,15 +684,30 @@ fn namespace_binding_initialization_cycles_are_rejected() {
 fn inherited_and_imported_constants_cannot_be_written() {
     let owner = ("root.trn", "namespace app\nconstant limit int = 10\n");
     for (scope, name) in [
-        ("namespace app/server", "limit"),
-        ("namespace peer\nfrom /app import limit as bound", "bound"),
+        ("namespace app/server\nfunction main;", "limit"),
+        (
+            "namespace peer\nfrom /app import limit as bound\nfunction main;",
+            "bound",
+        ),
+        (
+            "namespace peer\nfunction main;\n    from /app import limit as bound",
+            "bound",
+        ),
+        ("namespace peer\nfunction main;\n    import /app", "limit"),
     ] {
-        for write in [format!("{name} = 11"), format!("{name}++")] {
-            let source = format!("{scope}\nfunction main;\n    {write}\n");
+        for write in [
+            format!("{name} = 11"),
+            format!("(({name})) = 11"),
+            format!("{name}++"),
+        ] {
+            let source = format!("{scope}\n    {write}\n");
             let failure = analyze(&package(true, &[owner, ("main.trn", &source)])).unwrap_err();
             let error = &failure.diagnostics[0];
             assert_eq!(error.code, "S2022", "{source}");
-            assert_eq!(error.primary.unwrap().file, 1);
+            let span = error.primary.unwrap();
+            assert_eq!(span.file, 1);
+            assert_eq!(span.start, source.rfind(name).unwrap(), "{source}");
+            assert_eq!(&source[span.start..span.end], name);
         }
     }
 }
@@ -805,6 +821,7 @@ fn names_resolve_to_function_variables_after_control_flow_bodies() {
 fn duplicate_parameters_and_same_scope_bindings_are_rejected() {
     for source in [
         "namespace app\nfunction run; value int, value int\n",
+        "namespace app\nconstant value int = 1\nfunction run; value int, value int\n",
         "namespace app\nfunction run;\n  private value = 1\n  private value = 2\n",
     ] {
         let failure = analyze(&package(false, &[("main.trn", source)])).unwrap_err();
@@ -2513,6 +2530,40 @@ fn cross_file_ref_closure_rejects_own_local() {
     let failure = analyze(&package).unwrap_err();
     assert_eq!(failure.diagnostics[0].code, "T0068");
     assert_eq!(failure.diagnostics[0].primary.unwrap().file, 0);
+}
+
+#[test]
+fn namespace_initialization_requires_a_value_before_self_updates() {
+    for (declarations, target) in [
+        ("constant v int", "v"),
+        ("base int\nbase = base + 1", "base"),
+        ("base int\nconstant derived int = base + 1", "base"),
+    ] {
+        let source = format!("namespace app\n{declarations}\nfunction main;\n  return\n");
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, "T0007", "{source}");
+        assert_eq!(
+            diagnostic.primary.unwrap().start,
+            source.rfind(target).unwrap(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn namespace_storage_rejects_inferred_callable_values() {
+    for declaration in [
+        "constant callback = one",
+        "callback = function int;\n  return 1",
+        "constant callback = async function int;\n  return 1",
+    ] {
+        let source = format!("namespace app\nfunction one int;\n  return 1\n{declaration}\n");
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, "T0012", "{source}");
+        assert!(diagnostic.message.contains("callable values"), "{source}");
+    }
 }
 
 #[test]

@@ -512,15 +512,18 @@ pub(super) fn populate_assignment(
         insert_local_replacement(unit, scopes, index, declaration.name, node.span);
         return Ok(());
     }
+    let name = node
+        .assignment_target()
+        .filter(|child| child.kind == SyntaxKind::Name)
+        .expect("ordinary assignment has a name");
     if let Some(symbol) = visible_local_symbol(scopes, index, &declaration.name) {
         if symbol.kind == SymbolKind::Binding {
+            if symbol.constant {
+                return Err(super::bindings::constant_reassignment_failure(unit, name));
+            }
             return Ok(());
         }
         if is_lexically_owned_function(symbol, scopes, index) {
-            let name = node
-                .assignment_target()
-                .filter(|child| child.kind == SyntaxKind::Name)
-                .expect("ordinary assignment has a name");
             return Err(failure(
                 &unit.source,
                 "S2022",
@@ -539,20 +542,8 @@ pub(super) fn populate_assignment(
             })
     });
     if let Some(symbol) = namespace_binding {
-        let name = node
-            .assignment_target()
-            .filter(|child| child.kind == SyntaxKind::Name)
-            .expect("ordinary assignment has a name");
         if symbol.constant {
-            return Err(failure(
-                &unit.source,
-                "S2022",
-                format!(
-                    "constant binding `{}` cannot be reassigned",
-                    declaration.name
-                ),
-                name.span,
-            ));
+            return Err(super::bindings::constant_reassignment_failure(unit, name));
         }
         return Err(SemanticFailure {
             source: unit.source.clone(),
@@ -666,7 +657,7 @@ pub(super) fn insert_local<'a>(
     span: Span,
 ) -> Result<&'a mut Symbol, SemanticFailure> {
     let scope = &mut scopes[index];
-    if scope.symbols.contains_key(&name) {
+    if scope.symbols.local.contains_key(&name) {
         return Err(failure(
             &unit.source,
             "S2012",

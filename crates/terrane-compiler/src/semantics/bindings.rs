@@ -35,16 +35,23 @@ pub(super) fn validate_constant_reassignment(
 ) -> Result<(), SemanticFailure> {
     for unit in &package.units {
         if let Some(target) = first_constant_write(package, unit, &unit.tree.root) {
-            let name = node_text(&unit.source, target);
-            return Err(failure(
-                &unit.source,
-                "S2022",
-                format!("constant binding `{name}` cannot be reassigned"),
-                target.span,
-            ));
+            return Err(constant_reassignment_failure(unit, target));
         }
     }
     Ok(())
+}
+
+pub(super) fn constant_reassignment_failure(
+    unit: &SemanticUnit,
+    target: &SyntaxNode,
+) -> SemanticFailure {
+    let name = node_text(&unit.source, target);
+    failure(
+        &unit.source,
+        "S2022",
+        format!("constant binding `{name}` cannot be reassigned"),
+        target.span,
+    )
 }
 
 pub(super) fn declaration_is_constant_in_unit(unit: &SemanticUnit, span: Span) -> bool {
@@ -80,22 +87,36 @@ pub(super) fn declaration_is_constant(package: &SemanticPackage, span: Span) -> 
 pub(super) fn validate_namespace_storage(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     for unit in &package.units {
         for node in &unit.tree.root.children {
-            if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-                && let Some(name) = node.assignment_target().filter(|child| child.kind == SyntaxKind::Name)
-                && let Some(symbol) =
-                    package.resolve_name_at(unit, name.span.start, node_text(&unit.source, name))
-                && symbol.declaration_span == Some(node.span)
-                && let Some(binding) = unit.binding_by_span(node.span)
-                // Descriptors and callables have compiler-resolved identities,
-                // not materialized namespace data.
-                && !matches!(
-                    binding.value_type,
-                    ValueType::Scalar(_)
-                        | ValueType::Descriptor(_)
-                        | ValueType::Function(..)
-                        | ValueType::AsyncFunction(..)
-                )
-            {
+            if !matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment) {
+                continue;
+            }
+            let Some(name) = node
+                .assignment_target()
+                .filter(|child| child.kind == SyntaxKind::Name)
+            else {
+                continue;
+            };
+            let Some(symbol) = package
+                .resolve_name_at(unit, name.span.start, node_text(&unit.source, name))
+                .filter(|symbol| symbol.declaration_span == Some(node.span))
+            else {
+                continue;
+            };
+            let Some(binding) = unit.binding_by_span(node.span) else {
+                continue;
+            };
+            if binding.is_callable() {
+                return Err(failure(
+                    &unit.source,
+                    "T0012",
+                    "namespace storage does not support callable values; use a named function, local binding or parameter instead",
+                    node.span,
+                ));
+            }
+            if matches!(binding.value_type, ValueType::Descriptor(_)) {
+                continue;
+            }
+            if !matches!(binding.value_type, ValueType::Scalar(_)) {
                 return Err(failure(
                     &unit.source,
                     "T0226",
@@ -104,6 +125,45 @@ pub(super) fn validate_namespace_storage(package: &SemanticPackage) -> Result<()
                         binding.value_type
                     ),
                     node.span,
+                ));
+            }
+            if super::ownership::binding_initializer(node).is_some() {
+                continue;
+            }
+            if symbol.constant {
+                return Err(failure(
+                    &unit.source,
+                    "T0007",
+                    format!(
+                        "namespace constant `{}` requires an initializer",
+                        binding.name
+                    ),
+                    name.span,
+                ));
+            }
+            // Later top-level assignments fold into one initializer. Other
+            // declarations may depend on its result regardless of source order,
+            // but its first store cannot read a previous value of its own.
+            let first_store = binding_writes(package, node.span).next();
+            if let Some(events) = package.binding_events.get(&span_key(node.span))
+                && let Some(read) = read_where(events, |read| {
+                    first_store.is_none_or(|store| {
+                        read.file == store.file
+                            && store.start <= read.start
+                            && read.end <= store.end
+                    })
+                })
+            {
+                let owner = package
+                    .units
+                    .iter()
+                    .find(|owner| owner.source.id() == read.file)
+                    .expect("a binding read belongs to a semantic unit");
+                return Err(failure(
+                    &owner.source,
+                    "T0007",
+                    format!("`{}` may be read before it is assigned", binding.name),
+                    read,
                 ));
             }
         }
@@ -592,7 +652,49 @@ pub(super) fn record_declared_binding_writes(
     recorded
 }
 
+impl SemanticPackage {
+    // Dependency validation runs before typed bindings exist. Use the same
+    // lexical lookup there as at the native read and emission boundaries.
+    pub(super) fn rust_constant_span(
+        &self,
+        unit: &SemanticUnit,
+        position: usize,
+        identifier: &str,
+    ) -> Option<Span> {
+        let resolve = |name: &str| self.resolve_name_at(unit, position, name);
+        let symbol = if let Some(symbol) = resolve(identifier) {
+            symbol
+        } else if identifier.contains('_') {
+            resolve(&identifier.replace('_', "-"))?
+        } else {
+            return None;
+        };
+        if symbol.kind == SymbolKind::Binding && symbol.constant {
+            symbol.declaration_span
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn rust_namespace_constant_at(
+        &self,
+        unit: &SemanticUnit,
+        position: usize,
+        identifier: &str,
+    ) -> Option<&TypedBinding> {
+        let span = self.rust_constant_span(unit, position, identifier)?;
+        let owner = self
+            .units
+            .iter()
+            .find(|owner| owner.source.id() == span.file)?;
+        owner.binding_by_span(span).filter(|binding| {
+            binding.scope.is_none() && matches!(binding.value_type, ValueType::Scalar(_))
+        })
+    }
+}
+
 fn record_rust_binding_reads(
+    package: &SemanticPackage,
     unit: &SemanticUnit,
     node: &SyntaxNode,
     events: &mut BTreeMap<(u32, usize, usize), Vec<BindingEvent>>,
@@ -600,8 +702,10 @@ fn record_rust_binding_reads(
     regions: &[ControlRegion],
 ) {
     let identifiers = crate::rust_ir::rust_free_value_identifiers(node_text(&unit.source, node));
-    for (_, binding) in identifiers.iter().filter_map(|identifier| {
+    for binding in identifiers.iter().filter_map(|identifier| {
         crate::lowering::rust_value_binding_at(unit, node.span.start, identifier)
+            .map(|(_, binding)| binding)
+            .or_else(|| package.rust_namespace_constant_at(unit, node.span.start, identifier))
     }) {
         let identity = unit
             .flow_binding_ids
@@ -643,7 +747,7 @@ pub(super) fn collect_binding_events(
             return;
         }
         SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock => {
-            record_rust_binding_reads(unit, node, events, loops, regions);
+            record_rust_binding_reads(package, unit, node, events, loops, regions);
             return;
         }
         _ => {}

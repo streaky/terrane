@@ -1,0 +1,6 @@
+namespace namespace-callable-storage
+function one int; value int
+    return value
+constant v function from int to int = one
+function main;
+    print; (v; 1)

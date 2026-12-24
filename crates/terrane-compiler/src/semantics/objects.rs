@@ -10714,11 +10714,18 @@ fn closure_node(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
 
 pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
     fn collect(
+        package: &SemanticPackage,
         unit: &SemanticUnit,
         closure: Span,
         node: &SyntaxNode,
         captures: &mut BTreeSet<String>,
     ) {
+        // Only storage owned by an enclosing lexical scope needs a capture.
+        // A namespace value is read from its static at the point of use.
+        let is_outer_local = |binding: &TypedBinding| {
+            binding.scope.is_some()
+                && !(closure.start <= binding.span.start && binding.span.end <= closure.end)
+        };
         if matches!(
             node.kind,
             SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
@@ -10728,7 +10735,7 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
             {
                 if let Some((_, binding)) =
                     crate::lowering::rust_value_binding_at(unit, node.span.start, &identifier)
-                    && !(closure.start <= binding.span.start && binding.span.end <= closure.end)
+                    && is_outer_local(binding)
                 {
                     captures.insert(binding.name.clone());
                 }
@@ -10737,16 +10744,11 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
         }
         if node.kind == SyntaxKind::Name {
             let name = node_text(&unit.source, node);
-            if unit
-                .typed_bindings
-                .iter()
-                .rev()
-                .find(|binding| {
-                    binding.name == name && binding.is_visible_at(unit.source.id(), node.span.start)
-                })
-                .is_some_and(|binding| {
-                    !(closure.start <= binding.span.start && binding.span.end <= closure.end)
-                })
+            if package
+                .resolve_name_at(unit, node.span.start, name)
+                .and_then(|symbol| symbol.declaration_span)
+                .and_then(|span| unit.binding_by_span(span))
+                .is_some_and(is_outer_local)
             {
                 captures.insert(name.to_owned());
             }
@@ -10762,23 +10764,23 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
                         skipped_name = true;
                         continue;
                     }
-                    collect(unit, closure, child, captures);
+                    collect(package, unit, closure, child, captures);
                 }
             }
             SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression => {
                 if let Some(receiver) = node.children.first() {
-                    collect(unit, closure, receiver, captures);
+                    collect(package, unit, closure, receiver, captures);
                 }
             }
             SyntaxKind::ConstructionExpression => {}
             SyntaxKind::Argument if node.children.len() > 1 => {
                 for child in node.children.iter().skip(1) {
-                    collect(unit, closure, child, captures);
+                    collect(package, unit, closure, child, captures);
                 }
             }
             _ => {
                 for child in &node.children {
-                    collect(unit, closure, child, captures);
+                    collect(package, unit, closure, child, captures);
                 }
             }
         }
@@ -10792,7 +10794,7 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
         {
             if let Some(node) = closure_node(&unit.tree.root, contract.span) {
                 let mut captures = BTreeSet::new();
-                collect(unit, contract.span, node, &mut captures);
+                collect(package, unit, contract.span, node, &mut captures);
                 if !captures.is_empty() {
                     by_span.insert(contract.span, captures.into_iter().collect::<Vec<_>>());
                 }

@@ -1,0 +1,22 @@
+namespace namespace-scalar-storage
+
+base int
+constant limit int = base + 1
+base = 6
+base = base + 1
+
+function bonus int;
+    return 3
+
+function combine int; limit int, bonus int
+    return limit + bonus
+
+function imported int;
+    from /namespace-scalar-external import amount as bound
+    return bound
+
+function test-scenario;
+    from /namespace-scalar-external import amount as bound
+    bound int = 11
+    bound = bound + 1
+    print; limit, '/', (combine; 40, 2), '/', (bonus;), '/', (imported;), '/', bound

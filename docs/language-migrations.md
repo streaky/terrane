@@ -301,6 +301,10 @@ The language server keeps the signature label but omits the parameter list when 
 
 For immutable values, use a namespace `constant` where appropriate. Namespace constants are public by default and accessible to descendants without imports; private constants are confined to their declaring namespace. Function constants remain lexical. Namespace variables cannot substitute for mutable state read by functions: they remain confined to namespace-level declarations in their own namespace.
 
-**Keep.** Do not mechanically rewrite ordinary identifiers or namespace paths such as `/deps/godot/global`, the structural importer form, class static fields, thread-local facilities or prelude names.
+**Review assignments even without `global`.** An untyped assignment to a visible ancestor or imported constant, including a function-local import, now reports `S2022`; previously an ancestor assignment could compile but silently leave the constant unchanged. If a separate local was intended, declare it explicitly, for example `limit int = 3`. An ancestor's private constant no longer blocks a same-named local: code that formerly reported `S2021` can now create that local. Parameters can also shadow visible namespace constants and functions rather than reporting `S2012`; review names where the intended binding matters.
+
+Namespace bindings that store callable values now report `T0012`; declare a named function directly, keep the callable local or pass it as a parameter. Initialize every namespace `constant`, even an unread one. An ordinary namespace variable can still receive its first value from a later assignment in the same file. A missing constant initializer or a read without an assigned value reports `T0007`.
+
+**Keep.** Do not mechanically rewrite ordinary identifiers or namespace paths such as `/deps/godot/global`, class static fields, thread-local facilities or prelude names. `global import with` is not a supported importer form.
 
 **Verify.** Exercise readers and updates, including callbacks and cross-namespace callers, and compare ordering and state. The revised example prints `1`. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml); direct and function-mediated dependency cycles remain rejected.

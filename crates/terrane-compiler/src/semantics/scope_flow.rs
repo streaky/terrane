@@ -142,6 +142,9 @@ pub(super) fn is_argument_label(node: &SyntaxNode, index: usize, child: &SyntaxN
 }
 
 pub(super) fn is_flow_value_child(node: &SyntaxNode, index: usize, child: &SyntaxNode) -> bool {
+    if node.kind == SyntaxKind::ImportDeclaration {
+        return false;
+    }
     if node.kind == SyntaxKind::Binding {
         // Both names in `item string = other` have the syntax role "name".
         // Only the initializer reads a value before the new store commits.

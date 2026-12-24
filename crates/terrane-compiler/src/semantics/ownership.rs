@@ -5618,6 +5618,19 @@ pub(super) fn validate_initializer_dependencies(
             }
             return;
         }
+        if matches!(
+            node.kind,
+            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
+        ) {
+            for identifier in
+                crate::rust_ir::rust_free_value_identifiers(node_text(&unit.source, node))
+            {
+                if let Some(span) = package.rust_constant_span(unit, node.span.start, &identifier) {
+                    reads.push((key(span), node.span));
+                }
+            }
+            return;
+        }
         if node.kind == SyntaxKind::Name {
             if let Some(symbol) =
                 package.resolve_name_at(unit, node.span.start, node_text(&unit.source, node))

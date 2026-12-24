@@ -152,7 +152,6 @@ from /image/codec import resize
 from /core/collections import map as ordered-map
 import /core/filesystem
 from ../shared/config import settings
-import with custom-import
 ```
 
 Rules:
@@ -166,11 +165,8 @@ Rules:
 - Imports at every lexical depth load their bundled core package and contribute its capability requirements; discovery never leaks their names out of the declaring scope.
 - Prelude names and descriptor constructs need NO import: `print; value` and `value int8 = 42` are complete programs. Importing `print` or `int8` is redundant, not required, and should not appear in examples or fixtures unless the case is specifically about importing.
 
-- Imports are structural compile-time slots, never ordinary calls/bindings.
-- Importer selection is scoped; `global import with` selects program fallback.
-- Ordinary binding named `import` cannot affect importer selection.
-- Version-one execution: only declared precompiled/versioned host extensions run as importers/modifiers; never recursively execute arbitrary Terrane source.
-- Structural stage order: manifest+lockfile -> host extensions -> imports in source order -> namespaces -> build selection -> resolve/type/modifiers.
+- Imports use structural compile-time syntax; an ordinary binding named `import` cannot change that syntax.
+- Custom importer execution is deferred; `global import with` is not supported, and `global` is an ordinary identifier.
 - Import plans/inputs enter deterministic cache keys.
 
 ## PRELUDE
@@ -283,7 +279,7 @@ or
 Canonical statement inventory (some not version-one implementation scope):
 
 ```terrane
-namespace, use, from/import, import with
+namespace, use, from/import
 binding/declaration, assignment, expression
 function, class, interface, trait
 if/else, while, for-in, three-clause for
@@ -974,7 +970,8 @@ encoding: explicit utf8/utf16-le/utf16-be/utf32-le/utf32-be; encode total; decod
 ## NAMESPACE-INITIALIZATION
 
 - Namespace initialization follows direct and function-mediated dependencies; cycles report `S2024` and self-reference reports `S2023`.
-- Materialized namespace `constant`/ordinary data storage currently supports scalars only. Object/composite data is rejected with `T0226`; use locals or parameters. Compiler-resolved descriptor/callable identities are unaffected. See `lang.declarations.namespace-initialization`.
+- Namespace constants require an initializer. An ordinary namespace variable may receive its first value from a later assignment in the same file. Missing constant initializers and reads without a value report `T0007`. A closure reads a namespace constant directly; nearer parameters and locals shadow it.
+- Namespace storage supports scalars only. Callable values report `T0012`; object/composite data reports `T0226`. Use locals or parameters. Named function declarations and descriptor aliases do not need value storage. See `lang.declarations.namespace-initialization`.
 
 ## ASYNC
 

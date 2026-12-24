@@ -1614,22 +1614,27 @@ impl<'unit> Emitter<'unit> {
     }
 
     pub(super) fn rust_block_clone_prelude(&self, node: &SyntaxNode) -> String {
-        let identifiers = crate::rust_ir::rust_free_value_identifiers(&self.rust_block_body(node));
+        let mut identifiers = crate::rust_ir::rust_free_value_identifiers(self.text(node));
         // Keep snapshot creation in declaration order, but never snapshot a
         // shadowed enclosing binding on behalf of the selected native value.
-        self.unit
+        let mut preludes = self
+            .unit
             .typed_bindings
             .iter()
             .filter(|binding| {
                 let name = crate::lowering::binding_storage_rust_name(self.unit, binding);
+                if !identifiers.contains(name)
+                    || crate::lowering::rust_value_binding_at(self.unit, node.span.start, name)
+                        .is_none_or(|(_, selected)| selected.span != binding.span)
+                {
+                    return false;
+                }
+                identifiers.remove(name);
                 !matches!(
                     binding.value_type,
                     ValueType::Reference(_) | ValueType::MutableReference(_)
                 ) && (!rust_value_is_copy(&binding.value_type)
                     || self.binding_may_be_unassigned(binding))
-                    && identifiers.contains(name)
-                    && crate::lowering::rust_value_binding_at(self.unit, node.span.start, name)
-                        .is_some_and(|(_, selected)| selected.span == binding.span)
                     && self.rust_block_needs_snapshot(binding, node)
             })
             .map(|binding| {
@@ -1649,8 +1654,21 @@ impl<'unit> Emitter<'unit> {
                     format!("let {name} = {name}.clone();")
                 }
             })
-            .collect::<Vec<_>>()
-            .join(" ")
+            .collect::<Vec<_>>();
+        for identifier in identifiers {
+            if let Some(binding) =
+                self.package
+                    .rust_namespace_constant_at(self.unit, node.span.start, &identifier)
+            {
+                let storage = namespace_binding_name(binding.span.file, &binding.name);
+                if rust_value_is_copy(&binding.value_type) {
+                    preludes.push(format!("let {identifier} = *{storage};"));
+                } else {
+                    preludes.push(format!("let {identifier} = (*{storage}).clone();"));
+                }
+            }
+        }
+        preludes.join(" ")
     }
     pub(super) fn inline_rust_expression(
         &self,

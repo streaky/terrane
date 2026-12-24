@@ -223,7 +223,7 @@ print task-scope
 utf8 utf16-le utf16-be utf32-le utf32-be
 ```
 
-These seven names are ordinary program-global bindings. Every `/core/types` descriptor instead
+These seven names are ordinary prelude bindings. Every `/core/types` descriptor instead
 belongs to the compiler-owned construct vocabulary, so descriptors remain usable in construct
 positions even when the prelude is disabled without flooding ordinary value-name lookup. Explicit
 import remains available when a source scope needs rebinding, aliasing, or shadowing. Collection
@@ -813,17 +813,15 @@ base int = 5
 derived int = base + 1          # composition at the tier: visible here only
 
 constant page-size int = 4096   # crosses into function bodies
-global counter int = 0          # crosses, and may be replaced, because it says so
 
 function report;
   print; page-size              # fine
   print; derived                # rejected: namespace variable, not visible here
-  print; counter                # fine: declared global
 ```
 
 A variable's value depends on when it is read, so a body that could name one would take execution
 order as an implicit input — which is what parameters and returns exist to make explicit. Anything
-that must cross is a `constant`, a `global`, a parameter, or a return. `public` cannot widen a
+that must cross is a `constant`, a parameter, or a return. `public` cannot widen a
 namespace variable and is rejected on one.
 
 ### 11.1 Imports bind ordinary names; `as` renames
@@ -853,24 +851,9 @@ warning identifies an earlier import binding that it invalidates. Reimporting th
 silent. To retain both objects, establish a selective alias before the namespace-wide import.
 Selective same-scope collisions remain errors.
 
-Import syntax is not declaration-modifier syntax. An alias can never create or replace a program-global:
-
-```terrane
-# rejected
-from /core/output import print as global print
-```
-
-Global creation or replacement remains an explicit `global` declaration, visibly separate from import:
-
-```terrane
-namespace foo
-from /core/output import print as core-print
-global print = core-print
-```
-
 A selectively bound name follows the same collision, duplicate-name, visibility, and scope rules as
-any other ordinary binding; namespace-wide replacement is the explicit exception above. Import
-syntax cannot smuggle `global`, `constant`, visibility, or any other declaration qualifier onto it.
+any other ordinary binding; namespace-wide replacement is the explicit exception above. An import
+alias is a name, not a declaration qualifier. Program-global bindings do not exist.
 
 ## 12. Async, concurrency, and system profiles
 
