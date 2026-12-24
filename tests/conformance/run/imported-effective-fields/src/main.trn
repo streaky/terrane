@@ -14,3 +14,8 @@ function main;
     print; value.origin
     widened parent = value
     print; widened.origin
+    parent::step = 3
+    first = imported-api::record;
+    second = imported-api::record;
+    print; first, '/', second, '/', imported-api::calls, '/', imported-api::step, '/', imported-api::extra
+    print; parent::calls

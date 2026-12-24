@@ -553,27 +553,19 @@ impl Emitter<'_> {
         }
     }
 
-    pub(super) fn assign_static_field(&mut self, left: &SyntaxNode, value: &str) -> bool {
-        let [receiver, member] = left.children.as_slice() else {
-            return false;
-        };
-        if left.kind != SyntaxKind::StaticMemberExpression {
-            return false;
-        }
-        let Some(object) = self.class_designator(receiver) else {
-            return false;
-        };
-        let storage = rust_static_field_name(self.package, &object.identity, self.text(member));
-        let value_type = self.value_type(left).expect("validated static field type");
-        if matches!(value_type, ValueType::Object(_)) {
+    fn assign_static_field(&mut self, access: crate::semantics::StaticAccess, right: &SyntaxNode) {
+        let slot = self.selected_storage(access);
+        let storage = slot.symbol;
+        let value_type = &slot.source.field.value_type;
+        let value = self.expression_as(right, value_type.clone());
+        if slot.replaces_handle() {
             self.line(&format!("{storage}.replace({value});"));
         } else {
-            let destination_type = rust_value_type(self.package, value_type);
+            let destination_type = rust_value_type(self.package, value_type.clone());
             self.line(&format!(
                 "{{ let __terrane_static_value: {destination_type} = {value}; *{storage}.lock().expect(\"static field lock poisoned\") = __terrane_static_value; }}"
             ));
         }
-        true
     }
 
     #[expect(
@@ -624,6 +616,10 @@ impl Emitter<'_> {
             let value = self.expression_as(right, item.value_type());
             let target = self.expression(left);
             self.line(&format!("*({target}) = {value};"));
+            return;
+        }
+        if let Some(access) = place.static_slot {
+            self.assign_static_field(access, right);
             return;
         }
         let assigned_binding = self.assigned_binding(left);
@@ -696,9 +692,6 @@ impl Emitter<'_> {
         } else {
             value
         };
-        if self.assign_static_field(left, &value) {
-            return;
-        }
         if let [receiver, member] = left.children.as_slice()
             && left.kind == SyntaxKind::MemberExpression
             && let Some(ValueType::Object(identity)) = self.receiver_value_type(receiver)

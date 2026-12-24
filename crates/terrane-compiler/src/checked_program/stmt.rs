@@ -174,7 +174,7 @@ impl<'a> CheckedStmt<'a> {
                     })
                 } else {
                     StmtKind::Assign {
-                        place: CheckedPlace::new(target),
+                        place: CheckedPlace::new(target, unit),
                         value,
                     }
                 }
@@ -435,10 +435,11 @@ impl<'a> CheckedBinding<'a> {
 pub(crate) struct CheckedPlace<'a> {
     pub(crate) syntax: &'a SyntaxNode,
     pub(crate) indexed: Option<(&'a SyntaxNode, &'a SyntaxNode)>,
+    pub(crate) static_slot: Option<crate::semantics::StaticAccess>,
 }
 
 impl<'a> CheckedPlace<'a> {
-    fn new(syntax: &'a SyntaxNode) -> Self {
+    fn new(syntax: &'a SyntaxNode, unit: &SemanticUnit) -> Self {
         let indexed = if syntax.kind == SyntaxKind::IndexExpression {
             let [receiver, index] = syntax.children.as_slice() else {
                 unreachable!("checked indexed place");
@@ -447,7 +448,11 @@ impl<'a> CheckedPlace<'a> {
         } else {
             None
         };
-        Self { syntax, indexed }
+        Self {
+            syntax,
+            indexed,
+            static_slot: unit.static_access(syntax),
+        }
     }
 }
 

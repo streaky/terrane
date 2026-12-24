@@ -75,7 +75,9 @@ mod shared_storage;
 mod source_associated;
 pub(crate) mod source_call_interface;
 mod statement_owners;
+mod static_slots;
 pub(crate) use namespaces::{method_contract_with_safety, namespace_capabilities};
+pub(crate) use static_slots::{StaticAccess, StaticLayout, StaticSlotId};
 
 #[cfg(test)]
 mod tests;

@@ -137,7 +137,8 @@ impl Emitter<'_> {
                     "let __terrane_shared_call_handle = __terrane_shared_handle.clone(); "
                         .to_owned(),
                 )
-            } else if let Some(storage) = self.static_storage_name(receiver) {
+            } else if let Some(access) = self.unit.static_access(receiver) {
+                let storage = self.selected_storage(access);
                 Some(format!("let __terrane_shared_call_handle = {storage}; "))
             } else {
                 match self.value_type(receiver) {

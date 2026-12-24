@@ -122,6 +122,7 @@ pub struct SemanticPackage {
     pub units: Vec<SemanticUnit>,
     // Keep the late-built indexes off the stack when moving semantic packages.
     pub(super) descriptor_index: Option<Box<DescriptorIndex>>,
+    pub(crate) static_slots: std::sync::Arc<super::static_slots::StaticSlots>,
     pub(super) class_dispatch: std::sync::OnceLock<std::sync::Arc<super::objects::ClassDispatch>>,
     pub(super) aggregate_helper_loans:
         std::sync::OnceLock<std::sync::Arc<super::scoped_regions::HelperLoanSummaries>>,
@@ -2432,6 +2433,7 @@ pub struct SemanticUnit {
     pub(super) shared_reference_operands: std::sync::OnceLock<Vec<Span>>,
     pub(super) plain_field_roots: std::sync::OnceLock<BTreeSet<Span>>,
     pub(crate) field_observations: super::scoped_regions::FieldObservations,
+    pub(super) static_accesses: std::collections::HashMap<Span, super::StaticAccess>,
     pub(super) class_upcasts: std::sync::OnceLock<std::sync::Arc<super::objects::ClassUpcasts>>,
     pub(super) trait_slot_effects: std::sync::Arc<super::objects::TraitSlotEffects>,
     pub flow_types: BTreeMap<(u32, usize, usize), ValueType>,

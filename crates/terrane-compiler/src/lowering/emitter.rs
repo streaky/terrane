@@ -20,6 +20,7 @@ mod pipelines;
 mod read_access;
 mod shared_observation;
 mod statements;
+mod static_storage;
 mod task_storage;
 mod view_lengths;
 
@@ -66,6 +67,7 @@ pub(super) struct LoweringRegistry {
     pub(super) sites: RefCell<Vec<LoweringSite>>,
     pub(super) descriptors: RefCell<Vec<(String, String)>>,
     pub(super) descriptor_ids: RefCell<BTreeMap<String, u32>>,
+    static_symbols: Vec<String>,
     uses_shared_storage: Cell<bool>,
     native_cancellation: bool,
     projected_async_entry: bool,
@@ -273,7 +275,7 @@ pub(super) struct Emitter<'a> {
     try_counter: usize,
     current_error: Option<String>,
     current_function: Option<String>,
-    current_object: Option<ObjectIdentity>,
+    current_object: Option<static_storage::ClassContext<'a>>,
     self_initializers: Vec<(crate::Span, ObjectIdentity)>,
     shared_async_receiver: bool,
     try_completion: bool,

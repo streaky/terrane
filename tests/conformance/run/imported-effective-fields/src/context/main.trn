@@ -4,5 +4,15 @@ public trait api
     request string|none = none
     response int = 0
 
+function initial-count int;
+    print; 'initializing'
+    return 0
+
 public class parent
     origin string = 'base'
+    static step int = 2
+    static calls int = initial-count;
+
+    static function record int;
+        self::calls = self::calls + parent::step
+        return self::calls

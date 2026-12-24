@@ -27,14 +27,6 @@ fn register_source_types(package: &SemanticPackage, registry: &LoweringRegistry)
             for field in &descriptor.fields {
                 registry.require_type_support(&field.value_type);
             }
-            if !registry.uses_shared_storage.get()
-                && descriptor.kind == ObjectKind::Class
-                && effective_object_fields(package, descriptor)
-                    .iter()
-                    .any(|field| field.is_static)
-            {
-                registry.uses_shared_storage.set(true);
-            }
         }
         for function in unit
             .functions
@@ -234,8 +226,16 @@ fn lower_with_tests(
     let mut registry = LoweringRegistry {
         simple_standard_streams,
         typed_documents: requirements.typed_documents,
+        static_symbols: package
+            .static_slots
+            .declarations(package)
+            .map(|(owner, field)| rust_static_field_name(package, owner, &field.name))
+            .collect(),
         ..LoweringRegistry::default()
     };
+    registry
+        .uses_shared_storage
+        .set(!registry.static_symbols.is_empty());
     for unit in &package.units {
         let emitter = Emitter::new(&registry, package, unit, false);
         for call in walk::calls(unit) {

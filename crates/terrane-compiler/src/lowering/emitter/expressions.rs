@@ -561,8 +561,7 @@ impl<'facts> Emitter<'facts> {
             } => self.inline_rust_expression(node, unsafe_boundary),
             CheckedExpr::SelfDescriptor => {
                 let identity = self
-                    .current_object
-                    .as_ref()
+                    .current_identity()
                     .expect("`self` is only lowered in an object method");
                 self.descriptor_expression(&ValueType::Object(identity.clone()))
             }
@@ -616,6 +615,7 @@ impl<'facts> Emitter<'facts> {
                 category,
             } => self.type_membership(value, scalar, category),
             CheckedExpr::Member { node, .. } => self.member(node, None),
+            CheckedExpr::StaticRead(access) => self.selected_storage(access).snapshot(),
             CheckedExpr::StaticMember(node) => self.static_member(node),
             CheckedExpr::ConstructionDesignator(node) => Self::escaped_construction(node),
             CheckedExpr::Index(node) => self.index(node),
@@ -768,7 +768,7 @@ impl<'facts> Emitter<'facts> {
                 )
             ) || self.reference_backed_name(receiver).is_some()
                 || self.shared_async_receiver && self.text(receiver) == "this"
-                || self.static_storage_name(receiver).is_some())
+                || self.unit.static_access(receiver).is_some())
             && matches!(
                 self.receiver_value_type(receiver),
                 Some(ValueType::Object(_))
@@ -1085,7 +1085,7 @@ impl<'facts> Emitter<'facts> {
         }
         if let ValueType::Object(expected) = &value_type
             && self.text(node) == "this"
-            && let Some(actual) = &self.current_object
+            && let Some(actual) = self.current_identity()
         {
             let copy = if self.object_requires_separation(actual) {
                 "self.terrane_separate()"
@@ -1470,7 +1470,7 @@ impl<'facts> Emitter<'facts> {
                     let actual_throws =
                         self.contract_requires_throwing_abi(contract, value_requires_throwing_abi);
                     let function = if node.kind == SyntaxKind::StaticMemberExpression {
-                        self.static_member(node)
+                        self.expression(node)
                     } else {
                         self.free_function_item(contract)
                     };
@@ -1786,7 +1786,7 @@ impl<'facts> Emitter<'facts> {
                         self.contract_requires_throwing_abi(contract, value_requires_throwing_abi);
                     let borrows_text = self.borrows_text_parameter(contract, 0);
                     let function = if node.kind == SyntaxKind::StaticMemberExpression {
-                        self.static_member(node)
+                        self.expression(node)
                     } else {
                         self.free_function_item(contract)
                     };
@@ -2905,7 +2905,7 @@ impl<'facts> Emitter<'facts> {
         {
             return Some(ValueType::Object(identity.clone()));
         }
-        if let Some(effective) = &self.current_object
+        if let Some(effective) = self.current_identity()
             && let Some(designator) =
                 crate::semantics::self_construction_designator(self.unit, node)
         {
@@ -2923,6 +2923,15 @@ impl<'facts> Emitter<'facts> {
                 .get(&(node.span.file, node.span.start, node.span.end))
         {
             return Some(value_type.clone());
+        }
+        if let Some(access) = self.unit.static_access(node) {
+            return Some(
+                self.package
+                    .static_slots
+                    .field(self.package, access.lexical)
+                    .value_type
+                    .clone(),
+            );
         }
         if let Some(value_type) = self.unit.inferred_value_type(node) {
             return Some(value_type);

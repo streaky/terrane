@@ -525,8 +525,7 @@ impl Emitter<'_> {
         self.fresh_empty_lists.clear();
 
         let mut return_type = self
-            .current_object
-            .as_ref()
+            .current_identity()
             .and_then(|object| contract.effective_static_result(object))
             .or_else(|| contract.return_type.clone());
         if matches!(
@@ -581,7 +580,7 @@ impl Emitter<'_> {
             .unwrap_or_default();
         let loan_signature = LoanSignature::new(
             self.package,
-            receiver.and(self.current_object.as_ref()),
+            receiver.and(self.current_identity()),
             contract,
             return_type.as_ref(),
             reference_lender,

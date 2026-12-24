@@ -47,6 +47,7 @@ pub(crate) enum CheckedExpr<'a, 'facts> {
         receiver: &'a SyntaxNode,
         name: &'a str,
     },
+    StaticRead(semantics::StaticAccess),
     StaticMember(&'a SyntaxNode),
     ConstructionDesignator(&'a SyntaxNode),
     Index(&'a SyntaxNode),
@@ -119,7 +120,9 @@ impl<'a, 'facts: 'a> CheckedExpr<'a, 'facts> {
                     name: text(unit, member),
                 }
             }
-            K::StaticMemberExpression => Self::StaticMember(node),
+            K::StaticMemberExpression => unit
+                .static_access(node)
+                .map_or(Self::StaticMember(node), Self::StaticRead),
             K::ConstructionExpression => Self::ConstructionDesignator(node),
             K::IndexExpression => Self::Index(node),
             K::CallExpression => Self::Call(CheckedCall::new(node, unit, package)),
