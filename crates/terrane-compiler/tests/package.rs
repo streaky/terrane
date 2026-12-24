@@ -1866,10 +1866,10 @@ fn application_and_library_preludes_are_independent() {
 
 #[test]
 fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
-    fn messages(warnings: &[terrane_compiler::Diagnostic]) -> Vec<&str> {
+    fn diagnostics(warnings: &[terrane_compiler::Diagnostic]) -> Vec<(&str, &str)> {
         warnings
             .iter()
-            .map(|warning| warning.message.as_str())
+            .map(|warning| (warning.code.as_ref(), warning.message.as_str()))
             .collect()
     }
 
@@ -1884,9 +1884,25 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
             "namespace acme/lib\n",
             "public constant version = 'v1'\n",
             "global generation int = 1\n",
+            "global ticks int = 1\n",
+            "global overwritten int = 0\n",
+            "private global internal int\n",
+            "private global private-ticks int = 1\n",
             "private constant secret = 7\n",
-            "function first;\n  none\n",
-            "function second;\n  none\n",
+            "public function bump;\n",
+            "  global generation = 2\n",
+            "  global internal = 2\n",
+            "  ticks++\n",
+            "  private-ticks++\n",
+            "  early-ticks++\n",
+            "global early-ticks int = 1\n",
+            "public function reset; enabled bool\n",
+            "  if enabled\n",
+            "    global generation = 0\n",
+            "  global overwritten = 4\n",
+            "  global overwritten = 5\n",
+            "  local-count int = 1\n",
+            "  local-count++\n",
         ),
     );
     let library = Package::load(workspace.0.join("library")).unwrap();
@@ -1898,26 +1914,42 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
         },
     )
     .unwrap();
-    assert_eq!(
-        messages(&standalone.warnings),
-        ["binding `secret` is never read"]
-    );
+    let production = [
+        ("W4001", "binding `secret` is never read"),
+        ("W4001", "binding `internal` is never read"),
+        ("W4002", "value assigned to `private-ticks` is never read"),
+        (
+            "W4002",
+            "initial value assigned to `overwritten` is never read",
+        ),
+        ("W4002", "value assigned to `local-count` is never read"),
+    ];
+    assert_eq!(diagnostics(&standalone.warnings), production);
 
     workspace.write(
         "library/tests/unit/case.trn",
-        "namespace acme/lib\nconstant test-only = 1\nfunction test-library;\n  unused-local = 2\n",
+        concat!(
+            "namespace acme/lib\n",
+            "constant test-only = 1\n",
+            "global test-count int = 1\n",
+            "function test-library;\n",
+            "  global generation = 3\n",
+            "  test-count++\n",
+            "  unused-local = 2\n",
+        ),
     );
     let tests = TestPackage::load(workspace.0.join("library")).unwrap();
     let mut discovered = discover_test_package(&tests, CompilerOptions::default()).unwrap();
     let tier = discovered.pop().unwrap();
-    let expected = [
-        "binding `secret` is never read",
-        "binding `test-only` is never read",
-        "binding `unused-local` is never read",
-    ];
-    assert_eq!(messages(&tier.warnings), expected);
+    let mut expected = production.to_vec();
+    expected.extend([
+        ("W4001", "binding `test-only` is never read"),
+        ("W4002", "value assigned to `test-count` is never read"),
+        ("W4001", "binding `unused-local` is never read"),
+    ]);
+    assert_eq!(diagnostics(&tier.warnings), expected);
     let compiled = compile_discovered_test_tier(tier, CompilerOptions::default()).unwrap();
-    assert_eq!(messages(&compiled.compilation.warnings), expected);
+    assert_eq!(diagnostics(&compiled.compilation.warnings), expected);
 
     workspace.write(
         "app/package.toml",
@@ -1925,7 +1957,7 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     );
     workspace.write(
         "app/src/main.trn",
-        "namespace app\nfunction main;\n  none\n",
+        "namespace app\nfrom /acme/lib import bump\nfunction main;\n  bump;\n  generation\n  ticks\n",
     );
     let consumer = Package::load(workspace.0.join("app")).unwrap();
     let compilation = compile_package(&consumer).unwrap();

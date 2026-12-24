@@ -247,21 +247,52 @@ fn collect_intentionally_unused_read_warning(
     }
 }
 
-fn collect_global_stores(unit: &SemanticUnit, node: &SyntaxNode, stores: &mut BTreeSet<Span>) {
-    if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-        && node.children.iter().any(|child| {
-            child.kind == SyntaxKind::DeclarationQualifier
-                && node_text(&unit.source, child) == "global"
-        })
-    {
-        stores.insert(node.span);
-    }
-    for child in &node.children {
-        collect_global_stores(unit, child, stores);
+#[derive(Default)]
+struct GlobalUses {
+    // A `global` update has its own typed binding, but not its own storage.
+    declarations: BTreeMap<Span, Span>,
+    read: BTreeSet<Span>,
+    exported: BTreeSet<Span>,
+}
+
+impl GlobalUses {
+    fn collect(&mut self, package: &SemanticPackage, unit: &SemanticUnit, node: &SyntaxNode) {
+        if matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+            && node.children.iter().any(|child| {
+                child.kind == SyntaxKind::DeclarationQualifier
+                    && node_text(&unit.source, child) == "global"
+            })
+            && let Some(target) = node.assignment_target()
+            && let Some(symbol) = package.globals.get(node_text(&unit.source, target))
+            && let Some(declaration) = symbol.binding_span
+        {
+            self.declarations.insert(node.span, declaration);
+            if node.span == declaration
+                && package.artifact == crate::ArtifactKind::Library
+                && unit.role == crate::SourceRole::Production
+                && symbol.visibility == Visibility::Public
+            {
+                self.exported.insert(declaration);
+            }
+            if package
+                .binding_events
+                .get(&span_key(node.span))
+                .is_some_and(|events| {
+                    events
+                        .iter()
+                        .any(|event| matches!(event, BindingEvent::Read { .. }))
+                })
+            {
+                self.read.insert(declaration);
+            }
+        }
+        for child in &node.children {
+            self.collect(package, unit, child);
+        }
     }
 }
 
-fn is_exported_binding(
+fn is_exported_constant(
     package: &SemanticPackage,
     unit: &SemanticUnit,
     binding: &TypedBinding,
@@ -270,13 +301,33 @@ fn is_exported_binding(
         && unit.role == crate::SourceRole::Production
         && package
             .symbol(&unit.namespace, &binding.name)
-            .into_iter()
-            .chain(package.globals.get(&binding.name))
-            .any(|symbol| {
+            .is_some_and(|symbol| {
                 symbol.declaration_span == Some(binding.span)
                     && symbol.visibility == Visibility::Public
-                    && symbol.available_in_function_body()
+                    && symbol.constant
             })
+}
+
+// A caller can read the value left by any invocation. Source order between
+// functions (or between a function and the initializer) is not execution order.
+fn global_store_reaches_caller(
+    package: &SemanticPackage,
+    store: Span,
+    regions: &[ControlRegion],
+    following: &[BindingEvent],
+) -> bool {
+    let unit = package
+        .units
+        .iter()
+        .find(|unit| unit.source.id() == store.file)
+        .expect("binding events belong to a source unit");
+    let owner = unit.enclosing_function_spans.get(&store.start);
+    !following.iter().any(|event| {
+        matches!(event, BindingEvent::Write { span, regions: later, .. }
+            if span.file == store.file
+                && unit.enclosing_function_spans.get(&span.start) == owner
+                && later_store_replaces(regions, later))
+    })
 }
 
 #[expect(
@@ -289,32 +340,12 @@ pub(crate) fn warnings(
     lint_unused_functions: bool,
 ) -> Vec<Diagnostic> {
     let mut warnings = Vec::new();
-    let mut global_stores = BTreeSet::new();
-    for unit in &package.units {
-        collect_global_stores(unit, &unit.tree.root, &mut global_stores);
+    let mut globals = GlobalUses::default();
+    if !package.globals.is_empty() {
+        for unit in &package.units {
+            globals.collect(package, unit, &unit.tree.root);
+        }
     }
-    let globally_read = package
-        .units
-        .iter()
-        .flat_map(|unit| &unit.typed_bindings)
-        .filter(|binding| global_stores.contains(&binding.span))
-        .filter(|binding| {
-            package
-                .binding_events
-                .get(&span_key(binding.span))
-                .is_some_and(|events| {
-                    events
-                        .iter()
-                        .any(|event| matches!(event, BindingEvent::Read { .. }))
-                })
-        })
-        .filter_map(|binding| {
-            package
-                .globals
-                .get(&binding.name)
-                .and_then(|symbol| symbol.binding_span)
-        })
-        .collect::<BTreeSet<_>>();
     warnings.extend(package.import_warnings.iter().cloned());
 
     for unit in &package.units {
@@ -342,9 +373,13 @@ pub(crate) fn warnings(
             if binding.name == "_" {
                 continue;
             }
+            let global = globals.declarations.get(&binding.span);
+            let exported = global.is_some_and(|span| globals.exported.contains(span));
             for (index, event) in events.iter().enumerate() {
                 let BindingEvent::Write {
-                    span: store_span, ..
+                    span: store_span,
+                    regions,
+                    ..
                 } = event
                 else {
                     continue;
@@ -375,14 +410,20 @@ pub(crate) fn warnings(
                     .iter()
                     .any(|event| matches!(event, BindingEvent::Write { .. }));
                 let initial_store = *store_span == binding.span;
+                if exported
+                    && (!later_store
+                        || global_store_reaches_caller(
+                            package,
+                            *store_span,
+                            regions,
+                            &events[index + 1..],
+                        ))
+                {
+                    continue;
+                }
                 if initial_store
                     && !later_store
-                    && global_stores.contains(&binding.span)
-                    && package
-                        .globals
-                        .get(&binding.name)
-                        .and_then(|symbol| symbol.binding_span)
-                        .is_some_and(|span| globally_read.contains(&span))
+                    && global.is_some_and(|span| globals.read.contains(span))
                 {
                     continue;
                 }
@@ -396,7 +437,7 @@ pub(crate) fn warnings(
                         && (events[..index]
                             .iter()
                             .any(|event| matches!(event, BindingEvent::Read { .. }))
-                            || is_exported_binding(package, unit, binding))
+                            || is_exported_constant(package, unit, binding))
                     {
                         continue;
                     }
