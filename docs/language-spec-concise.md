@@ -139,6 +139,8 @@ retain_both: establish selective alias before namespace-wide import
 
 Top-level plain assignment is namespace-local, including root namespace; duplicate top-level declarations are rejected. A namespace variable is readable and writable only by namespace-level declarations in that namespace, so `public` on one is rejected. Namespace constants are public by default and visible to descendant namespaces without imports; private constants are confined to their declaring namespace. Function constants are lexical.
 
+Namespace scope has no implicit startup statements: standalone calls, bare expressions, discards and control flow such as `if` and `while` report `S2034`. Delete a trailing bare `main`: an executable runs its entry point automatically. Move executable work into a function such as `main`, or use a function result as an initializer. Namespace and import forms, declarations, and direct plain-name assignments folded into initialization remain legal under ordinary lookup and assignment rules.
+
 ```terrane
 namespace application/commands
 private cache-size int = 10
@@ -791,6 +793,7 @@ inline_rust_destination: value-producing rust/unsafe rust binding declarations r
 inline_rust_raw_bodies: standalone rust/unsafe rust, typed native binding initializers, and return rust/return unsafe rust introduce raw Rust bodies; native strings, macros and operator spacing are not lexed as Terrane
 inline_rust_native_mutation: explicit `&mut` borrows of free native values in parsed Rust blocks contribute to binding/reference-parameter mutation inference; named and anonymous callable signatures and forwarding reborrows preserve optional native carriers; read-only refs remain shared; Rust-local shadowing does not widen source authority, and opaque Rust method-call mutability is not inferred from method names
 inline_rust_binding_resolution: free native value references select the innermost visible Terrane binding; reference parameters may shadow enclosing owned values without capturing or cloning them; actual non-copyable owned access still rejects with T0134
+inline_rust_namespace_initializers: free value reads resolve visible same-namespace variables as well as constants and participate in initialization dependencies, cycle and availability checks; Rust-local shadowing and the function boundary remain in force
 inline_rust_closure_captures: outer values read only inside a closure's rust/unsafe rust body still participate in ordinary capture semantics; establish capture snapshots before constructing the closure, not solely inside its invoked body
 derived_facts: suspension points, exact receiver/capture authority, unsafe declarations or `unsafe rust` use, I/O, allocation, blocking, shared mutation, and foreign transitions MAY be inferred for validation/tooling but are not interchangeable contracts
 foreign_boundary: expressed by a concrete runtime/import/adapter/ABI construct; never transitive to ordinary callers

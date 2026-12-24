@@ -5625,7 +5625,9 @@ pub(super) fn validate_initializer_dependencies(
             for identifier in
                 crate::rust_ir::rust_free_value_identifiers(node_text(&unit.source, node))
             {
-                if let Some(span) = package.rust_constant_span(unit, node.span.start, &identifier) {
+                if let Some(span) =
+                    package.rust_namespace_value_span(unit, node.span.start, &identifier)
+                {
                     reads.push((key(span), node.span));
                 }
             }

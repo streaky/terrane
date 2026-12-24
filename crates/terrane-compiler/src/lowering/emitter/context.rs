@@ -1658,7 +1658,7 @@ impl<'unit> Emitter<'unit> {
         for identifier in identifiers {
             if let Some(binding) =
                 self.package
-                    .rust_namespace_constant_at(self.unit, node.span.start, &identifier)
+                    .rust_namespace_value_at(self.unit, node.span.start, &identifier)
             {
                 let storage = namespace_binding_name(binding.span.file, &binding.name);
                 if rust_value_is_copy(&binding.value_type) {

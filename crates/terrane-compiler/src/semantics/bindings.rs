@@ -655,7 +655,7 @@ pub(super) fn record_declared_binding_writes(
 impl SemanticPackage {
     // Dependency validation runs before typed bindings exist. Use the same
     // lexical lookup there as at the native read and emission boundaries.
-    pub(super) fn rust_constant_span(
+    pub(super) fn rust_namespace_value_span(
         &self,
         unit: &SemanticUnit,
         position: usize,
@@ -669,20 +669,20 @@ impl SemanticPackage {
         } else {
             return None;
         };
-        if symbol.kind == SymbolKind::Binding && symbol.constant {
+        if symbol.kind == SymbolKind::Binding {
             symbol.declaration_span
         } else {
             None
         }
     }
 
-    pub(crate) fn rust_namespace_constant_at(
+    pub(crate) fn rust_namespace_value_at(
         &self,
         unit: &SemanticUnit,
         position: usize,
         identifier: &str,
     ) -> Option<&TypedBinding> {
-        let span = self.rust_constant_span(unit, position, identifier)?;
+        let span = self.rust_namespace_value_span(unit, position, identifier)?;
         let owner = self
             .units
             .iter()
@@ -705,7 +705,7 @@ fn record_rust_binding_reads(
     for binding in identifiers.iter().filter_map(|identifier| {
         crate::lowering::rust_value_binding_at(unit, node.span.start, identifier)
             .map(|(_, binding)| binding)
-            .or_else(|| package.rust_namespace_constant_at(unit, node.span.start, identifier))
+            .or_else(|| package.rust_namespace_value_at(unit, node.span.start, identifier))
     }) {
         let identity = unit
             .flow_binding_ids

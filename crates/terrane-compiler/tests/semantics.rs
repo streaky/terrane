@@ -676,10 +676,52 @@ fn constants_cannot_be_reassigned() {
 }
 
 #[test]
+fn namespace_statements_cannot_supply_an_initializer_or_run_at_startup() {
+    for statement in [
+        "if true\n    base = 3",
+        "while true\n    base = 3",
+        "print; 'bare'",
+        "2 + 3",
+        "base++",
+        "_ = 3",
+        "_ int = 3",
+        "rust\n    println!(\"top\");",
+    ] {
+        let source = format!(
+            "namespace app\nbase int\n{statement}\nconstant d int = base\nfunction main;\n    print; d\n"
+        );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, "S2034", "{source}");
+        assert_eq!(
+            diagnostic.primary.unwrap().start,
+            source.find(statement).unwrap()
+        );
+    }
+}
+
+#[test]
+fn bare_main_at_namespace_level_suggests_removing_the_line() {
+    let source = "namespace app\nfunction main;\n    print; 'ran'\nmain\n";
+    let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
+    let diagnostic = &failure.diagnostics[0];
+    assert_eq!(diagnostic.code, "S2034");
+    assert_eq!(
+        diagnostic.primary.unwrap().start,
+        source.rfind("main").unwrap()
+    );
+    assert_eq!(
+        diagnostic.help.as_deref(),
+        Some("remove the bare `main` line; an executable runs its `main` function automatically")
+    );
+}
+
+#[test]
 fn binding_initializers_cannot_reference_the_binding_being_declared() {
     for source in [
         "namespace app\nconstant value int8 = value\nfunction main;\n  print; value\n",
         "namespace app\nfunction main;\n  value int8 = value\n  print; value\n",
+        "namespace app\nseed int64 = rust\n    seed + 1\nfunction main;\n  return\n",
     ] {
         let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
         let diagnostic = &failure.diagnostics[0];
@@ -699,6 +741,8 @@ fn namespace_binding_initialization_cycles_are_rejected() {
         "namespace app\nconstant a int = b\nconstant b int = a\nfunction main;\n  print; b\n",
         "namespace app\nconstant a int = read-b;\nconstant b int = a\nfunction read-b int;\n  return b\nfunction main;\n  print; a\n",
         "namespace app\nconstant a int64 = read-b;\nconstant b int64 = a\nfunction read-b int64;\n  return rust\n    b\nfunction main;\n  print; a\n",
+        "namespace app\nseed int64 = d\nconstant d int64 = rust\n    seed + 1\n",
+        "namespace app\nseed int64\nconstant d int64 = rust\n    seed + 1\nseed = d\n",
     ] {
         let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
         let diagnostic = &failure.diagnostics[0];
@@ -2568,6 +2612,7 @@ fn namespace_initialization_requires_a_value_before_self_updates() {
         ("constant v int", "v"),
         ("base int\nbase = base + 1", "base"),
         ("base int\nconstant derived int = base + 1", "base"),
+        ("seed int64\nconstant d int64 = rust\n  seed + 1", "rust"),
     ] {
         let source = format!("namespace app\n{declarations}\nfunction main;\n  return\n");
         let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();

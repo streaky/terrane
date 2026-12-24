@@ -308,3 +308,17 @@ Namespace bindings that store callable values now report `T0012`; declare a name
 **Keep.** Do not mechanically rewrite ordinary identifiers or namespace paths such as `/deps/godot/global`, class static fields, thread-local facilities or prelude names. `global import with` is not a supported importer form.
 
 **Verify.** Exercise readers and updates, including callbacks and cross-namespace callers, and compare ordering and state. The revised example prints `1`. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml); direct and function-mediated dependency cycles remain rejected.
+
+### 2026-12-24 — Move namespace startup statements into functions
+
+**`move-namespace-startup-statements` · Required edit and behaviour review.** Search authored sources, generators and templates for standalone calls, bare expressions, discards, `if` and `while` at namespace level. These now report `S2034`; previously they could compile but be silently ignored, or a block assigning an uninitialized variable could produce a backend `S9003`.
+
+**Trailing `main`.** Delete a line containing only `main` at namespace level. Keep the `function main;` declaration and its body: an executable runs its entry point automatically. The bare name never called it. Check embedded test programs and consumer tools as well as application source.
+
+**Change.** Move intended executable work into a function such as `main` and call it from the appropriate entry point. If the work computes a namespace value, use a function result as its initializer instead. Review intended effects: formerly ignored statements did not run, so moving them into an invoked function can change behaviour.
+
+**Keep.** Namespace and import forms, declarations, and direct plain-name assignments to namespace storage remain legal under ordinary lookup and assignment rules. Assignments folded into initialization are not general startup statements. Namespace variables remain unavailable to function bodies; pass values through parameters and results instead.
+
+**Inline Rust.** A `rust` or `unsafe rust` namespace initializer can now read a visible variable in its own namespace. A former missing-value backend error or unused-variable warning for such a read may no longer occur. These reads participate in dependency, cycle and availability checks; Rust-local shadowing and function-boundary restrictions still apply.
+
+**Verify.** Exercise the intended entry point and resulting values, rather than assuming previously ignored work ran. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml), the `namespace-executable-statement` rejection and the `namespace-scalar-storage` conformance case.

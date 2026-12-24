@@ -115,18 +115,44 @@ pub(super) fn collect_unit(
     imports: &mut Vec<Import>,
 ) -> Result<(), SemanticFailure> {
     for node in &unit.tree.root.children {
-        collect_unit_item(unit, node, namespaces, imports)?;
+        if !collect_unit_item(unit, node, namespaces, imports)? {
+            let help = if node.kind == SyntaxKind::Name && node_text(&unit.source, node) == "main" {
+                "remove the bare `main` line; an executable runs its `main` function automatically"
+            } else {
+                "move this statement into a function such as `main`"
+            };
+            return Err(SemanticFailure {
+                source: unit.source.clone(),
+                diagnostics: vec![
+                    Diagnostic::error(
+                        "S2034",
+                        "executable statements are not allowed at namespace level",
+                        node.span,
+                    )
+                    .with_help(help),
+                ],
+            });
+        }
     }
     Ok(())
 }
 
+/// Return false for a statement with no namespace item to bind. Recovery can
+/// then skip it without treating its operands as missing declarations.
 pub(super) fn collect_unit_item(
     unit: &SemanticUnit,
     node: &SyntaxNode,
     namespaces: &mut BTreeMap<String, Namespace>,
     imports: &mut Vec<Import>,
-) -> Result<(), SemanticFailure> {
+) -> Result<bool, SemanticFailure> {
     match node.kind {
+        SyntaxKind::Binding | SyntaxKind::Assignment
+            if node.assignment_target().is_none_or(|target| {
+                target.kind != SyntaxKind::Name || node_text(&unit.source, target) == "_"
+            }) =>
+        {
+            return Ok(false);
+        }
         SyntaxKind::Binding
         | SyntaxKind::Assignment
         | SyntaxKind::FunctionDeclaration
@@ -137,9 +163,12 @@ pub(super) fn collect_unit_item(
             collect_declaration(unit, node, namespaces)?;
         }
         SyntaxKind::ImportDeclaration => imports.extend(imports_from_syntax(unit, node)?),
-        _ => {}
+        // Leave `with` outside a function to the scoped-access diagnostic.
+        SyntaxKind::NamespaceDeclaration | SyntaxKind::ImportSelection | SyntaxKind::WithRegion => {
+        }
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
 #[derive(Clone, Debug)]

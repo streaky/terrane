@@ -65,9 +65,14 @@ pub(crate) fn recover_source_bindings(
     for unit in &mut units {
         let mut rejected = BTreeSet::new();
         for node in &unit.tree.root.children {
-            let intact = complete(node);
-            let result = if intact {
-                collect_unit_item(unit, node, &mut namespaces, &mut imports)
+            if complete(node) {
+                match collect_unit_item(unit, node, &mut namespaces, &mut imports) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        rejected.insert(node.span.start);
+                    }
+                    Err(_) => gaps.reject(unit, node),
+                }
             } else {
                 // Keep a declaration's real identity and visibility, but not
                 // a navigable span. Even a wildcard import in a different
@@ -76,12 +81,8 @@ pub(crate) fn recover_source_bindings(
                 if node.kind != super::SyntaxKind::ImportDeclaration
                     && declaration_from_syntax(unit, node).is_some()
                 {
-                    collect_declaration(unit, node, &mut namespaces)
-                } else {
-                    Ok(())
+                    let _ = collect_declaration(unit, node, &mut namespaces);
                 }
-            };
-            if !intact || result.is_err() {
                 gaps.reject(unit, node);
             }
         }

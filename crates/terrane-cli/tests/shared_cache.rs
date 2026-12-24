@@ -39,7 +39,7 @@ impl Fixture {
         .unwrap();
         fs::write(
             root.join("src/main.trn"),
-            format!("namespace app\nfunction main;\n    print; {number}\nmain\n"),
+            format!("namespace app\nfunction main;\n    print; {number}\n"),
         )
         .unwrap();
         root
@@ -301,7 +301,7 @@ fn native_builds_bypass_a_busy_directory_then_reuse_it() {
         let app = fixture.app(name, 0);
         fs::write(
             app.join("src/main.trn"),
-            "namespace app\nfunction main;\n    rust\n        println!(\"{}\", env!(\"CARGO_BUILD_BUILD_DIR\"));\nmain\n",
+            "namespace app\nfunction main;\n    rust\n        println!(\"{}\", env!(\"CARGO_BUILD_BUILD_DIR\"));\n",
         ).unwrap();
         PathBuf::from(fixture.invoke("run", &app).trim())
     };

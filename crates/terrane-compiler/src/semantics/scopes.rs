@@ -119,14 +119,6 @@ fn collect_item_scopes(
         _ if is_function_node(node) => {
             add_lexical_scope(unit, context, scopes, node, None)?;
         }
-        // Top-level source blocks are not independent lexical environments.
-        SyntaxKind::Block => {
-            for child in &node.children {
-                if is_function_node(child) {
-                    add_lexical_scope(unit, context, scopes, child, None)?;
-                }
-            }
-        }
         _ => collect_expression_scopes(unit, context, scopes, node)?,
     }
     Ok(())

@@ -5,6 +5,12 @@ constant limit int = base + 1
 base = 6
 base = base + 1
 
+native-source int64 = 5
+native-source = native-source + 1
+native-only int64 = 4
+constant native-result int64 = rust
+    native_source + native_only + 2
+
 function bonus int;
     return 3
 
@@ -19,4 +25,4 @@ function test-scenario;
     from /namespace-scalar-external import amount as bound
     bound int = 11
     bound = bound + 1
-    print; limit, '/', (combine; 40, 2), '/', (bonus;), '/', (imported;), '/', bound
+    print; limit, '/', (combine; 40, 2), '/', (bonus;), '/', (imported;), '/', bound, '/', native-result

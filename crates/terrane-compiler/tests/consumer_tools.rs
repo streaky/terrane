@@ -74,7 +74,7 @@ fn leaf_response(result_type: &str, value: &str) -> String {
 
 fn leaf_source(result_type: &str, value: &str) -> String {
     format!(
-        "namespace leaf-tool\nfunction main;\n    print; {}\nmain\n",
+        "namespace leaf-tool\nfunction main;\n    print; {}\n",
         source_literal(&leaf_response(result_type, value))
     )
 }
@@ -146,7 +146,6 @@ function main;
         fresh = "namespace generated\n"
         cache.store; fresh
         emit-source; 'output', fresh
-main
 "#,
     );
     compile_package(&fixture.caller()).unwrap();
@@ -215,7 +214,6 @@ function main;
         emit-source; 'schema', "namespace generated/schema\npublic function describe string;\n    return {literal}\n"
     catch consumer-error as error
         emit-error; (error-origin;), error.message
-main
 "#,
     );
 }
@@ -249,7 +247,6 @@ public class root
 
 function main;
     print; (describe;)
-main
 ",
     );
     fixture.write(
@@ -298,7 +295,7 @@ tool = "example/provider::leaf"
 declarations = ["/primary-tool::main"]
 "#,
     );
-    fixture.write("provider/consumer/src/main.trn", "namespace primary-tool\nfrom /generated/seed import response\nfunction main;\n    print; (response;)\nmain\n");
+    fixture.write("provider/consumer/src/main.trn", "namespace primary-tool\nfrom /generated/seed import response\nfunction main;\n    print; (response;)\n");
     let leaf_manifest = r#"package = "leaf-tool"
 [namespaces]
 leaf-tool = "src"
@@ -317,7 +314,7 @@ tool = "example/provider::generate"
 declarations = ["/consumer-app::main"]
 "#,
     );
-    fixture.write("app/src/main.trn", "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\nfunction main;\n    require-number; (answer;)\nmain\n");
+    fixture.write("app/src/main.trn", "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\nfunction main;\n    require-number; (answer;)\n");
     (fixture, leaf_manifest)
 }
 
@@ -660,7 +657,6 @@ function main;
         emit-source; 'answer', "namespace generated/result\npublic class answer\n    value int = 41\n"
     else
         emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'unexpected declarations'\n"
-main
 "#,
     );
     fixture.write(
@@ -687,7 +683,7 @@ tool = "example/provider::generate"
     );
     fixture.write(
         "app/src/main.trn",
-        "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; result answer\n    print; result.value\nfunction main;\n    require-number; (instance answer;)\nmain\n",
+        "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; result answer\n    print; result.value\nfunction main;\n    require-number; (instance answer;)\n",
     );
 
     compile_package(&fixture.caller()).expect("file-only consumer runs without declarations");
@@ -742,7 +738,6 @@ function main;
         emit-source; 'answer', "namespace generated/result\npublic function answer int;\n    return 41\n"
     else
         emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'unexpected selection'\n"
-main
 "#,
     );
     fixture.write(
@@ -827,7 +822,6 @@ public class described
     value int = 0
 function main;
     print; (answer;)
-main
 ";
     fixture.write("app/src/main.trn", source);
 
@@ -907,7 +901,6 @@ public class server
 function main;
     router = instance hidden-router;
     print; (router.from-hidden;)
-main
 ",
     );
     let errors = compile_package(&fixture.caller()).expect_err("inherited handler must diagnose");
@@ -928,7 +921,7 @@ main
 #[test]
 fn legacy_exact_export_rejects_omitted_declarations() {
     let fixture = Fixture::new();
-    write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\nmain\n");
+    write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\n");
     fixture.write(
         "app/package.toml",
         r#"package = "consumer-app"
@@ -942,7 +935,7 @@ tool = "example/provider::generate"
     );
     fixture.write(
         "app/src/main.trn",
-        "namespace consumer-app\nfunction main;\nmain\n",
+        "namespace consumer-app\nfunction main;\n",
     );
 
     let failure = compile_package(&fixture.caller())
@@ -958,7 +951,7 @@ tool = "example/provider::generate"
 #[test]
 fn invalid_consumer_configs_precede_analysis_and_execution() {
     let fixture = Fixture::new();
-    write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\nmain\n");
+    write_editor_tool_provider(&fixture, "namespace editor-tool\nfunction main;\n");
     fixture.write(
         "app/src/main.trn",
         "namespace consumer-app\npublic function broken missing-type;\n    return none\n",
@@ -1005,7 +998,7 @@ fn invalid_consumer_configs_precede_analysis_and_execution() {
 
     fixture.write(
         "app/src/main.trn",
-        "namespace consumer-app\nfunction main;\nmain\n",
+        "namespace consumer-app\nfunction main;\n",
     );
     fixture.write(
         "app/package.toml",
@@ -1051,7 +1044,6 @@ function main;
         emit-source; 'answer', "namespace generated/result\npublic function answer int;\n    return 41\n"
     else
         emit-source; 'answer', "namespace generated/result\npublic function answer string;\n    return 'changed'\n"
-main
 "#,
     );
     fixture.write(
@@ -1066,7 +1058,7 @@ tool = "example/provider::generate"
 declarations = ["/consumer-app::main"]
 "#,
     );
-    let original = "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\n@[doc; integer]\nfunction main;\n    require-number; (answer;)\nmain\n";
+    let original = "namespace consumer-app\nfrom /generated/result import answer\nfunction require-number; value int\n    print; value\n@[doc; integer]\nfunction main;\n    require-number; (answer;)\n";
     fixture.write("app/src/main.trn", original);
     fixture.write("app/mode.txt", "integer");
     fixture.write(
@@ -1260,7 +1252,7 @@ fn editor_reports_consumer_build_errors_at_their_real_origin() {
     let mut engine = ToolingEngine::default();
     fixture.write(
         "provider/consumer/src/main.trn",
-        "namespace editor-tool\nfunction main;\n    unknown-generator;\nmain\n",
+        "namespace editor-tool\nfunction main;\n    unknown-generator;\n",
     );
     let failed = open_editor_snapshot(&mut engine, &fixture, original, true, false);
     let tool_path = fixture
@@ -1483,7 +1475,6 @@ function main;
         emit-error; published, 'published model rejected'
     else
         print; '{"format":1,"generated_sources":[],"diagnostics":[]}'
-main
 "#,
     );
     fixture.write(
@@ -1514,7 +1505,7 @@ declarations = ["/consumer-app::main", "/published::model"]
 interfaces = ["published.json"]
 "#,
     );
-    let original = "namespace consumer-app\n@[doc; accept]\nfunction main;\nmain\n";
+    let original = "namespace consumer-app\n@[doc; accept]\nfunction main;\n";
     fixture.write("app/src/main.trn", original);
     (fixture, original)
 }

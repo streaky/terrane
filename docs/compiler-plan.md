@@ -2591,6 +2591,7 @@ S2028 Rust dependency projection failure     S2030 retired; do not reuse
 S2031 projected member removed by version change
 S2032 forbidden capability import
 S2033 unsupported namespace-wide dependency import
+S2034 executable statement at namespace level
 ```
 
 Retired codes remain unavailable so a stable code never acquires a second meaning.

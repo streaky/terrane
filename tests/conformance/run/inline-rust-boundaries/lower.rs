@@ -2,6 +2,13 @@
 include!("lower.support.rs");
 // Source: case.trn
 // Namespace: inline-rust-boundaries
+static __TERRANE_F0_SEED: std::sync::LazyLock<u8> = std::sync::LazyLock::new(|| 3);
+#[allow(unsafe_code)]
+static __TERRANE_F0_NAMESPACE_READ: std::sync::LazyLock<u8> = std::sync::LazyLock::new(||
+unsafe {
+    let seed = *__TERRANE_F0_SEED;
+    *(&seed as *const u8) + 1
+});
 fn hoisted_captures() {
     let mut text: Option<String> = None;
     let mut upper: Option<String> = None;
@@ -123,6 +130,7 @@ fn main() {
         terrane_int_support::Int::from(22_i128)))
     );
     println!("{}", terrane_scalar_support::scalar_text(&inspect_pointer()));
+    println!("{}", terrane_scalar_support::scalar_text(&* __TERRANE_F0_NAMESPACE_READ));
     rust_statement();
     println!(
         "{}",

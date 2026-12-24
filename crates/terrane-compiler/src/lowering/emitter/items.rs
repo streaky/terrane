@@ -6,10 +6,16 @@ mod unions;
 use crate::{
     lowering::helpers::{namespace_binding_name, rust_name, rust_type},
     semantics::ValueType,
-    syntax::SyntaxNode,
+    syntax::{SyntaxKind, SyntaxNode},
 };
 
 use super::Emitter;
+
+fn contains_unsafe_call(node: &SyntaxNode) -> bool {
+    node.kind == SyntaxKind::UnsafeRustBlock
+        || crate::syntax::call_is_unsafe(node)
+        || node.children.iter().any(contains_unsafe_call)
+}
 
 impl Emitter<'_> {
     pub(super) fn namespace_binding(
@@ -28,6 +34,9 @@ impl Emitter<'_> {
             .map(|initializer| self.expression_as(initializer, ValueType::Scalar(scalar)))
             .collect::<Vec<_>>();
         self.namespace_initializer = None;
+        if initializers.iter().any(|node| contains_unsafe_call(node)) {
+            self.line("#[allow(unsafe_code)]");
+        }
         if values.len() == 1 {
             self.line(&format!(
                 "static {storage}: std::sync::LazyLock<{ty}> = std::sync::LazyLock::new(|| {});",

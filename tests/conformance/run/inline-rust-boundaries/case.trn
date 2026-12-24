@@ -2,6 +2,10 @@ namespace inline-rust-boundaries
 
 from /core/errors import coercion-error
 
+seed uint8 = 3
+constant namespace-read uint8 = unsafe rust
+  *(&seed as *const u8) + 1
+
 function hoisted-captures;
   try
     text = 'hoisted'
@@ -53,6 +57,7 @@ function optional-rust string|none; present bool
 function main;
   print; (add; 20, 22)
   print; (inspect-pointer;)
+  print; namespace-read
   rust-statement;
   print; (inspect-cloned-input; 'copy me')
   input = 'owned handoff'

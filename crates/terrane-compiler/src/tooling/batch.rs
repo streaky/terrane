@@ -1154,6 +1154,20 @@ mod tests {
     }
 
     #[test]
+    fn namespace_statements_do_not_mask_inherited_definitions() {
+        let parent = "namespace app\nfunction answer int;\n    return 42\n";
+        let child = "namespace app/sub\nprint; 'bare'\nfunction main;\n    print; (answer;)\n";
+        let (engine, id) = open(&[(URI, child), (LIB, parent)]);
+        let definition = engine
+            .definition(&id, URI, child.find("answer").unwrap())
+            .unwrap();
+        assert!(
+            matches!(&definition, Availability::Known(site) if site.uri == LIB && site.span.start == parent.find("answer").unwrap()),
+            "{definition:?}"
+        );
+    }
+
+    #[test]
     fn damaged_bindings_do_not_expose_ancestor_references() {
         let parent = "namespace app\nfunction answer int;\n    return 1\nfunction outer int;\n    return answer;\n";
         let child = "namespace app/sub\nfunction main;\n    _ = answer;\n    _ = intact;\nfunction intact int;\n    return 7\n";
