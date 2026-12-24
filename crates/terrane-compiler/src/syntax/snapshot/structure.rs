@@ -262,13 +262,7 @@ fn shape(node: &SyntaxNode, parent: Option<SyntaxKind>) -> bool {
         }
         TypeMembershipExpression => slots.take_if(expression) && slots.take(TypeExpression),
         UnaryExpression => slots.take(UnaryOperator) && slots.take_if(expression),
-        PostfixExpression => {
-            if node.children.len() == 2 {
-                slots.take(Name) && slots.take(DeclarationQualifier)
-            } else {
-                slots.take_if(expression)
-            }
-        }
+        PostfixExpression => slots.take_if(expression),
         MemberExpression => slots.take_if(expression) && slots.take(Name),
         StaticMemberExpression => {
             slots.take_if(|k| expression(k) || type_atom(k)) && slots.take(Name)
@@ -490,14 +484,12 @@ pub(super) fn valid(node: &SyntaxNode, parent: Option<SyntaxKind>, tokens: &[Tok
         if child.token_range.start < range.start || child.token_range.end > range.end {
             return false;
         }
-        // Metadata precedes the initializer in storage, global postfix stores
-        // its qualifier last, and structured initialization shares tokens.
+        // Metadata precedes the initializer in storage, and structured initialization shares tokens.
         if let Some((kind, end)) = previous
             && child.token_range.start < end
             && !(synthetic
                 || node.kind == Binding && kind == FieldMetadata
-                || node.kind == InitializationExpression && child.kind == Name
-                || node.kind == PostfixExpression && child.kind == DeclarationQualifier)
+                || node.kind == InitializationExpression && child.kind == Name)
         {
             return false;
         }

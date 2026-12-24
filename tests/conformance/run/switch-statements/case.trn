@@ -1,9 +1,6 @@
 namespace switch-statements
 
-global calls int = 0
-
 function choose int;
-    global calls = calls + 1
     print; 'selector'
     return 2
 
@@ -39,7 +36,6 @@ function main;
             print; 'selected'
         case else
             print; 'wrong-default'
-    print; 'selectors:' + calls
     switch
         case (condition; false, 'first')
             print; 'wrong-first'

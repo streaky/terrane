@@ -474,92 +474,92 @@ mod __terrane_trace {
         "/guarded-checked-arithmetic::both-affine",
         "/guarded-checked-arithmetic::nested-conditional",
         "/guarded-checked-arithmetic::positive-lower-bound",
-        "/guarded-checked-arithmetic::global-condition",
+        "/guarded-checked-arithmetic::unrelated-condition",
         "/guarded-checked-arithmetic::main",
     ];
     pub static SITES: [Site; 41] = [
-        /* terrane-site-row: site 0: /guarded-checked-arithmetic::transition (case.trn:10:13-10:22) */
+        /* terrane-site-row: site 0: /guarded-checked-arithmetic::transition (case.trn:8:13-8:22) */
+        { Site { function: 0, file: 0, line: 8, column: 13, end_line: 8, end_column: 22 } },
+        /* terrane-site-row: site 1: /guarded-checked-arithmetic::transition (case.trn:10:13-10:22) */
         { Site { function: 0, file: 0, line: 10, column: 13, end_line: 10, end_column: 22 } },
-        /* terrane-site-row: site 1: /guarded-checked-arithmetic::transition (case.trn:12:13-12:22) */
-        { Site { function: 0, file: 0, line: 12, column: 13, end_line: 12, end_column: 22 } },
-        /* terrane-site-row: site 2: /guarded-checked-arithmetic::transition (case.trn:12:13-12:26) */
-        { Site { function: 0, file: 0, line: 12, column: 13, end_line: 12, end_column: 26 } },
-        /* terrane-site-row: site 3: /guarded-checked-arithmetic::transition-uint8 (case.trn:18:13-18:22) */
+        /* terrane-site-row: site 2: /guarded-checked-arithmetic::transition (case.trn:10:13-10:26) */
+        { Site { function: 0, file: 0, line: 10, column: 13, end_line: 10, end_column: 26 } },
+        /* terrane-site-row: site 3: /guarded-checked-arithmetic::transition-uint8 (case.trn:16:13-16:22) */
+        { Site { function: 1, file: 0, line: 16, column: 13, end_line: 16, end_column: 22 } },
+        /* terrane-site-row: site 4: /guarded-checked-arithmetic::transition-uint8 (case.trn:18:13-18:22) */
         { Site { function: 1, file: 0, line: 18, column: 13, end_line: 18, end_column: 22 } },
-        /* terrane-site-row: site 4: /guarded-checked-arithmetic::transition-uint8 (case.trn:20:13-20:22) */
-        { Site { function: 1, file: 0, line: 20, column: 13, end_line: 20, end_column: 22 } },
-        /* terrane-site-row: site 5: /guarded-checked-arithmetic::transition-uint8 (case.trn:20:13-20:26) */
-        { Site { function: 1, file: 0, line: 20, column: 13, end_line: 20, end_column: 26 } },
-        /* terrane-site-row: site 6: /guarded-checked-arithmetic::transition-then (case.trn:26:13-26:22) */
+        /* terrane-site-row: site 5: /guarded-checked-arithmetic::transition-uint8 (case.trn:18:13-18:26) */
+        { Site { function: 1, file: 0, line: 18, column: 13, end_line: 18, end_column: 26 } },
+        /* terrane-site-row: site 6: /guarded-checked-arithmetic::transition-then (case.trn:24:13-24:22) */
+        { Site { function: 2, file: 0, line: 24, column: 13, end_line: 24, end_column: 22 } },
+        /* terrane-site-row: site 7: /guarded-checked-arithmetic::transition-then (case.trn:24:13-24:26) */
+        { Site { function: 2, file: 0, line: 24, column: 13, end_line: 24, end_column: 26 } },
+        /* terrane-site-row: site 8: /guarded-checked-arithmetic::transition-then (case.trn:26:13-26:22) */
         { Site { function: 2, file: 0, line: 26, column: 13, end_line: 26, end_column: 22 } },
-        /* terrane-site-row: site 7: /guarded-checked-arithmetic::transition-then (case.trn:26:13-26:26) */
-        { Site { function: 2, file: 0, line: 26, column: 13, end_line: 26, end_column: 26 } },
-        /* terrane-site-row: site 8: /guarded-checked-arithmetic::transition-then (case.trn:28:13-28:22) */
-        { Site { function: 2, file: 0, line: 28, column: 13, end_line: 28, end_column: 22 } },
-        /* terrane-site-row: site 9: /guarded-checked-arithmetic::transition-remainder (case.trn:36:13-36:22) */
-        { Site { function: 3, file: 0, line: 36, column: 13, end_line: 36, end_column: 22 } },
-        /* terrane-site-row: site 10: /guarded-checked-arithmetic::transition-remainder (case.trn:36:13-36:26) */
-        { Site { function: 3, file: 0, line: 36, column: 13, end_line: 36, end_column: 26 } },
-        /* terrane-site-row: site 11: /guarded-checked-arithmetic::transition-negative-coefficient (case.trn:42:13-42:22) */
-        { Site { function: 4, file: 0, line: 42, column: 13, end_line: 42, end_column: 22 } },
-        /* terrane-site-row: site 12: /guarded-checked-arithmetic::transition-negative-coefficient (case.trn:44:13-44:24) */
-        { Site { function: 4, file: 0, line: 44, column: 13, end_line: 44, end_column: 24 } },
-        /* terrane-site-row: site 13: /guarded-checked-arithmetic::transition-int64 (case.trn:50:13-50:22) */
+        /* terrane-site-row: site 9: /guarded-checked-arithmetic::transition-remainder (case.trn:34:13-34:22) */
+        { Site { function: 3, file: 0, line: 34, column: 13, end_line: 34, end_column: 22 } },
+        /* terrane-site-row: site 10: /guarded-checked-arithmetic::transition-remainder (case.trn:34:13-34:26) */
+        { Site { function: 3, file: 0, line: 34, column: 13, end_line: 34, end_column: 26 } },
+        /* terrane-site-row: site 11: /guarded-checked-arithmetic::transition-negative-coefficient (case.trn:40:13-40:22) */
+        { Site { function: 4, file: 0, line: 40, column: 13, end_line: 40, end_column: 22 } },
+        /* terrane-site-row: site 12: /guarded-checked-arithmetic::transition-negative-coefficient (case.trn:42:13-42:24) */
+        { Site { function: 4, file: 0, line: 42, column: 13, end_line: 42, end_column: 24 } },
+        /* terrane-site-row: site 13: /guarded-checked-arithmetic::transition-int64 (case.trn:48:13-48:22) */
+        { Site { function: 5, file: 0, line: 48, column: 13, end_line: 48, end_column: 22 } },
+        /* terrane-site-row: site 14: /guarded-checked-arithmetic::transition-int64 (case.trn:50:13-50:22) */
         { Site { function: 5, file: 0, line: 50, column: 13, end_line: 50, end_column: 22 } },
-        /* terrane-site-row: site 14: /guarded-checked-arithmetic::transition-int64 (case.trn:52:13-52:22) */
-        { Site { function: 5, file: 0, line: 52, column: 13, end_line: 52, end_column: 22 } },
-        /* terrane-site-row: site 15: /guarded-checked-arithmetic::transition-int64 (case.trn:52:13-52:26) */
-        { Site { function: 5, file: 0, line: 52, column: 13, end_line: 52, end_column: 26 } },
-        /* terrane-site-row: site 16: /guarded-checked-arithmetic::transition-int128 (case.trn:58:13-58:22) */
+        /* terrane-site-row: site 15: /guarded-checked-arithmetic::transition-int64 (case.trn:50:13-50:26) */
+        { Site { function: 5, file: 0, line: 50, column: 13, end_line: 50, end_column: 26 } },
+        /* terrane-site-row: site 16: /guarded-checked-arithmetic::transition-int128 (case.trn:56:13-56:22) */
+        { Site { function: 6, file: 0, line: 56, column: 13, end_line: 56, end_column: 22 } },
+        /* terrane-site-row: site 17: /guarded-checked-arithmetic::transition-int128 (case.trn:58:13-58:22) */
         { Site { function: 6, file: 0, line: 58, column: 13, end_line: 58, end_column: 22 } },
-        /* terrane-site-row: site 17: /guarded-checked-arithmetic::transition-int128 (case.trn:60:13-60:22) */
-        { Site { function: 6, file: 0, line: 60, column: 13, end_line: 60, end_column: 22 } },
-        /* terrane-site-row: site 18: /guarded-checked-arithmetic::transition-int128 (case.trn:60:13-60:26) */
-        { Site { function: 6, file: 0, line: 60, column: 13, end_line: 60, end_column: 26 } },
-        /* terrane-site-row: site 19: /guarded-checked-arithmetic::both-affine (case.trn:66:13-66:22) */
+        /* terrane-site-row: site 18: /guarded-checked-arithmetic::transition-int128 (case.trn:58:13-58:26) */
+        { Site { function: 6, file: 0, line: 58, column: 13, end_line: 58, end_column: 26 } },
+        /* terrane-site-row: site 19: /guarded-checked-arithmetic::both-affine (case.trn:64:13-64:22) */
+        { Site { function: 7, file: 0, line: 64, column: 13, end_line: 64, end_column: 22 } },
+        /* terrane-site-row: site 20: /guarded-checked-arithmetic::both-affine (case.trn:66:13-66:22) */
         { Site { function: 7, file: 0, line: 66, column: 13, end_line: 66, end_column: 22 } },
-        /* terrane-site-row: site 20: /guarded-checked-arithmetic::both-affine (case.trn:68:13-68:22) */
-        { Site { function: 7, file: 0, line: 68, column: 13, end_line: 68, end_column: 22 } },
-        /* terrane-site-row: site 21: /guarded-checked-arithmetic::both-affine (case.trn:68:13-68:26) */
-        { Site { function: 7, file: 0, line: 68, column: 13, end_line: 68, end_column: 26 } },
-        /* terrane-site-row: site 22: /guarded-checked-arithmetic::nested-conditional (case.trn:74:13-74:22) */
+        /* terrane-site-row: site 21: /guarded-checked-arithmetic::both-affine (case.trn:66:13-66:26) */
+        { Site { function: 7, file: 0, line: 66, column: 13, end_line: 66, end_column: 26 } },
+        /* terrane-site-row: site 22: /guarded-checked-arithmetic::nested-conditional (case.trn:72:13-72:22) */
+        { Site { function: 8, file: 0, line: 72, column: 13, end_line: 72, end_column: 22 } },
+        /* terrane-site-row: site 23: /guarded-checked-arithmetic::nested-conditional (case.trn:74:13-74:22) */
         { Site { function: 8, file: 0, line: 74, column: 13, end_line: 74, end_column: 22 } },
-        /* terrane-site-row: site 23: /guarded-checked-arithmetic::nested-conditional (case.trn:76:13-76:22) */
+        /* terrane-site-row: site 24: /guarded-checked-arithmetic::nested-conditional (case.trn:76:13-76:22) */
         { Site { function: 8, file: 0, line: 76, column: 13, end_line: 76, end_column: 22 } },
-        /* terrane-site-row: site 24: /guarded-checked-arithmetic::nested-conditional (case.trn:78:13-78:22) */
-        { Site { function: 8, file: 0, line: 78, column: 13, end_line: 78, end_column: 22 } },
-        /* terrane-site-row: site 25: /guarded-checked-arithmetic::nested-conditional (case.trn:78:13-78:26) */
-        { Site { function: 8, file: 0, line: 78, column: 13, end_line: 78, end_column: 26 } },
-        /* terrane-site-row: site 26: /guarded-checked-arithmetic::positive-lower-bound (case.trn:85:15-85:26) */
-        { Site { function: 9, file: 0, line: 85, column: 15, end_line: 85, end_column: 26 } },
-        /* terrane-site-row: site 27: /guarded-checked-arithmetic::positive-lower-bound (case.trn:85:15-85:32) */
-        { Site { function: 9, file: 0, line: 85, column: 15, end_line: 85, end_column: 32 } },
-        /* terrane-site-row: site 28: /guarded-checked-arithmetic::positive-lower-bound (case.trn:87:15-87:24) */
-        { Site { function: 9, file: 0, line: 87, column: 15, end_line: 87, end_column: 24 } },
-        /* terrane-site-row: site 29: /guarded-checked-arithmetic::global-condition (case.trn:95:13-95:22) */
+        /* terrane-site-row: site 25: /guarded-checked-arithmetic::nested-conditional (case.trn:76:13-76:26) */
+        { Site { function: 8, file: 0, line: 76, column: 13, end_line: 76, end_column: 26 } },
+        /* terrane-site-row: site 26: /guarded-checked-arithmetic::positive-lower-bound (case.trn:83:15-83:26) */
+        { Site { function: 9, file: 0, line: 83, column: 15, end_line: 83, end_column: 26 } },
+        /* terrane-site-row: site 27: /guarded-checked-arithmetic::positive-lower-bound (case.trn:83:15-83:32) */
+        { Site { function: 9, file: 0, line: 83, column: 15, end_line: 83, end_column: 32 } },
+        /* terrane-site-row: site 28: /guarded-checked-arithmetic::positive-lower-bound (case.trn:85:15-85:24) */
+        { Site { function: 9, file: 0, line: 85, column: 15, end_line: 85, end_column: 24 } },
+        /* terrane-site-row: site 29: /guarded-checked-arithmetic::unrelated-condition (case.trn:93:13-93:22) */
+        { Site { function: 10, file: 0, line: 93, column: 13, end_line: 93, end_column: 22 } },
+        /* terrane-site-row: site 30: /guarded-checked-arithmetic::unrelated-condition (case.trn:95:13-95:22) */
         { Site { function: 10, file: 0, line: 95, column: 13, end_line: 95, end_column: 22 } },
-        /* terrane-site-row: site 30: /guarded-checked-arithmetic::global-condition (case.trn:97:13-97:22) */
-        { Site { function: 10, file: 0, line: 97, column: 13, end_line: 97, end_column: 22 } },
-        /* terrane-site-row: site 31: /guarded-checked-arithmetic::global-condition (case.trn:97:13-97:26) */
-        { Site { function: 10, file: 0, line: 97, column: 13, end_line: 97, end_column: 26 } },
-        /* terrane-site-row: site 32: /guarded-checked-arithmetic::main (case.trn:109:15-109:24) */
+        /* terrane-site-row: site 31: /guarded-checked-arithmetic::unrelated-condition (case.trn:95:13-95:26) */
+        { Site { function: 10, file: 0, line: 95, column: 13, end_line: 95, end_column: 26 } },
+        /* terrane-site-row: site 32: /guarded-checked-arithmetic::main (case.trn:107:15-107:24) */
+        { Site { function: 11, file: 0, line: 107, column: 15, end_line: 107, end_column: 24 } },
+        /* terrane-site-row: site 33: /guarded-checked-arithmetic::main (case.trn:109:15-109:24) */
         { Site { function: 11, file: 0, line: 109, column: 15, end_line: 109, end_column: 24 } },
-        /* terrane-site-row: site 33: /guarded-checked-arithmetic::main (case.trn:111:15-111:24) */
-        { Site { function: 11, file: 0, line: 111, column: 15, end_line: 111, end_column: 24 } },
-        /* terrane-site-row: site 34: /guarded-checked-arithmetic::main (case.trn:111:15-111:28) */
-        { Site { function: 11, file: 0, line: 111, column: 15, end_line: 111, end_column: 28 } },
-        /* terrane-site-row: site 35: /guarded-checked-arithmetic::main (case.trn:118:22-118:38) */
+        /* terrane-site-row: site 34: /guarded-checked-arithmetic::main (case.trn:109:15-109:28) */
+        { Site { function: 11, file: 0, line: 109, column: 15, end_line: 109, end_column: 28 } },
+        /* terrane-site-row: site 35: /guarded-checked-arithmetic::main (case.trn:116:22-116:38) */
+        { Site { function: 11, file: 0, line: 116, column: 22, end_line: 116, end_column: 38 } },
+        /* terrane-site-row: site 36: /guarded-checked-arithmetic::main (case.trn:118:22-118:38) */
         { Site { function: 11, file: 0, line: 118, column: 22, end_line: 118, end_column: 38 } },
-        /* terrane-site-row: site 36: /guarded-checked-arithmetic::main (case.trn:120:22-120:38) */
-        { Site { function: 11, file: 0, line: 120, column: 22, end_line: 120, end_column: 38 } },
-        /* terrane-site-row: site 37: /guarded-checked-arithmetic::main (case.trn:120:22-120:42) */
-        { Site { function: 11, file: 0, line: 120, column: 22, end_line: 120, end_column: 42 } },
-        /* terrane-site-row: site 38: /guarded-checked-arithmetic::main (case.trn:136:20-136:36) */
+        /* terrane-site-row: site 37: /guarded-checked-arithmetic::main (case.trn:118:22-118:42) */
+        { Site { function: 11, file: 0, line: 118, column: 22, end_line: 118, end_column: 42 } },
+        /* terrane-site-row: site 38: /guarded-checked-arithmetic::main (case.trn:134:20-134:36) */
+        { Site { function: 11, file: 0, line: 134, column: 20, end_line: 134, end_column: 36 } },
+        /* terrane-site-row: site 39: /guarded-checked-arithmetic::main (case.trn:136:20-136:36) */
         { Site { function: 11, file: 0, line: 136, column: 20, end_line: 136, end_column: 36 } },
-        /* terrane-site-row: site 39: /guarded-checked-arithmetic::main (case.trn:138:20-138:36) */
-        { Site { function: 11, file: 0, line: 138, column: 20, end_line: 138, end_column: 36 } },
-        /* terrane-site-row: site 40: /guarded-checked-arithmetic::main (case.trn:138:20-138:40) */
-        { Site { function: 11, file: 0, line: 138, column: 20, end_line: 138, end_column: 40 } },
+        /* terrane-site-row: site 40: /guarded-checked-arithmetic::main (case.trn:136:20-136:40) */
+        { Site { function: 11, file: 0, line: 136, column: 20, end_line: 136, end_column: 40 } },
     ];
     #[cold]
     #[inline(never)]
@@ -736,17 +736,4 @@ for TerraneSharedProjection<H, U, T> {
         };
         if poisoned { Err(std::sync::PoisonError::new(guard)) } else { Ok(guard) }
     }
-}
-static __TERRANE_GLOBAL_PARITY: std::sync::LazyLock<std::sync::Mutex<Option<i8>>> = std::sync::LazyLock::new(||
-std::sync::Mutex::new(Some(0)));
-fn __terrane_uninitialized_binding(
-    name: &str,
-    path: &str,
-    line: usize,
-    column: usize,
-) -> ! {
-    eprintln!(
-        "{path}:{line}:{column}: error[T0007]: `{name}` may be read before it is assigned"
-    );
-    std::process::exit(1);
 }

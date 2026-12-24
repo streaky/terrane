@@ -1,0 +1,6 @@
+namespace namespace-initialization-mediated-cycle
+constant first = from-second;
+constant second = first
+function from-second int;
+  return second
+function main;

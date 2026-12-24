@@ -1154,6 +1154,20 @@ mod tests {
     }
 
     #[test]
+    fn namespace_statements_do_not_mask_inherited_definitions() {
+        let parent = "namespace app\nfunction answer int;\n    return 42\n";
+        let child = "namespace app/sub\nprint; 'bare'\nfunction main;\n    print; (answer;)\n";
+        let (engine, id) = open(&[(URI, child), (LIB, parent)]);
+        let definition = engine
+            .definition(&id, URI, child.find("answer").unwrap())
+            .unwrap();
+        assert!(
+            matches!(&definition, Availability::Known(site) if site.uri == LIB && site.span.start == parent.find("answer").unwrap()),
+            "{definition:?}"
+        );
+    }
+
+    #[test]
     fn damaged_bindings_do_not_expose_ancestor_references() {
         let parent = "namespace app\nfunction answer int;\n    return 1\nfunction outer int;\n    return answer;\n";
         let child = "namespace app/sub\nfunction main;\n    _ = answer;\n    _ = intact;\nfunction intact int;\n    return 7\n";
@@ -1231,7 +1245,14 @@ mod tests {
 
     #[test]
     fn recovery_excludes_shadowed_ambiguous_and_broken_names() {
-        let app = "namespace app\nfunction first;\n    _ = answer;\nfunction collision; answer int\n    _ = answer\nfunction shadow;\n    answer int = 2\n    _ = answer\nfunction bad;\n    print; 'unfinished\n";
+        let app = concat!(
+            "namespace app\n",
+            "function first;\n    _ = answer;\n",
+            "function echo; answer int\n    print; answer\n",
+            "function collision; answer int, answer int\n    _ = answer\n",
+            "function shadow;\n    answer int = 2\n    _ = answer\n",
+            "function bad;\n    print; 'unfinished\n",
+        );
         let lib = "namespace app\nfunction answer int;\n    return 42\n";
         let (engine, id) = open(&[(URI, app), (LIB, lib)]);
         let offset = app.find("answer").unwrap();
@@ -1246,6 +1267,12 @@ mod tests {
                 .map(|site| site.span.start)
                 .collect::<Vec<_>>(),
             [offset]
+        );
+        let parameter_use = app.find("print; answer").unwrap() + "print; ".len();
+        let parameter = engine.definition(&id, URI, parameter_use).unwrap();
+        assert!(
+            matches!(&parameter, Availability::Known(site) if site.uri == URI && site.span.start == app.find("answer int").unwrap()),
+            "{parameter:?}"
         );
         let collision = app.find("_ = answer\n").unwrap() + 4;
         assert_eq!(
@@ -1277,15 +1304,15 @@ mod tests {
             Availability::Invalid
         );
 
-        let globals = "namespace app\nglobal fixed int = 1\nglobal fixed int = 2\nfunction use;\n    _ = answer;\n    _ = fixed\n";
-        let (engine, id) = open(&[(URI, globals), (LIB, lib)]);
+        let constants = "namespace app\nconstant fixed int = 1\nconstant fixed int = 2\nfunction use;\n    _ = answer;\n    _ = fixed\n";
+        let (engine, id) = open(&[(URI, constants), (LIB, lib)]);
         assert!(
-            matches!(engine.definition(&id, URI, globals.find("answer").unwrap()).unwrap(),
+            matches!(engine.definition(&id, URI, constants.find("answer").unwrap()).unwrap(),
             Availability::Known(site) if site.uri == LIB)
         );
         assert_eq!(
             engine
-                .definition(&id, URI, globals.rfind("fixed").unwrap())
+                .definition(&id, URI, constants.rfind("fixed").unwrap())
                 .unwrap(),
             Availability::Invalid
         );

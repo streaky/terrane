@@ -29,7 +29,6 @@ pub const KEYWORDS: &[&str] = &[
     "for",
     "from",
     "function",
-    "global",
     "goto",
     "if",
     "implements",

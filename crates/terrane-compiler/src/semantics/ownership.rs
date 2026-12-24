@@ -5174,7 +5174,7 @@ fn validate_named_function_capture_symbol(
     function: Span,
     symbol: &Symbol,
 ) -> Result<(), SemanticFailure> {
-    if symbol.kind != SymbolKind::Binding || symbol.global {
+    if symbol.kind != SymbolKind::Binding {
         return Ok(());
     }
     let Some(origin) = symbol.declaration_span else {
@@ -5263,7 +5263,6 @@ pub(super) fn validate_references(package: &SemanticPackage) -> Result<(), Seman
                     if namespace_chain(&unit.namespace)
                         .filter_map(|path| package.namespaces.get(&path))
                         .filter_map(|namespace| namespace.symbols.get(name))
-                        .chain(package.globals.get(name))
                         .any(|symbol| {
                             symbol.kind == SymbolKind::Binding
                                 && !symbol.available_in_function_body()
@@ -5619,6 +5618,21 @@ pub(super) fn validate_initializer_dependencies(
             }
             return;
         }
+        if matches!(
+            node.kind,
+            SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
+        ) {
+            for identifier in
+                crate::rust_ir::rust_free_value_identifiers(node_text(&unit.source, node))
+            {
+                if let Some(span) =
+                    package.rust_namespace_value_span(unit, node.span.start, &identifier)
+                {
+                    reads.push((key(span), node.span));
+                }
+            }
+            return;
+        }
         if node.kind == SyntaxKind::Name {
             if let Some(symbol) =
                 package.resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
@@ -5702,17 +5716,9 @@ pub(super) fn validate_initializer_dependencies(
         unit: &SemanticUnit,
         node: &SyntaxNode,
     ) -> Result<(), SemanticFailure> {
-        // A `global name = value` write is represented as a binding without a type annotation.
-        // Its self-read is a normal update, not an initializer dependency; untyped declaration
-        // self-references are still rejected by the top-level dependency graph below.
         if node.kind == SyntaxKind::Binding
             && let Some(initializer) = binding_initializer(node)
             && let Some(declaration) = declaration_from_syntax(unit, node)
-            && (!declaration.global
-                || node
-                    .children
-                    .iter()
-                    .any(|child| child.kind == SyntaxKind::TypeExpression))
         {
             let mut reads = Vec::new();
             collect_reads(package, unit, initializer, &mut reads, &mut BTreeSet::new());
@@ -5805,37 +5811,14 @@ pub(super) fn validate_initializer_dependencies(
             if node.kind != SyntaxKind::Assignment {
                 continue;
             }
-            let Some(declaration) = declaration_from_syntax(unit, node) else {
-                continue;
-            };
-            let name = node
+            let Some(name) = node
                 .assignment_target()
                 .filter(|child| child.kind == SyntaxKind::Name)
-                .expect("ordinary assignment has a name");
-            if package
-                .globals
-                .get(&declaration.name)
-                .is_some_and(|global| global.namespace == unit.namespace)
-                && !declaration.global
-            {
-                return Err(SemanticFailure {
-                    source: unit.source.clone(),
-                    diagnostics: vec![
-                        Diagnostic::error(
-                            "S2021",
-                            format!(
-                                "plain namespace assignment cannot replace program-global binding `{}`",
-                                declaration.name
-                            ),
-                            name.span,
-                        )
-                        .with_help(
-                            "pass changing values through parameters and returns instead",
-                        ),
-                    ],
-                });
-            }
-            let Some(target) = package.resolve_name_at(unit, name.span.start, &declaration.name)
+            else {
+                continue;
+            };
+            let Some(target) =
+                package.resolve_name_at(unit, name.span.start, node_text(&unit.source, name))
             else {
                 continue;
             };

@@ -83,12 +83,10 @@ impl<'p> CheckedUnit<'p> {
                         name,
                     )?;
                     let declaration = symbol.declaration_span?;
-                    if symbol.global
-                        || !roots.iter().any(|root| {
-                            root.span == declaration
-                                && matches!(root.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-                        })
-                    {
+                    if !roots.iter().any(|root| {
+                        root.span == declaration
+                            && matches!(root.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
+                    }) {
                         return None;
                     }
                     let binding = unit.typed_bindings.iter().find(|b| b.span == declaration)?;
@@ -131,12 +129,7 @@ impl<'p> CheckedUnit<'p> {
 }
 
 fn namespace_name<'p>(unit: &'p SemanticUnit, node: &SyntaxNode) -> Option<(&'p str, usize)> {
-    if !matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment)
-        || node.children.iter().any(|child| {
-            child.kind == SyntaxKind::DeclarationQualifier
-                && &unit.source.text()[child.span.start..child.span.end] == "global"
-        })
-    {
+    if !matches!(node.kind, SyntaxKind::Binding | SyntaxKind::Assignment) {
         return None;
     }
     let (index, name) = if node.kind == SyntaxKind::Assignment {

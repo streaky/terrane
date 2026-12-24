@@ -247,118 +247,6 @@ fn collect_intentionally_unused_read_warning(
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub(super) struct GlobalStores {
-    // A `global` update has its own typed binding, but not its own storage.
-    pub(super) declarations: BTreeMap<Span, Span>,
-    pub(super) exposed: BTreeSet<Span>,
-}
-
-pub(super) fn index_global_stores(package: &mut SemanticPackage) {
-    fn collect(
-        package: &SemanticPackage,
-        unit: &SemanticUnit,
-        node: &SyntaxNode,
-        stores: &mut GlobalStores,
-    ) {
-        let symbol = match node.kind {
-            SyntaxKind::Binding | SyntaxKind::Assignment
-                if node.children.iter().any(|child| {
-                    child.kind == SyntaxKind::DeclarationQualifier
-                        && node_text(&unit.source, child) == "global"
-                }) =>
-            {
-                node.assignment_target()
-                    .and_then(|target| package.globals.get(node_text(&unit.source, target)))
-            }
-            SyntaxKind::PostfixExpression => node
-                .children
-                .first()
-                .map(super::types::ungrouped_expression)
-                .filter(|target| target.kind == SyntaxKind::Name)
-                .and_then(|target| {
-                    package.resolve_name_at(
-                        unit,
-                        target.span.start,
-                        node_text(&unit.source, target),
-                    )
-                })
-                .filter(|symbol| symbol.global),
-            _ => None,
-        };
-        if let Some(declaration) = symbol.and_then(|symbol| symbol.binding_span) {
-            stores.declarations.insert(node.span, declaration);
-        }
-        for child in &node.children {
-            collect(package, unit, child, stores);
-        }
-    }
-
-    if !package.globals.is_empty() {
-        for index in 0..package.units.len() {
-            let unit = &package.units[index];
-            let mut stores = GlobalStores::default();
-            collect(package, unit, &unit.tree.root, &mut stores);
-            package.units[index].global_stores = stores;
-        }
-    }
-}
-
-#[derive(Default)]
-struct GlobalUses<'a> {
-    units: BTreeMap<u32, &'a SemanticUnit>,
-    readers: BTreeMap<Span, BTreeSet<Option<Span>>>,
-    exported: BTreeSet<Span>,
-}
-
-impl<'a> GlobalUses<'a> {
-    fn collect(package: &'a SemanticPackage) -> Self {
-        let mut uses = Self::default();
-        if package.globals.is_empty() {
-            return uses;
-        }
-        uses.units
-            .extend(package.units.iter().map(|unit| (unit.source.id(), unit)));
-        for symbol in package.globals.values() {
-            if package.artifact == crate::ArtifactKind::Library
-                && symbol.visibility == Visibility::Public
-                && let Some(declaration) = symbol.binding_span
-                && uses.units[&declaration.file].role == crate::SourceRole::Production
-            {
-                uses.exported.insert(declaration);
-            }
-        }
-        for unit in &package.units {
-            for (&site, &declaration) in &unit.global_stores.declarations {
-                if let Some(events) = package.binding_events.get(&span_key(site)) {
-                    for event in events {
-                        if let BindingEvent::Read { span, .. } = event {
-                            let owner =
-                                uses.units[&span.file].enclosing_function_spans[&span.start];
-                            uses.readers.entry(declaration).or_default().insert(owner);
-                        }
-                    }
-                }
-            }
-        }
-        uses
-    }
-
-    fn observable(&self, declaration: Span, store: Span) -> bool {
-        let unit = self.units[&store.file];
-        if store != declaration && !unit.global_stores.exposed.contains(&store) {
-            return false;
-        }
-        // The read in `counter++` uses the incoming value. It does not make
-        // the result observable to another function on its own.
-        self.exported.contains(&declaration)
-            || self.readers.get(&declaration).is_some_and(|readers| {
-                let owner = unit.enclosing_function_spans[&store.start];
-                readers.iter().any(|reader| *reader != owner)
-            })
-    }
-}
-
 fn is_exported_constant(
     package: &SemanticPackage,
     unit: &SemanticUnit,
@@ -375,17 +263,12 @@ fn is_exported_constant(
             })
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "Warning selection combines program-global reads with per-binding events and lint policy"
-)]
 pub(crate) fn warnings(
     package: &SemanticPackage,
     lint_name_style: bool,
     lint_unused_functions: bool,
 ) -> Vec<Diagnostic> {
     let mut warnings = Vec::new();
-    let globals = GlobalUses::collect(package);
     warnings.extend(package.import_warnings.iter().cloned());
 
     for unit in &package.units {
@@ -413,7 +296,6 @@ pub(crate) fn warnings(
             if binding.name == "_" {
                 continue;
             }
-            let global = unit.global_stores.declarations.get(&binding.span);
             for (index, event) in events.iter().enumerate() {
                 let BindingEvent::Write {
                     span: store_span, ..
@@ -447,27 +329,17 @@ pub(crate) fn warnings(
                     .iter()
                     .any(|event| matches!(event, BindingEvent::Write { .. }));
                 let initial_store = *store_span == binding.span;
-                if global.is_some_and(|declaration| {
-                    globals.observable(*declaration, *store_span)
-                        || (initial_store
-                            && !later_store
-                            && (globals.exported.contains(declaration)
-                                || globals.readers.contains_key(declaration)))
-                }) {
+                // A dependency can read the final namespace value before its
+                // first store in source order, including a separate assignment.
+                if !later_store
+                    && binding.scope.is_none()
+                    && (matches!(events.first(), Some(BindingEvent::Read { .. }))
+                        || is_exported_constant(package, unit, binding))
+                {
                     continue;
                 }
                 let (code, message) = if initial_store && !later_store {
                     if parameter || loop_target || binding.name.starts_with('_') {
-                        continue;
-                    }
-                    // Namespace initialization follows dependencies, not the order
-                    // in which we visited declarations and their consumers.
-                    if binding.scope.is_none()
-                        && (events[..index]
-                            .iter()
-                            .any(|event| matches!(event, BindingEvent::Read { .. }))
-                            || is_exported_constant(package, unit, binding))
-                    {
                         continue;
                     }
                     ("W4001", format!("binding `{}` is never read", binding.name))
@@ -728,7 +600,6 @@ pub(super) fn add_private_host_bindings<'a>(
                 name: local_name.clone(),
                 namespace: path.to_owned(),
                 visibility: Visibility::Private,
-                global: false,
                 constant: false,
                 kind: SymbolKind::Function,
                 declaration_span: None,
@@ -762,7 +633,6 @@ pub(super) fn compiler_owned_object(path: &str, name: &str, kind: SymbolKind) ->
         name: name.to_owned(),
         namespace: path.to_owned(),
         visibility: Visibility::Public,
-        global: false,
         constant: false,
         kind,
         declaration_span: None,

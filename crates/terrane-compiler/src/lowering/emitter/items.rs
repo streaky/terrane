@@ -4,58 +4,20 @@ mod projected_interfaces;
 mod unions;
 
 use crate::{
-    lowering::helpers::{global_binding_name, namespace_binding_name, rust_name, rust_type},
-    semantics::{SymbolKind, ValueType},
+    lowering::helpers::{namespace_binding_name, rust_name, rust_type},
+    semantics::ValueType,
     syntax::{SyntaxKind, SyntaxNode},
 };
 
 use super::Emitter;
 
-impl Emitter<'_> {
-    pub(super) fn global_storage(&self, node: &SyntaxNode) -> Option<String> {
-        (node.kind == SyntaxKind::Name)
-            .then(|| {
-                self.package
-                    .resolve_name_at(self.unit, node.span.start, self.text(node))
-            })
-            .flatten()
-            .filter(|symbol| symbol.global && symbol.kind == SymbolKind::Binding)
-            .map(|symbol| global_binding_name(&symbol.name))
-    }
+fn contains_unsafe_call(node: &SyntaxNode) -> bool {
+    node.kind == SyntaxKind::UnsafeRustBlock
+        || crate::syntax::call_is_unsafe(node)
+        || node.children.iter().any(contains_unsafe_call)
+}
 
-    pub(super) fn global_assignment(
-        &mut self,
-        name: &SyntaxNode,
-        initializer: Option<&SyntaxNode>,
-        declared_global: bool,
-    ) -> bool {
-        let Some(initializer) = initializer else {
-            return false;
-        };
-        let storage = if declared_global {
-            Some(global_binding_name(self.text(name)))
-        } else {
-            self.global_storage(name)
-        };
-        let Some(storage) = storage else {
-            return false;
-        };
-        let value = if let Some(ty) = self.value_type(name) {
-            self.expression_as(initializer, ty)
-        } else {
-            self.expression(initializer)
-        };
-        let value = Self::unwrapped_expression(value);
-        self.line("{");
-        self.indent += 1;
-        self.line(&format!("let value = {value};"));
-        self.line(&format!(
-            "*{storage}.lock().expect(\"program-global lock poisoned\") = Some(value);"
-        ));
-        self.indent -= 1;
-        self.line("}");
-        true
-    }
+impl Emitter<'_> {
     pub(super) fn namespace_binding(
         &mut self,
         source_name: &str,
@@ -72,6 +34,9 @@ impl Emitter<'_> {
             .map(|initializer| self.expression_as(initializer, ValueType::Scalar(scalar)))
             .collect::<Vec<_>>();
         self.namespace_initializer = None;
+        if initializers.iter().any(|node| contains_unsafe_call(node)) {
+            self.line("#[allow(unsafe_code)]");
+        }
         if values.len() == 1 {
             self.line(&format!(
                 "static {storage}: std::sync::LazyLock<{ty}> = std::sync::LazyLock::new(|| {});",

@@ -455,7 +455,7 @@ fn rejects_malformed_select_boundaries() {
         "S1103",
     );
     rejected(
-        "async function choose;\n  select\n    case global value = await first\n      return\n    case await second\n      return\n",
+        "async function choose;\n  select\n    case constant value = await first\n      return\n    case await second\n      return\n",
         "S1105",
     );
     rejected(
@@ -1125,6 +1125,18 @@ fn parses_slash_namespace_paths_and_rejects_whitespace_separators() {
 }
 
 #[test]
+fn global_is_an_identifier_in_namespaces_and_modifiers() {
+    let tree = parse_source(
+        "namespace global/example\nfrom /global/shared import global\nwith global value int = 1\n",
+    );
+    assert_eq!(tree.root.children[0].kind, SyntaxKind::NamespaceDeclaration);
+    assert_eq!(tree.root.children[1].kind, SyntaxKind::ImportDeclaration);
+    let declaration = &tree.root.children[2];
+    assert_eq!(declaration.kind, SyntaxKind::Binding);
+    assert_eq!(declaration.modifier_applications.len(), 1);
+}
+
+#[test]
 fn rejects_malformed_declarations_and_reserved_constructs() {
     rejected("namespace\n", "S1002");
     rejected("value =\n", "S1019");
@@ -1137,14 +1149,17 @@ fn rejects_malformed_declarations_and_reserved_constructs() {
     let diagnostics = parse(&source, lex(&source).unwrap()).diagnostics;
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
     assert_eq!(diagnostics[0].code, "S1029");
-    rejected("constant global value int\n", "S1029");
-    for text in ["constant public value int\n", "global private value int\n"] {
+    rejected("constant static value int\n", "S1029");
+    for text in [
+        "constant public value int\n",
+        "constant private value int\n",
+    ] {
         let source = SourceFile::new(0, "case.trn".into(), text.to_owned());
         let diagnostics = parse(&source, lex(&source).unwrap()).diagnostics;
         assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
         assert_eq!(diagnostics[0].code, "S1029");
     }
-    for text in ["global function main;\n", "constant function main;\n"] {
+    for text in ["pure function main;\n", "constant function main;\n"] {
         let source = SourceFile::new(0, "case.trn".into(), text.to_owned());
         let diagnostics = parse(&source, lex(&source).unwrap()).diagnostics;
         assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
@@ -1312,7 +1327,7 @@ fn scoped_regions_preserve_nested_statement_and_call_boundaries() {
 
 #[test]
 fn declaration_modifiers_keep_typed_arguments_separate_from_initializer() {
-    let tree = parse_source("with first, (second; 64, enabled = true) global count int = 3\n");
+    let tree = parse_source("with first, (second; 64, enabled = true) constant count int = 3\n");
     let declaration = &tree.root.children[0];
     assert_eq!(declaration.kind, SyntaxKind::Binding);
     assert_eq!(declaration.modifier_applications.len(), 2);
@@ -1327,7 +1342,7 @@ fn declaration_modifiers_keep_typed_arguments_separate_from_initializer() {
 
 #[test]
 fn rejects_structural_keyword_in_modifier_position() {
-    rejected("with scoped-access, global item = 1\n", "S1120");
+    rejected("with scoped-access, constant item = 1\n", "S1120");
 }
 
 #[test]

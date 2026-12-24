@@ -1865,105 +1865,6 @@ fn application_and_library_preludes_are_independent() {
 }
 
 #[test]
-fn global_store_warnings_follow_exits_and_calls_before_replacement() {
-    let workspace = TempPackage::new();
-    workspace.write(
-        "src/writes.trn",
-        concat!(
-            "namespace acme/lib\n",
-            "global early int = 0\n",
-            "global stopped int = 0\n",
-            "global during int = 0\n",
-            "global rhs int = 0\n",
-            "global counted int = 0\n",
-            "global overwritten int = 0\n",
-            "global after-loop int = 0\n",
-            "public function early-return; flag bool\n",
-            "  global early = 1\n",
-            "  if flag\n",
-            "    return\n",
-            "  global early = 2\n",
-            "public function early-break; flag bool\n",
-            "  while true\n",
-            "    global stopped = 1\n",
-            "    if flag\n",
-            "      break\n",
-            "    global stopped = 2\n",
-            "    break\n",
-            "public function observe int; callback function to int\n",
-            "  global during = 1\n",
-            "  seen = callback;\n",
-            "  global during = 2\n",
-            "  return seen\n",
-            "public function replace-from; callback function to int\n",
-            "  global rhs = 1\n",
-            "  global rhs = callback;\n",
-            "public function increment; flag bool\n",
-            "  global counted = 1\n",
-            "  counted++\n",
-            "  if flag\n",
-            "    return\n",
-            "  global counted = 3\n",
-            "public function replace;\n",
-            "  global overwritten = 1\n",
-            "  global overwritten = 2\n",
-            "  while true\n",
-            "    global after-loop = 1\n",
-            "    break\n",
-            "  global after-loop = 2\n",
-        ),
-    );
-    for artifact in ["library", "executable"] {
-        workspace.write(
-            "package.toml",
-            &format!(
-                "package = \"acme/lib\"\nartifact = \"{artifact}\"\nprelude = false\n[namespaces]\n\"acme/lib\" = \"src\"\n"
-            ),
-        );
-        if artifact == "executable" {
-            // The library has no internal reader. In the application a different
-            // function (in an earlier file) can observe the same stores.
-            workspace.write(
-                "src/main.trn",
-                concat!(
-                    "namespace acme/lib\n",
-                    "function current int;\n",
-                    "  return early + stopped + during + rhs + counted + overwritten + after-loop\n",
-                    "function main;\n",
-                    "  early-return; true\n",
-                    "  early-break; true\n",
-                    "  observe; current\n",
-                    "  replace-from; current\n",
-                    "  increment; true\n",
-                    "  replace;\n",
-                    "  current;\n",
-                ),
-            );
-        }
-        let compilation = compile_package(&Package::load(&workspace.0).unwrap()).unwrap();
-        let diagnostics: Vec<_> = compilation
-            .warnings
-            .iter()
-            .map(|warning| (warning.code.as_ref(), warning.message.as_str()))
-            .collect();
-        assert_eq!(
-            diagnostics,
-            [
-                (
-                    "W4002",
-                    "initial value assigned to `overwritten` is never read"
-                ),
-                (
-                    "W4002",
-                    "initial value assigned to `after-loop` is never read"
-                ),
-            ],
-            "{artifact}"
-        );
-    }
-}
-
-#[test]
 fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     fn diagnostics(warnings: &[terrane_compiler::Diagnostic]) -> Vec<(&str, &str)> {
         warnings
@@ -1982,24 +1883,8 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
         concat!(
             "namespace acme/lib\n",
             "public constant version = 'v1'\n",
-            "global generation int = 1\n",
-            "global ticks int = 1\n",
-            "global overwritten int = 0\n",
-            "private global internal int\n",
-            "private global private-ticks int = 1\n",
             "private constant secret = 7\n",
             "public function bump;\n",
-            "  global generation = 2\n",
-            "  global internal = 2\n",
-            "  ticks++\n",
-            "  private-ticks++\n",
-            "  early-ticks++\n",
-            "global early-ticks int = 1\n",
-            "public function reset; enabled bool\n",
-            "  if enabled\n",
-            "    global generation = 0\n",
-            "  global overwritten = 4\n",
-            "  global overwritten = 5\n",
             "  local-count int = 1\n",
             "  local-count++\n",
         ),
@@ -2015,12 +1900,6 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     .unwrap();
     let production = [
         ("W4001", "binding `secret` is never read"),
-        ("W4001", "binding `internal` is never read"),
-        ("W4002", "value assigned to `private-ticks` is never read"),
-        (
-            "W4002",
-            "initial value assigned to `overwritten` is never read",
-        ),
         ("W4002", "value assigned to `local-count` is never read"),
     ];
     assert_eq!(diagnostics(&standalone.warnings), production);
@@ -2030,10 +1909,7 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
         concat!(
             "namespace acme/lib\n",
             "constant test-only = 1\n",
-            "global test-count int = 1\n",
             "function test-library;\n",
-            "  global generation = 3\n",
-            "  test-count++\n",
             "  unused-local = 2\n",
         ),
     );
@@ -2043,7 +1919,6 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     let mut expected = production.to_vec();
     expected.extend([
         ("W4001", "binding `test-only` is never read"),
-        ("W4002", "value assigned to `test-count` is never read"),
         ("W4001", "binding `unused-local` is never read"),
     ]);
     assert_eq!(diagnostics(&tier.warnings), expected);
@@ -2056,7 +1931,7 @@ fn library_warnings_do_not_leak_into_consumers_or_flag_exports() {
     );
     workspace.write(
         "app/src/main.trn",
-        "namespace app\nfrom /acme/lib import bump\nfunction main;\n  bump;\n  generation\n  ticks\n",
+        "namespace app\nfrom /acme/lib import bump, version\nfunction main;\n  bump;\n  version\n",
     );
     let consumer = Package::load(workspace.0.join("app")).unwrap();
     let compilation = compile_package(&consumer).unwrap();

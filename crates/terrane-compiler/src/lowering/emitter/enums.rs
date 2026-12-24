@@ -430,7 +430,7 @@ impl<'a> Emitter<'a> {
             && self
                 .package
                 .resolve_name_at(self.unit, operand.span.start, self.text(operand))
-                .is_some_and(|symbol| symbol.kind == SymbolKind::Binding && !symbol.global)
+                .is_some_and(|symbol| symbol.kind == SymbolKind::Binding)
             && value_type.as_ref().is_some_and(|value_type| {
                 !crate::semantics::application_is_resource_owning(self.package, value_type)
             }) {

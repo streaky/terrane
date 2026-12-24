@@ -155,7 +155,7 @@ impl<'a> CheckedStmt<'a> {
                     unit,
                 })
             }
-            S::Binding => StmtKind::Bind(CheckedBinding::new(syntax, source)),
+            S::Binding => StmtKind::Bind(CheckedBinding::new(syntax)),
             S::Assignment => {
                 let [target, value] = children else {
                     unreachable!("checked assignment")
@@ -171,7 +171,6 @@ impl<'a> CheckedStmt<'a> {
                         syntax,
                         name: target,
                         initializer: Some(value),
-                        declared_global: false,
                     })
                 } else {
                     StmtKind::Assign {
@@ -415,25 +414,19 @@ pub(crate) struct CheckedBinding<'a> {
     pub(crate) syntax: &'a SyntaxNode,
     pub(crate) name: &'a SyntaxNode,
     pub(crate) initializer: Option<&'a SyntaxNode>,
-    pub(crate) declared_global: bool,
 }
 
 impl<'a> CheckedBinding<'a> {
-    fn new(syntax: &'a SyntaxNode, source: &str) -> Self {
+    fn new(syntax: &'a SyntaxNode) -> Self {
         let name_index = syntax
             .children
             .iter()
             .position(|child| child.kind == SyntaxKind::Name)
             .expect("checked binding name");
-        let declared_global = syntax.children.iter().any(|child| {
-            child.kind == SyntaxKind::DeclarationQualifier
-                && &source[child.span.start..child.span.end] == "global"
-        });
         Self {
             syntax,
             name: &syntax.children[name_index],
             initializer: binding_initializer(syntax, name_index),
-            declared_global,
         }
     }
 }

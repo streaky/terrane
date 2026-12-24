@@ -1,0 +1,6 @@
+namespace parent/child
+function main;
+    global int = 1
+    global = global + seed
+    global++
+    print; global

@@ -1,0 +1,5 @@
+namespace namespace-variable-uninitialized
+base int
+constant derived int = base + 1
+function main;
+    print; derived

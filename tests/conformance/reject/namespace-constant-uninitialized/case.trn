@@ -1,0 +1,4 @@
+namespace namespace-constant-uninitialized
+constant v int
+function main;
+    print; v

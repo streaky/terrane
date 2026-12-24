@@ -2,8 +2,6 @@ namespace guarded-checked-arithmetic
 
 from /core/errors import arithmetic-overflow
 
-global parity int8 = 0
-
 function transition int8; input int8
   value int8 = input
   if value % 2 == 0
@@ -89,7 +87,7 @@ function positive-lower-bound; input int8
   catch arithmetic-overflow
     print; >lower-caught
 
-function global-condition int8; input int8
+function unrelated-condition int8; input int8, parity int8
   value int8 = input
   if parity == 0
     value = value / 2
@@ -102,7 +100,7 @@ function main;
   print; (transition; 41)
   positive-lower-bound; 72
   positive-lower-bound; 10
-  print; (global-condition; 41)
+  print; (unrelated-condition; 41, 0)
   upper int8 = 43
   try
     if upper % 2 == 0

@@ -1,7 +1,7 @@
 namespace parent
 
-global global-root int = 1
-global global-body int = 2
+public constant global-root int = 1
+public constant global-body int = 2
 
 public function parent-root int;
     return global-root

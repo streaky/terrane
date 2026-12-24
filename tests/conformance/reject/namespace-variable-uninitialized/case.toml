@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0007"
+contains = "`base` may be read before it is assigned"
+line = "3"

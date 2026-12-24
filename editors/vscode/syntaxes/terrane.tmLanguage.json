@@ -213,7 +213,7 @@
     },
     "keywords": {
       "name": "keyword.control.terrane",
-      "match": "(?<![A-Za-z0-9_+*%<>-])(?:a|and|as|async|await|break|case|catch|class|constant|construct|continue|destruct|else|extends|finally|for|from|function|global|goto|if|implements|import|in|instance|interface|is|label|match|move|mutable|namespace|not|of|or|private|protected|public|ref|return|rust|select|self|shared|static|switch|this|throw|throws|to|trait|try|unsafe|use|uses|when|while|with|yield)(?![A-Za-z0-9_+*%<>-])"
+      "match": "(?<![A-Za-z0-9_+*%<>-])(?:a|and|as|async|await|break|case|catch|class|constant|construct|continue|destruct|else|extends|finally|for|from|function|goto|if|implements|import|in|instance|interface|is|label|match|move|mutable|namespace|not|of|or|private|protected|public|ref|return|rust|select|self|shared|static|switch|this|throw|throws|to|trait|try|unsafe|use|uses|when|while|with|yield)(?![A-Za-z0-9_+*%<>-])"
     },
     "literals": {
       "name": "constant.language.terrane",

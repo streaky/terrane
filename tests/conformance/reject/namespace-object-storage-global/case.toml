@@ -1,4 +1,0 @@
-phase = "check"
-status = "reject"
-code = "T0226"
-contains = "local binding or parameter"

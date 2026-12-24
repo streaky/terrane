@@ -1,4 +1,0 @@
-package = "program-global-mismatched-read"
-[namespaces]
-a = "a"
-b = "b"

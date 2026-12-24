@@ -134,7 +134,6 @@ impl Emitter<'_> {
         let binding = self.local_typed_binding(then_target)?;
         let else_binding = self.local_typed_binding(else_target)?;
         if binding.span != else_binding.span
-            || self.global_storage(then_target).is_some()
             || self.reference_backed(binding)
             || self.is_async_mutable_capture(then_target)
         {
@@ -342,10 +341,7 @@ impl Emitter<'_> {
             let Some(binding) = self.local_typed_binding(node) else {
                 return false;
             };
-            if self.global_storage(node).is_some()
-                || self.reference_backed(binding)
-                || self.is_async_mutable_capture(node)
-            {
+            if self.reference_backed(binding) || self.is_async_mutable_capture(node) {
                 return false;
             }
         }

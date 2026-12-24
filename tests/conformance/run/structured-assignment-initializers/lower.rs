@@ -1,5 +1,4 @@
 // Generated deterministically by Terrane <version>.
-include!("lower.support.rs");
 // Source: case.trn
 // Namespace: structured-assignment-initializers
 #[derive(Clone)]
@@ -70,21 +69,30 @@ fn choose(y: terrane_int_support::Int) -> terrane_int_support::Int {
     return y.clone();
 }
 fn main() {
+    let seeded: terrane_int_support::Int;
     let wrapped: Holder;
     let first: Item;
     let second: Item;
     let returned: Item;
     let mut keyword: KeywordFields;
+    seeded = {
+        let mut instance = Item::terrane_construct();
+        {
+            let __terrane_value: terrane_int_support::Int = terrane_int_support::Int::from(
+                8_i128,
+            );
+            instance.value = __terrane_value;
+        }
+        instance
+    }
+        .value
+        .clone();
     wrapped = Holder::terrane_construct();
     println!(
         "{}{}{}", terrane_scalar_support::scalar_text(&wrapped.child.value),
         String::from(":"), terrane_scalar_support::scalar_text(&wrapped.child.title)
     );
-    println!(
-        "{}", terrane_scalar_support::scalar_text(&__TERRANE_GLOBAL_SEEDED.lock()
-        .expect("program-global lock poisoned").clone().unwrap_or_else(| |
-        __terrane_uninitialized_binding("seeded", "case.trn", 29, 12)))
-    );
+    println!("{}", terrane_scalar_support::scalar_text(&seeded));
     first = {
         let mut instance = Item::terrane_construct();
         {

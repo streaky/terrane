@@ -278,3 +278,47 @@ The language server keeps the signature label but omits the parameter list when 
 **Change:** For automatic discovery, mark the application class and use `root = "/app::server"` instead of `declarations` to disambiguate it. If `S2060` reports an inherited handler, override and annotate it on the receiving class; unmarked overrides hide the annotation. When a dependency hides the declaring class or trait, the diagnostic names only the receiver. Regenerate interfaces for such routers even if the previous version reported no error: it could omit the handler entirely. Give a branch a result containing a concrete class rather than only an interface or scalar. Regenerate other old declaration interfaces when requested. Branch parameters and classes used as both routers and models can now bring additional fields into the request; check the generated schema.
 
 **Verify:** Check the generated inventory and a real invocation, including a nested handler or model. File-only generation can supply types for authored signatures only when no consumer needs an initial declaration pass. See [build-time tools](../manual/reference/records/tooling/build-time-tools.yaml) and the [consumer tool fixtures](../crates/terrane-compiler/tests/consumer_tools.rs).
+
+### 2026-12-24 — Replace program-global bindings
+
+**`replace-program-globals` · Required edit and behaviour review.** Program-global bindings no longer exist. Search authored source, generators and templates for former `global` declarations and updates, and for their readers across namespaces. `global` is an ordinary identifier, not a reserved word or a qualifier, and no migration diagnostic is guaranteed. In particular, `global count = 1` can now be interpreted as a typed declaration of `global` when `count` names a type. Other former forms may fail or resolve to different visible names.
+
+**Change.** Carry mutable state through parameters and return values, keeping ownership and update order explicit:
+
+```diff
+-global count int = 0
+-function increment;
+-    global count = count + 1
++function increment int; count int
++    return count + 1
+ function main;
+-    increment;
+-    print; count
++    count = 0
++    count = increment; count
++    print; count
+```
+
+For immutable values, use a namespace `constant` where appropriate. Namespace constants are public by default and accessible to descendants without imports; private constants are confined to their declaring namespace. Function constants remain lexical. Namespace variables cannot substitute for mutable state read by functions: they remain confined to namespace-level declarations in their own namespace.
+
+**Review assignments even without `global`.** An untyped assignment to a visible ancestor or imported constant, including a function-local import, now reports `S2022`; previously an ancestor assignment could compile but silently leave the constant unchanged. If a separate local was intended, declare it explicitly, for example `limit int = 3`. An ancestor's private constant no longer blocks a same-named local: code that formerly reported `S2021` can now create that local. Parameters can also shadow visible namespace constants and functions rather than reporting `S2012`; review names where the intended binding matters.
+
+Namespace bindings that store callable values now report `T0012`; declare a named function directly, keep the callable local or pass it as a parameter. Initialize every namespace `constant`, even an unread one. An ordinary namespace variable can still receive its first value from a later assignment in the same file. A missing constant initializer or a read without an assigned value reports `T0007`.
+
+**Keep.** Do not mechanically rewrite ordinary identifiers or namespace paths such as `/deps/godot/global`, class static fields, thread-local facilities or prelude names. `global import with` is not a supported importer form.
+
+**Verify.** Exercise readers and updates, including callbacks and cross-namespace callers, and compare ordering and state. The revised example prints `1`. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml); direct and function-mediated dependency cycles remain rejected.
+
+### 2026-12-24 — Move namespace startup statements into functions
+
+**`move-namespace-startup-statements` · Required edit and behaviour review.** Search authored sources, generators and templates for standalone calls, bare expressions, discards, `if` and `while` at namespace level. These now report `S2034`; previously they could compile but be silently ignored, or a block assigning an uninitialized variable could produce a backend `S9003`.
+
+**Trailing `main`.** Delete a line containing only `main` at namespace level. Keep the `function main;` declaration and its body: an executable runs its entry point automatically. The bare name never called it. Check embedded test programs and consumer tools as well as application source.
+
+**Change.** Move intended executable work into a function such as `main` and call it from the appropriate entry point. If the work computes a namespace value, use a function result as its initializer instead. Review intended effects: formerly ignored statements did not run, so moving them into an invoked function can change behaviour.
+
+**Keep.** Namespace and import forms, declarations, and direct plain-name assignments to namespace storage remain legal under ordinary lookup and assignment rules. Assignments folded into initialization are not general startup statements. Namespace variables remain unavailable to function bodies; pass values through parameters and results instead.
+
+**Inline Rust.** A `rust` or `unsafe rust` namespace initializer can now read a visible variable in its own namespace. A former missing-value backend error or unused-variable warning for such a read may no longer occur. These reads participate in dependency, cycle and availability checks; Rust-local shadowing and function-boundary restrictions still apply.
+
+**Verify.** Exercise the intended entry point and resulting values, rather than assuming previously ignored work ran. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml), the `namespace-executable-statement` rejection and the `namespace-scalar-storage` conformance case.

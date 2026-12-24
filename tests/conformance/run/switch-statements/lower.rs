@@ -3,22 +3,6 @@ include!("lower.support.rs");
 // Source: case.trn
 // Namespace: switch-statements
 fn choose() -> terrane_int_support::Int {
-    {
-        let value = __TERRANE_GLOBAL_CALLS
-            .lock()
-            .expect("program-global lock poisoned")
-            .clone()
-            .unwrap_or_else(|| __terrane_uninitialized_binding(
-                "calls",
-                "case.trn",
-                6,
-                20,
-            ))
-            .clone() + terrane_int_support::Int::from(1_i128);
-        *__TERRANE_GLOBAL_CALLS.lock().expect("program-global lock poisoned") = Some(
-            value,
-        );
-    }
     println!("{}", String::from("selector"));
     return terrane_int_support::Int::from(2_i128);
 }
@@ -61,26 +45,18 @@ fn narrow(value: Option<String>) -> String {
 }
 fn main() {
     let mut joined: Option<String> = None;
-    let __terrane_switch_value_685 = &choose();
-    if __terrane_switch_value_685 == &candidate(terrane_int_support::Int::from(1_i128)) {
+    let __terrane_switch_value_634 = &choose();
+    if __terrane_switch_value_634 == &candidate(terrane_int_support::Int::from(1_i128)) {
         println!("{}", String::from("wrong"));
-    } else if __terrane_switch_value_685
+    } else if __terrane_switch_value_634
         == &candidate(terrane_int_support::Int::from(2_i128))
-        || __terrane_switch_value_685
+        || __terrane_switch_value_634
             == &candidate(terrane_int_support::Int::from(3_i128))
     {
         println!("{}", String::from("selected"));
     } else {
         println!("{}", String::from("wrong-default"));
     }
-    println!(
-        "{}", terrane_scalar_support::scalar_text(&{ let mut __terrane_text =
-        String::with_capacity(10); __terrane_text.push_str("selectors:");
-        terrane_scalar_support::ScalarDisplay::write_scalar(&__TERRANE_GLOBAL_CALLS
-        .lock().expect("program-global lock poisoned").clone().unwrap_or_else(| |
-        __terrane_uninitialized_binding("calls", "case.trn", 42, 27)), &mut
-        __terrane_text); __terrane_text })
-    );
     if condition(false, String::from("first")) {
         println!("{}", String::from("wrong-first"));
     } else if condition(true, String::from("second")) {
@@ -90,15 +66,15 @@ fn main() {
     } else {
         println!("{}", String::from("wrong-default"));
     }
-    let __terrane_switch_value_1204 = &4;
-    if __terrane_switch_value_1204 == &1 {
+    let __terrane_switch_value_1121 = &4;
+    if __terrane_switch_value_1121 == &1 {
         println!("{}", String::from("wrong"));
     }
-    let __terrane_switch_value_1259 = &String::from("b");
-    if __terrane_switch_value_1259.as_str() == "a" {
+    let __terrane_switch_value_1176 = &String::from("b");
+    if __terrane_switch_value_1176.as_str() == "a" {
         println!("{}", String::from("wrong"));
-    } else if __terrane_switch_value_1259.as_str() == "b"
-        || __terrane_switch_value_1259.as_str() == "c"
+    } else if __terrane_switch_value_1176.as_str() == "b"
+        || __terrane_switch_value_1176.as_str() == "c"
     {
         let _ = joined.insert(String::from("joined"));
     } else {
@@ -106,7 +82,7 @@ fn main() {
     }
     println!(
         "{}", terrane_scalar_support::scalar_text(&joined.as_ref().unwrap_or_else(| |
-        __terrane_uninitialized_binding("joined", "case.trn", 62, 12)))
+        __terrane_uninitialized_binding("joined", "case.trn", 58, 12)))
     );
     println!(
         "{}{}{}{}{}",

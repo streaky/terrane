@@ -1,4 +1,0 @@
-phase = "check"
-status = "reject"
-code = "T0002"
-entrypoint = "package.toml"

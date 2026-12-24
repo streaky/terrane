@@ -67,13 +67,6 @@ pub(super) fn analyze_binding_node(
     bindings: &mut Vec<TypedBinding>,
     scope: Option<Span>,
 ) -> Result<(), SemanticFailure> {
-    let scope = if node.children.iter().any(|child| {
-        child.kind == SyntaxKind::DeclarationQualifier && node_text(&unit.source, child) == "global"
-    }) {
-        None
-    } else {
-        scope
-    };
     if node.kind == SyntaxKind::Assignment
         && let [target, value] = node.children.as_slice()
         && let target = ungrouped_expression(target)

@@ -791,7 +791,7 @@ pub(crate) mod snapshot {
         // structured initialization shares tokens with its synthetic binding.
         // Both must remain eligible for the repaired warm hit.
         let text = format!(
-            "# {}\nprint; 42\nswitch 1\n    case 1, 2\n        instance item; {{ value = 5 }}\n",
+            "# {}\nprint; 42\nswitch 1\n    case 1, 2\n        instance item; {{ value = 5 }}\nglobal int = 0\nglobal++\n",
             "x".repeat(MIN_SOURCE)
         );
         fs::write(&path, &text).unwrap();

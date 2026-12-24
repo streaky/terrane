@@ -26,7 +26,7 @@ fn whole_store(mut statement: CheckedStmt<'_>) -> Option<(&SyntaxNode, &SyntaxNo
     loop {
         match statement.kind {
             StmtKind::Assign { place, value } => return Some((place.syntax, value)),
-            StmtKind::Bind(binding) if !binding.declared_global => {
+            StmtKind::Bind(binding) => {
                 return Some((binding.name, binding.initializer?));
             }
             StmtKind::If(branch) => {

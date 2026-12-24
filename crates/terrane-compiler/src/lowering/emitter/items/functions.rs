@@ -23,12 +23,6 @@ use crate::{
 mod function_loan_signature;
 pub(super) use function_loan_signature::LoanSignature;
 
-fn contains_unsafe_call(node: &SyntaxNode) -> bool {
-    node.kind == SyntaxKind::UnsafeRustBlock
-        || crate::syntax::call_is_unsafe(node)
-        || node.children.iter().any(contains_unsafe_call)
-}
-
 impl Emitter<'_> {
     pub(in crate::lowering::emitter) fn function(&mut self, function: CheckedFunction<'_>) {
         let contract = function.contract;
@@ -608,7 +602,7 @@ impl Emitter<'_> {
                 format!("<{}>", generics.join(", "))
             }
         };
-        if contract.is_unsafe || contains_unsafe_call(node) {
+        if contract.is_unsafe || super::contains_unsafe_call(node) {
             self.line("#[allow(unsafe_code)]");
         }
         if receiver.is_none()

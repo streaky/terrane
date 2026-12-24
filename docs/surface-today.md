@@ -299,7 +299,7 @@ Terrane package
     │   └── thread-local-int                   per-existing-host-thread get / write; shared identity, stale-owner sweep
     ├── namespace                              hierarchical object container
     │   ├── variable                           namespace-local value
-    │   ├── constant                           namespace-local or program-global value
+    │   ├── constant                           namespace value
     │   ├── function                           callable value
     │   ├── nested namespace                   hierarchical name
     │   └── import                             selected names or namespace binding
@@ -777,14 +777,14 @@ Projected native records instead retain their admitted storage and construction 
 Terrane resolves every bare name through one ordered view:
 
 ```text
-lexical scope -> namespace -> program-global -> default prelude
+lexical scope -> namespace -> /core/types -> default prelude
 ```
 
 The first matching name may denote a value, function, canonical descriptor, namespace, or imported entity. There is no leading-dot object form: `.` appears only between a receiver and a member, as in `value.name`. Namespace qualification uses `namespace::name`.
 
-Namespaces form a package-wide tree assembled before reference resolution. Paths use `/` between canonical lowercase segments, with root `/` and parent `..` anchoring. Authored manifests bound sorted recursive source discovery through namespace-root-to-directory mappings, and every discovered declaration is checked against its longest-prefix directory correspondence. Generated Cargo projects live under the package root, and `terrane-build.toml` records the resolved package-relative source set. Direct `.trn` input remains an exempt implicit one-unit package. Selected imports, namespace bindings, visibility, lexical shadowing, program globals, and explicit `global`/`constant` binding rules are implemented.
+Namespaces form a package-wide tree assembled before reference resolution. Paths use `/` between canonical lowercase segments, with root `/` and parent `..` anchoring. Authored manifests bound sorted recursive source discovery through namespace-root-to-directory mappings, and every discovered declaration is checked against its longest-prefix directory correspondence. Generated Cargo projects live under the package root, and `terrane-build.toml` records the resolved package-relative source set. Direct `.trn` input remains an exempt implicit one-unit package. Selected imports, namespace bindings, visibility, lexical shadowing, and `constant` binding rules are implemented.
 
-A top-level plain assignment creates a namespace variable. Functions cannot read or write namespace variables across that boundary; mutable state must cross as an explicit `global`, parameter, or return value. Namespace variables cannot be `public`.
+A top-level plain assignment creates a namespace variable. Functions cannot read or write namespace variables across that boundary; mutable state must cross as a parameter or return value. Namespace variables cannot be `public`. Namespace constants are public by default and accessible to descendants without imports; private constants are confined to their declaring namespace. Function constants are lexical.
 
 `constant` declarations are non-rebindable at every supported identity tier. In one lexical scope, an ordinary assignment to an already initialized local creates a replacement binding; its initializer sees the earlier binding, and its inferred type may change. Assignment to an uninitialized local, an enclosing-scope binding, or a parameter remains mutation. Generated Rust marks only genuinely mutated storage mutable.
 

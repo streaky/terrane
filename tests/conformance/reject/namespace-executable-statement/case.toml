@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "S2034"
+contains = "executable statements are not allowed at namespace level"
+line = "3"

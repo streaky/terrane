@@ -271,15 +271,7 @@ impl Emitter<'_> {
             StmtKind::WithRegion(region) => self.with_region_statement(region),
             StmtKind::Match(checked) => self.enum_match_statement(node.span, checked),
             StmtKind::Switch(checked) => self.switch_statement(node.span, checked),
-            StmtKind::Bind(binding) => {
-                if !self.global_assignment(
-                    binding.name,
-                    binding.initializer,
-                    binding.declared_global,
-                ) {
-                    self.binding(binding);
-                }
-            }
+            StmtKind::Bind(binding) => self.binding(binding),
             StmtKind::Assign { place, value } => self.assignment(node, place, value),
             StmtKind::Call { callee, arguments } => {
                 let expression = if let Some(expression) =
@@ -590,9 +582,6 @@ impl Emitter<'_> {
     )]
     fn assignment(&mut self, node: &SyntaxNode, place: CheckedPlace<'_>, value: &SyntaxNode) {
         let target = place.syntax;
-        if self.global_assignment(target, Some(value), false) {
-            return;
-        }
         if let Some((receiver, index)) = place.indexed
             && let Some(receiver_type) = self.receiver_value_type(receiver)
         {
@@ -2329,20 +2318,6 @@ impl Emitter<'_> {
 
     fn postfix(&mut self, node: &SyntaxNode, value: &SyntaxNode, addition: bool) {
         let value_type = self.value_type(value);
-        if let Some(storage) = self.global_storage(value) {
-            self.line("{");
-            self.indent += 1;
-            self.line(&format!(
-                "let mut value = {storage}.lock().expect(\"program-global lock poisoned\");"
-            ));
-            let failure = self.uninitialized_binding_failure(value);
-            let current = format!("value.clone().unwrap_or_else(|| {failure})");
-            let updated = self.postfix_updated_value(&current, value_type, addition, node);
-            self.line(&format!("*value = Some({updated});"));
-            self.indent -= 1;
-            self.line("}");
-            return;
-        }
         let current = self.expression(value);
         let updated = self.postfix_updated_value(&current, value_type, addition, node);
         let previous_assignment_target = self.assignment_target;

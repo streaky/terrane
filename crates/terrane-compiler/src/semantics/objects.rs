@@ -4149,7 +4149,6 @@ fn rebuild_typed_bindings(package: &mut SemanticPackage) -> Result<(), SemanticF
         // A loop-carried RHS may discover an earlier inferred declaration.
         // Declaration identities are source-owned; their finite reaching-type
         // alternatives grow through the same joins as the loop fixed point.
-        link_program_global_types(package);
         super::scope_flow::validate_definite_assignment(package)?;
         first_pass = false;
     }
@@ -4175,7 +4174,6 @@ fn external_constant_reads(package: &SemanticPackage) -> BTreeMap<Span, Vec<Span
                 package.resolve_name_at(unit, node.span.start, node_text(&unit.source, node))
             && symbol.kind == SymbolKind::Binding
             && symbol.constant
-            && !symbol.global
             && let Some(span) = symbol.declaration_span
             && span.file != unit.source.id()
         {
@@ -4270,82 +4268,6 @@ fn link_imported_constants(package: &mut SemanticPackage) -> Result<(), Semantic
     Ok(())
 }
 
-fn link_program_global_types(package: &mut SemanticPackage) -> bool {
-    if package.globals.is_empty() {
-        return false;
-    }
-    let declarations = package
-        .globals
-        .values()
-        .filter_map(|symbol| {
-            let span = symbol.declaration_span?;
-            let declaration_unit = package
-                .units
-                .iter()
-                .find(|unit| unit.source.id() == span.file)?;
-            let value_type = declaration_unit
-                .typed_bindings
-                .iter()
-                .find(|binding| {
-                    binding.name == symbol.name
-                        && span.start <= binding.span.start
-                        && binding.span.end <= span.end
-                })?
-                .value_type
-                .clone();
-            Some((symbol.name.clone(), value_type))
-        })
-        .collect::<Vec<_>>();
-    let mut additions = Vec::new();
-    for unit in &package.units {
-        fn visit(
-            package: &SemanticPackage,
-            unit: &SemanticUnit,
-            node: &SyntaxNode,
-            declarations: &[(String, ValueType)],
-            additions: &mut Vec<((u32, usize, usize), ValueType)>,
-        ) {
-            if node.kind == SyntaxKind::Name {
-                let name = node_text(&unit.source, node);
-                if package
-                    .resolve_name_at(unit, node.span.start, name)
-                    .is_some_and(|symbol| symbol.global)
-                    && let Some((_, value_type)) =
-                        declarations.iter().find(|(global, _)| global == name)
-                {
-                    additions.push((
-                        (node.span.file, node.span.start, node.span.end),
-                        value_type.clone(),
-                    ));
-                }
-            }
-            for child in &node.children {
-                visit(package, unit, child, declarations, additions);
-            }
-        }
-        visit(
-            package,
-            unit,
-            &unit.tree.root,
-            &declarations,
-            &mut additions,
-        );
-    }
-    let mut changed = false;
-    for unit in &mut package.units {
-        for (key, value_type) in additions
-            .iter()
-            .filter(|((file, _, _), _)| *file == unit.source.id())
-        {
-            if unit.selected_expression_types.get(key) != Some(value_type) {
-                unit.selected_expression_types
-                    .insert(*key, value_type.clone());
-                changed = true;
-            }
-        }
-    }
-    changed
-}
 fn populate_projected_call_result_types(
     package: &mut SemanticPackage,
 ) -> Result<(), SemanticFailure> {
@@ -10781,19 +10703,29 @@ pub(super) fn substitute_projected_generic(
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "closure capture syntax traversal and canonical binding publication form one pass"
-)]
+fn closure_node(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
+    if node.kind == SyntaxKind::AnonymousFunction && node.span == span {
+        return Some(node);
+    }
+    node.span_candidates(span)
+        .iter()
+        .find_map(|child| closure_node(child, span))
+}
+
 pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
     fn collect(
+        package: &SemanticPackage,
         unit: &SemanticUnit,
         closure: Span,
         node: &SyntaxNode,
         captures: &mut BTreeSet<String>,
-        declaration_name: bool,
-        package: &SemanticPackage,
     ) {
+        // Only storage owned by an enclosing lexical scope needs a capture.
+        // A namespace value is read from its static at the point of use.
+        let is_outer_local = |binding: &TypedBinding| {
+            binding.scope.is_some()
+                && !(closure.start <= binding.span.start && binding.span.end <= closure.end)
+        };
         if matches!(
             node.kind,
             SyntaxKind::RustBlock | SyntaxKind::UnsafeRustBlock
@@ -10803,31 +10735,20 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
             {
                 if let Some((_, binding)) =
                     crate::lowering::rust_value_binding_at(unit, node.span.start, &identifier)
-                    && !(closure.start <= binding.span.start && binding.span.end <= closure.end)
-                    && !package
-                        .resolve_name_at(unit, node.span.start, &identifier)
-                        .is_some_and(|symbol| symbol.global)
+                    && is_outer_local(binding)
                 {
                     captures.insert(binding.name.clone());
                 }
             }
             return;
         }
-        if node.kind == SyntaxKind::Name && !declaration_name {
+        if node.kind == SyntaxKind::Name {
             let name = node_text(&unit.source, node);
-            if unit
-                .typed_bindings
-                .iter()
-                .rev()
-                .find(|binding| {
-                    binding.name == name && binding.is_visible_at(unit.source.id(), node.span.start)
-                })
-                .is_some_and(|binding| {
-                    !(closure.start <= binding.span.start && binding.span.end <= closure.end
-                        || package
-                            .resolve_name_at(unit, node.span.start, name)
-                            .is_some_and(|symbol| symbol.global))
-                })
+            if package
+                .resolve_name_at(unit, node.span.start, name)
+                .and_then(|symbol| symbol.declaration_span)
+                .and_then(|span| unit.binding_by_span(span))
+                .is_some_and(is_outer_local)
             {
                 captures.insert(name.to_owned());
             }
@@ -10835,6 +10756,7 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
         }
         match node.kind {
             SyntaxKind::Binding
+            | SyntaxKind::Parameter
             | SyntaxKind::FunctionDeclaration
             | SyntaxKind::AnonymousFunction => {
                 let mut skipped_name = false;
@@ -10843,34 +10765,26 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
                         skipped_name = true;
                         continue;
                     }
-                    collect(unit, closure, child, captures, false, package);
+                    collect(package, unit, closure, child, captures);
                 }
             }
             SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression => {
                 if let Some(receiver) = node.children.first() {
-                    collect(unit, closure, receiver, captures, false, package);
+                    collect(package, unit, closure, receiver, captures);
                 }
             }
             SyntaxKind::ConstructionExpression => {}
             SyntaxKind::Argument if node.children.len() > 1 => {
                 for child in node.children.iter().skip(1) {
-                    collect(unit, closure, child, captures, false, package);
+                    collect(package, unit, closure, child, captures);
                 }
             }
             _ => {
                 for child in &node.children {
-                    collect(unit, closure, child, captures, false, package);
+                    collect(package, unit, closure, child, captures);
                 }
             }
         }
-    }
-    fn closure_node(node: &SyntaxNode, span: Span) -> Option<&SyntaxNode> {
-        if node.kind == SyntaxKind::AnonymousFunction && node.span == span {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| closure_node(child, span))
     }
 
     let mut by_span = BTreeMap::new();
@@ -10881,7 +10795,7 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
         {
             if let Some(node) = closure_node(&unit.tree.root, contract.span) {
                 let mut captures = BTreeSet::new();
-                collect(unit, contract.span, node, &mut captures, false, package);
+                collect(package, unit, contract.span, node, &mut captures);
                 if !captures.is_empty() {
                     by_span.insert(contract.span, captures.into_iter().collect::<Vec<_>>());
                 }

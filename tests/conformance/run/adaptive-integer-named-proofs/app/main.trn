@@ -80,4 +80,4 @@ function main;
         two = 0
         print; value / two
     catch division-by-zero
-        print; 'mutable shadow does not borrow the global proof'
+        print; 'mutable shadow does not borrow the namespace proof'

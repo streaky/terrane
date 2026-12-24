@@ -20,15 +20,6 @@ pub(super) fn validate_assignment_block(
                 let Some(name_node) = name_node else { continue };
                 let name = node_text(&unit.source, name_node).to_owned();
                 let initializer = super::ownership::binding_initializer(statement);
-                if statement.children.iter().any(|child| {
-                    child.kind == SyntaxKind::DeclarationQualifier
-                        && node_text(&unit.source, child) == "global"
-                }) {
-                    if let Some(value) = initializer {
-                        validate_assigned_reads(unit, value, declared, assigned)?;
-                    }
-                    continue;
-                }
                 declared.insert(name.clone());
                 if let Some(value) = initializer {
                     validate_assigned_reads(unit, value, declared, assigned)?;
@@ -411,7 +402,7 @@ fn validate_assigned_reads(
                             .is_none_or(|span| span.end <= node.span.start)
                     })
                 })
-                .is_some_and(|symbol| symbol.kind == SymbolKind::Function || symbol.global)
+                .is_some_and(|symbol| symbol.kind == SymbolKind::Function)
         {
             let key = (node.span.file, node.span.start, node.span.end);
             if !unit.flow_availability.contains_key(&key) {

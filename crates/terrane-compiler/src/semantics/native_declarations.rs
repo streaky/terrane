@@ -358,7 +358,6 @@ impl<'a> Producer<'a> {
             name: name.to_owned(),
             namespace: namespace.clone(),
             visibility: Visibility::Public,
-            global: false,
             constant: false,
             kind,
             declaration_span: Some(span),

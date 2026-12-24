@@ -14,18 +14,18 @@ fn transition(input: i8) -> i8 {
     } else if value.rem_euclid(2) == 0 {
         __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            0 /* terrane-site: case.trn:10:13-10:22 */,
+            0 /* terrane-site: case.trn:8:13-8:22 */,
         )
     } else {
         __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    1 /* terrane-site: case.trn:12:13-12:22 */,
+                    1 /* terrane-site: case.trn:10:13-10:22 */,
                 ),
                 1,
             ),
-            2 /* terrane-site: case.trn:12:13-12:26 */,
+            2 /* terrane-site: case.trn:10:13-10:26 */,
         )
     };
     return value;
@@ -42,18 +42,18 @@ fn transition_uint8(input: u8) -> u8 {
     } else if value.rem_euclid(2) == 0 {
         __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            3 /* terrane-site: case.trn:18:13-18:22 */,
+            3 /* terrane-site: case.trn:16:13-16:22 */,
         )
     } else {
         __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    4 /* terrane-site: case.trn:20:13-20:22 */,
+                    4 /* terrane-site: case.trn:18:13-18:22 */,
                 ),
                 1,
             ),
-            5 /* terrane-site: case.trn:20:13-20:26 */,
+            5 /* terrane-site: case.trn:18:13-18:26 */,
         )
     };
     return value;
@@ -72,16 +72,16 @@ fn transition_then(input: i8) -> i8 {
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    6 /* terrane-site: case.trn:26:13-26:22 */,
+                    6 /* terrane-site: case.trn:24:13-24:22 */,
                 ),
                 1,
             ),
-            7 /* terrane-site: case.trn:26:13-26:26 */,
+            7 /* terrane-site: case.trn:24:13-24:26 */,
         )
     } else {
         __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            8 /* terrane-site: case.trn:28:13-28:22 */,
+            8 /* terrane-site: case.trn:26:13-26:22 */,
         )
     };
     return value;
@@ -102,11 +102,11 @@ fn transition_remainder(input: i8) -> i8 {
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    9 /* terrane-site: case.trn:36:13-36:22 */,
+                    9 /* terrane-site: case.trn:34:13-34:22 */,
                 ),
                 1,
             ),
-            10 /* terrane-site: case.trn:36:13-36:26 */,
+            10 /* terrane-site: case.trn:34:13-34:26 */,
         )
     };
     return value;
@@ -123,12 +123,12 @@ fn transition_negative_coefficient(input: i8) -> i8 {
     } else if value.rem_euclid(2) == 0 {
         __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            11 /* terrane-site: case.trn:42:13-42:22 */,
+            11 /* terrane-site: case.trn:40:13-40:22 */,
         )
     } else {
         __terrane_raised(
             terrane_int_support::fixed_subtraction(100, value),
-            12 /* terrane-site: case.trn:44:13-44:24 */,
+            12 /* terrane-site: case.trn:42:13-42:24 */,
         )
     };
     return value;
@@ -146,18 +146,18 @@ fn transition_int64(input: i64) -> i64 {
     } else if value.rem_euclid(2) == 0 {
         __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            13 /* terrane-site: case.trn:50:13-50:22 */,
+            13 /* terrane-site: case.trn:48:13-48:22 */,
         )
     } else {
         __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    14 /* terrane-site: case.trn:52:13-52:22 */,
+                    14 /* terrane-site: case.trn:50:13-50:22 */,
                 ),
                 1,
             ),
-            15 /* terrane-site: case.trn:52:13-52:26 */,
+            15 /* terrane-site: case.trn:50:13-50:26 */,
         )
     };
     return value;
@@ -175,18 +175,18 @@ fn transition_int128(input: i128) -> i128 {
     } else if value.rem_euclid(2) == 0 {
         __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            16 /* terrane-site: case.trn:58:13-58:22 */,
+            16 /* terrane-site: case.trn:56:13-56:22 */,
         )
     } else {
         __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    17 /* terrane-site: case.trn:60:13-60:22 */,
+                    17 /* terrane-site: case.trn:58:13-58:22 */,
                 ),
                 1,
             ),
-            18 /* terrane-site: case.trn:60:13-60:26 */,
+            18 /* terrane-site: case.trn:58:13-58:26 */,
         )
     };
     return value;
@@ -197,18 +197,18 @@ fn both_affine(input: i8) -> i8 {
     if value > 0 {
         value = __terrane_raised(
             terrane_int_support::fixed_addition(value, 1),
-            19 /* terrane-site: case.trn:66:13-66:22 */,
+            19 /* terrane-site: case.trn:64:13-64:22 */,
         );
     } else {
         value = __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    20 /* terrane-site: case.trn:68:13-68:22 */,
+                    20 /* terrane-site: case.trn:66:13-66:22 */,
                 ),
                 1,
             ),
-            21 /* terrane-site: case.trn:68:13-68:26 */,
+            21 /* terrane-site: case.trn:66:13-66:26 */,
         );
     }
     return value;
@@ -219,23 +219,23 @@ fn nested_conditional(input: i8) -> i8 {
     if value < 0 {
         value = __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            22 /* terrane-site: case.trn:74:13-74:22 */,
+            22 /* terrane-site: case.trn:72:13-72:22 */,
         );
     } else if value.rem_euclid(2) == 0 {
         value = __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            23 /* terrane-site: case.trn:76:13-76:22 */,
+            23 /* terrane-site: case.trn:74:13-74:22 */,
         );
     } else {
         value = __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    24 /* terrane-site: case.trn:78:13-78:22 */,
+                    24 /* terrane-site: case.trn:76:13-76:22 */,
                 ),
                 1,
             ),
-            25 /* terrane-site: case.trn:78:13-78:26 */,
+            25 /* terrane-site: case.trn:76:13-76:26 */,
         );
     }
     return value;
@@ -256,12 +256,12 @@ fn positive_lower_bound(input: i8) {
             } else if value.rem_euclid(2) == 0 {
                 __terrane_raised_completion!(
                     terrane_int_support::fixed_subtraction(__terrane_raised_completion!(terrane_int_support::fixed_subtraction(value,
-                    100), 26 /* terrane-site: case.trn:85:15-85:26 */), 100),
-                    27 /* terrane-site: case.trn:85:15-85:32 */
+                    100), 26 /* terrane-site: case.trn:83:15-83:26 */), 100),
+                    27 /* terrane-site: case.trn:83:15-83:32 */
                 )
             } else {
                 __terrane_raised_completion!(
-                    terrane_int_support::fixed_division(value, 2), 28 /* terrane-site: case.trn:87:15-87:24 */
+                    terrane_int_support::fixed_division(value, 2), 28 /* terrane-site: case.trn:85:15-85:24 */
                 )
             };
             println!("{}", terrane_scalar_support::scalar_text(&value));
@@ -296,32 +296,32 @@ fn positive_lower_bound(input: i8) {
         }
     }
 }
-fn global_condition(input: i8) -> i8 {
+fn unrelated_condition(input: i8, parity: i8) -> i8 {
     let mut value: i8;
     value = input;
-    if __TERRANE_GLOBAL_PARITY
-        .lock()
-        .expect("program-global lock poisoned")
-        .clone()
-        .unwrap_or_else(|| __terrane_uninitialized_binding("parity", "case.trn", 94, 6))
-        == 0
-    {
-        value = __terrane_raised(
+    value = if value as u8 <= 42_u8 {
+        let __terrane_guarded_then = value / 2_i8;
+        let __terrane_guarded_else = 3_i8 * value as i8 + 1_i8;
+        let __terrane_guarded_mask = 0_i8.wrapping_sub((parity == 0) as i8);
+        __terrane_guarded_else
+            ^ (__terrane_guarded_then ^ __terrane_guarded_else) & __terrane_guarded_mask
+    } else if parity == 0 {
+        __terrane_raised(
             terrane_int_support::fixed_division(value, 2),
-            29 /* terrane-site: case.trn:95:13-95:22 */,
-        );
+            29 /* terrane-site: case.trn:93:13-93:22 */,
+        )
     } else {
-        value = __terrane_raised(
+        __terrane_raised(
             terrane_int_support::fixed_addition(
                 __terrane_raised(
                     terrane_int_support::fixed_multiplication(3, value),
-                    30 /* terrane-site: case.trn:97:13-97:22 */,
+                    30 /* terrane-site: case.trn:95:13-95:22 */,
                 ),
                 1,
             ),
-            31 /* terrane-site: case.trn:97:13-97:26 */,
-        );
-    }
+            31 /* terrane-site: case.trn:95:13-95:26 */,
+        )
+    };
     return value;
 }
 fn main() {
@@ -333,7 +333,7 @@ fn main() {
     println!("{}", terrane_scalar_support::scalar_text(&transition(41)));
     positive_lower_bound(72);
     positive_lower_bound(10);
-    println!("{}", terrane_scalar_support::scalar_text(&global_condition(41)));
+    println!("{}", terrane_scalar_support::scalar_text(&unrelated_condition(41, 0)));
     upper = 43;
     let __terrane_completion_1: TerraneCompletion<()> = (|| {
         let __terrane_try_1: TerraneCompletion<()> = (|| {
@@ -347,13 +347,13 @@ fn main() {
                         & __terrane_guarded_mask
             } else if upper.rem_euclid(2) == 0 {
                 __terrane_raised_completion!(
-                    terrane_int_support::fixed_division(upper, 2), 32 /* terrane-site: case.trn:109:15-109:24 */
+                    terrane_int_support::fixed_division(upper, 2), 32 /* terrane-site: case.trn:107:15-107:24 */
                 )
             } else {
                 __terrane_raised_completion!(
                     terrane_int_support::fixed_addition(__terrane_raised_completion!(terrane_int_support::fixed_multiplication(3,
-                    upper), 33 /* terrane-site: case.trn:111:15-111:24 */), 1),
-                    34 /* terrane-site: case.trn:111:15-111:28 */
+                    upper), 33 /* terrane-site: case.trn:109:15-109:24 */), 1),
+                    34 /* terrane-site: case.trn:109:15-109:28 */
                 )
             };
             println!("{}", terrane_scalar_support::scalar_text(&upper));
@@ -401,13 +401,13 @@ fn main() {
             } else if intermediate.rem_euclid(2) == 0 {
                 __terrane_raised_completion!(
                     terrane_int_support::fixed_division(intermediate, 2),
-                    35 /* terrane-site: case.trn:118:22-118:38 */
+                    35 /* terrane-site: case.trn:116:22-116:38 */
                 )
             } else {
                 __terrane_raised_completion!(
                     terrane_int_support::fixed_addition(__terrane_raised_completion!(terrane_int_support::fixed_multiplication(3,
-                    intermediate), 36 /* terrane-site: case.trn:120:22-120:38 */), 1),
-                    37 /* terrane-site: case.trn:120:22-120:42 */
+                    intermediate), 36 /* terrane-site: case.trn:118:22-118:38 */), 1),
+                    37 /* terrane-site: case.trn:118:22-118:42 */
                 )
             };
             println!("{}", terrane_scalar_support::scalar_text(&intermediate));
@@ -477,7 +477,7 @@ fn main() {
                 },
                 2,
             ),
-            38 /* terrane-site: case.trn:136:20-136:36 */,
+            38 /* terrane-site: case.trn:134:20-134:36 */,
         );
     } else {
         *shared_value.lock().expect("reference lock poisoned") = __terrane_raised(
@@ -493,11 +493,11 @@ fn main() {
                             __terrane_value
                         },
                     ),
-                    39 /* terrane-site: case.trn:138:20-138:36 */,
+                    39 /* terrane-site: case.trn:136:20-136:36 */,
                 ),
                 1,
             ),
-            40 /* terrane-site: case.trn:138:20-138:40 */,
+            40 /* terrane-site: case.trn:136:20-136:40 */,
         );
     }
     println!(

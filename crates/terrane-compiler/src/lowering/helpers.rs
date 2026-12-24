@@ -756,10 +756,6 @@ pub(super) fn namespace_binding_name(file: u32, name: &str) -> String {
     format!("__TERRANE_F{file}_{}", rust_name(name).to_uppercase())
 }
 
-pub(super) fn global_binding_name(name: &str) -> String {
-    format!("__TERRANE_GLOBAL_{}", rust_name(name).to_uppercase())
-}
-
 pub(super) fn rust_object_name(name: &str) -> String {
     rust_object_name_characters(name).collect()
 }

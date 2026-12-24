@@ -1,0 +1,9 @@
+namespace namespace-executable-statement
+base int = 1
+if true
+    base = 3
+    print; 'top'
+print; 'bare'
+constant d int = base
+function main;
+    print; d

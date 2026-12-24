@@ -132,11 +132,11 @@ fn test_views_keep_the_captured_dependency_graph() {
 }
 
 #[test]
-fn global_initializer_is_evidence_not_a_caller() {
+fn namespace_initializer_is_evidence_not_a_caller() {
     let mut engine = ToolingEngine::default();
-    let uri = "file:///global.trn";
+    let uri = "file:///namespace.trn";
     let text = include_str!(
-        "../../../../../tests/conformance/run/global-initialization-function-read/case.trn"
+        "../../../../../tests/conformance/run/namespace-initialization-function-read/case.trn"
     );
     let snapshot = open(&mut engine, vec![source(uri, text)], None);
     let declaration = text.rfind("add-one").unwrap();
@@ -168,7 +168,7 @@ fn hierarchy_and_impact_at_and_over_limit() {
     let mut engine = ToolingEngine::default();
     let uri = "file:///limits.trn";
     let text = concat!(
-        "namespace limits\nglobal seed int = answer;\n",
+        "namespace limits\nconstant seed int = answer;\n",
         "function answer int;\n    return 42\nfunction main;\n    _ = answer;\n",
     );
     let snapshot_id = open(&mut engine, vec![source(uri, text)], None);
