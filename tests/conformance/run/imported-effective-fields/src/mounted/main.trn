@@ -5,3 +5,6 @@ from /app/context import api as api-state, parent
 public class api extends parent uses api-state
     local string = 'instance'
     static extra int = 90
+
+    static function report;
+        print; self::step, '/', self::calls, '/', self::extra

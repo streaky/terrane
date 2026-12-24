@@ -3,10 +3,21 @@ namespace app
 from /app/mounted import api as imported-api
 from /app/context import parent
 
+trait response-codes
+    constant ok int = 201
+
+class status uses response-codes
+
+class customized extends imported-api
+    static marker int = 41
+    static extra int = 91
+    static step int = 7
+    static calls int = 10
+
 function main;
     value = instance imported-api;
     value.request = 'GET'
-    value.response = 201
+    value.response = status::ok
     request = value.request
     if request != none
         print; request
@@ -19,3 +30,7 @@ function main;
     second = imported-api::record;
     print; first, '/', second, '/', imported-api::calls, '/', imported-api::step, '/', imported-api::extra
     print; parent::calls
+    print; (customized::record;)
+    customized::report;
+    print; customized::marker
+    imported-api::report;

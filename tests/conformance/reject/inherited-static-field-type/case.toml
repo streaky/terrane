@@ -1,0 +1,5 @@
+phase = "check"
+status = "reject"
+code = "T0063"
+contains = "field `n` in `child` must keep the inherited type `int`, found `float64`"
+line = "9"

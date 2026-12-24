@@ -755,6 +755,96 @@ fn namespace_binding_initialization_cycles_are_rejected() {
 }
 
 #[test]
+fn inherited_field_types_are_invariant_across_units() {
+    for (field, method, replacement) in [
+        (
+            "static n int",
+            "static function set; value int\n        self::n = value",
+            "static n float64",
+        ),
+        (
+            "static n int",
+            "static function set;\n        self::n = 5",
+            "static n int|none",
+        ),
+        (
+            "static n int",
+            "static function set;\n        self::n = 5",
+            "static n string",
+        ),
+        (
+            "static n int",
+            "static function get int;\n        return self::n",
+            "static n float64",
+        ),
+        (
+            "n int",
+            "function get int;\n        return this.n",
+            "n string",
+        ),
+    ] {
+        let parent = format!(
+            "namespace base\nclass root\n    {field}\n    {method}\nclass middle extends root\n"
+        );
+        let child = format!(
+            "namespace app\nfrom /base import middle as parent\nclass child extends parent\n    {replacement}\n"
+        );
+        let failure = analyze(&package(
+            true,
+            &[("base.trn", &parent), ("child.trn", &child)],
+        ))
+        .unwrap_err();
+        let error = &failure.diagnostics[0];
+        assert_eq!(error.code, "T0063", "{replacement}: {failure:?}");
+        assert!(
+            error.message.contains("must keep the inherited type `int`"),
+            "{failure:?}"
+        );
+        let span = error.primary.unwrap();
+        assert_eq!(span.file, 1);
+        assert_eq!(&child[span.start..span.end], replacement);
+    }
+}
+
+#[test]
+fn trait_fields_cannot_change_a_base_class_contract() {
+    let storage = (
+        "storage.trn",
+        "namespace storage\ntrait state\n    n int\nclass base uses state\ntrait label\n    n string\n",
+    );
+    let source =
+        "namespace app\nfrom /storage import base, label\nclass child extends base uses label\n";
+    let failure = analyze(&package(true, &[storage, ("child.trn", source)])).unwrap_err();
+    let error = &failure.diagnostics[0];
+    assert_eq!(error.code, "T0063", "{failure:?}");
+    assert_eq!(error.primary.unwrap().file, 1);
+    assert_eq!(
+        error.primary.unwrap().start,
+        source.find("class child").unwrap()
+    );
+
+    // Only the final effective field matters. A separate static member
+    // of the same name does not override the inherited instance field.
+    let resolved = format!(
+        "{source}    n int = 2
+class separate extends child
+    static n string = 'text'
+function main;
+    value = instance separate;
+    count = value.n
+    print; count, separate::n
+"
+    );
+    let checked = analyze(&package(true, &[storage, ("child.trn", &resolved)])).unwrap();
+    let count = checked.units[1]
+        .typed_bindings
+        .iter()
+        .find(|binding| binding.name == "count")
+        .unwrap();
+    assert_eq!(count.value_type, ValueType::Scalar(ScalarType::Int));
+}
+
+#[test]
 fn inherited_and_imported_constants_cannot_be_written() {
     let owner = ("root.trn", "namespace app\nconstant limit int = 10\n");
     for (scope, name) in [

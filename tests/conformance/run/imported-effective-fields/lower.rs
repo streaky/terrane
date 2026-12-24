@@ -81,6 +81,95 @@ impl Parent {
 }
 // Source: src/main.trn
 // Namespace: app
+pub static TERRANE_STATIC_STATUS_OK: std::sync::LazyLock<
+    TerraneSharedCell<terrane_int_support::Int>,
+> = std::sync::LazyLock::new(|| TerraneSharedCell::new(
+    terrane_int_support::Int::from(201_i128),
+));
+#[derive(Clone)]
+pub struct Status {}
+impl Status {
+    pub fn terrane_construct() -> Self {
+        Self {}
+    }
+}
+pub static TERRANE_STATIC_CUSTOMIZED_STEP: std::sync::LazyLock<
+    TerraneSharedCell<terrane_int_support::Int>,
+> = std::sync::LazyLock::new(|| TerraneSharedCell::new(
+    terrane_int_support::Int::from(7_i128),
+));
+pub static TERRANE_STATIC_CUSTOMIZED_CALLS: std::sync::LazyLock<
+    TerraneSharedCell<terrane_int_support::Int>,
+> = std::sync::LazyLock::new(|| TerraneSharedCell::new(
+    terrane_int_support::Int::from(10_i128),
+));
+pub static TERRANE_STATIC_CUSTOMIZED_EXTRA: std::sync::LazyLock<
+    TerraneSharedCell<terrane_int_support::Int>,
+> = std::sync::LazyLock::new(|| TerraneSharedCell::new(
+    terrane_int_support::Int::from(91_i128),
+));
+pub static TERRANE_STATIC_CUSTOMIZED_MARKER: std::sync::LazyLock<
+    TerraneSharedCell<terrane_int_support::Int>,
+> = std::sync::LazyLock::new(|| TerraneSharedCell::new(
+    terrane_int_support::Int::from(41_i128),
+));
+#[derive(Clone)]
+pub struct Customized {
+    pub origin: String,
+    pub request: Option<String>,
+    pub response: terrane_int_support::Int,
+    pub local: String,
+}
+impl Customized {
+    pub fn terrane_construct() -> Self {
+        Self {
+            origin: String::from("base"),
+            request: None,
+            response: terrane_int_support::Int::from(0_i128),
+            local: String::from("instance"),
+        }
+    }
+    pub fn terrane_static_record() -> terrane_int_support::Int {
+        {
+            let __terrane_static_value: terrane_int_support::Int = {
+                let __terrane_value = TERRANE_STATIC_CUSTOMIZED_CALLS
+                    .lock()
+                    .expect("static field lock poisoned")
+                    .clone();
+                __terrane_value
+            }
+                + {
+                    let __terrane_value = TERRANE_STATIC_PARENT_STEP
+                        .lock()
+                        .expect("static field lock poisoned")
+                        .clone();
+                    __terrane_value
+                };
+            *TERRANE_STATIC_CUSTOMIZED_CALLS
+                .lock()
+                .expect("static field lock poisoned") = __terrane_static_value;
+        }
+        return {
+            let __terrane_value = TERRANE_STATIC_CUSTOMIZED_CALLS
+                .lock()
+                .expect("static field lock poisoned")
+                .clone();
+            __terrane_value
+        };
+    }
+    pub fn terrane_static_report() {
+        println!(
+            "{}{}{}{}{}", { let __terrane_result = terrane_scalar_support::scalar_text(&*
+            TERRANE_STATIC_CUSTOMIZED_STEP.lock().expect("static field lock poisoned"));
+            __terrane_result }, String::from("/"), { let __terrane_result =
+            terrane_scalar_support::scalar_text(&* TERRANE_STATIC_CUSTOMIZED_CALLS.lock()
+            .expect("static field lock poisoned")); __terrane_result },
+            String::from("/"), { let __terrane_result =
+            terrane_scalar_support::scalar_text(&* TERRANE_STATIC_CUSTOMIZED_EXTRA.lock()
+            .expect("static field lock poisoned")); __terrane_result }
+        );
+    }
+}
 fn main() {
     let mut value: TerraneNsAppMountedApiIdentity2F6170702F6D6F756E74656400617069;
     let request: Option<String>;
@@ -93,9 +182,13 @@ fn main() {
         value.request = __terrane_value;
     }
     {
-        let __terrane_value: terrane_int_support::Int = terrane_int_support::Int::from(
-            201_i128,
-        );
+        let __terrane_value: terrane_int_support::Int = {
+            let __terrane_value = TERRANE_STATIC_STATUS_OK
+                .lock()
+                .expect("static field lock poisoned")
+                .clone();
+            __terrane_value
+        };
         value.response = __terrane_value;
     }
     request = value.request.clone();
@@ -143,6 +236,16 @@ fn main() {
         TERRANE_STATIC_PARENT_CALLS.lock().expect("static field lock poisoned"));
         __terrane_result }
     );
+    println!(
+        "{}", terrane_scalar_support::scalar_text(&Customized::terrane_static_record())
+    );
+    Customized::terrane_static_report();
+    println!(
+        "{}", { let __terrane_result = terrane_scalar_support::scalar_text(&*
+        TERRANE_STATIC_CUSTOMIZED_MARKER.lock().expect("static field lock poisoned"));
+        __terrane_result }
+    );
+    TerraneNsAppMountedApiIdentity2F6170702F6D6F756E74656400617069::terrane_static_report();
 }
 // Source: src/mounted/main.trn
 // Namespace: app/mounted
@@ -202,5 +305,20 @@ impl TerraneNsAppMountedApiIdentity2F6170702F6D6F756E74656400617069 {
                 .clone();
             __terrane_value
         };
+    }
+    pub fn terrane_static_report() {
+        println!(
+            "{}{}{}{}{}", { let __terrane_result = terrane_scalar_support::scalar_text(&*
+            TERRANE_STATIC_TERRANENSAPPMOUNTEDAPIIDENTITY2F6170702F6D6F756E74656400617069_STEP
+            .lock().expect("static field lock poisoned")); __terrane_result },
+            String::from("/"), { let __terrane_result =
+            terrane_scalar_support::scalar_text(&*
+            TERRANE_STATIC_TERRANENSAPPMOUNTEDAPIIDENTITY2F6170702F6D6F756E74656400617069_CALLS
+            .lock().expect("static field lock poisoned")); __terrane_result },
+            String::from("/"), { let __terrane_result =
+            terrane_scalar_support::scalar_text(&*
+            TERRANE_STATIC_TERRANENSAPPMOUNTEDAPIIDENTITY2F6170702F6D6F756E74656400617069_EXTRA
+            .lock().expect("static field lock poisoned")); __terrane_result }
+        );
     }
 }

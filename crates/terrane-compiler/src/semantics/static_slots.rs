@@ -129,6 +129,8 @@ fn declarations(
                 .filter_map(move |(owner, object)| {
                     (object.span.file == source.source.id()
                         && object.name == object.identity.name
+                        // Traits cannot declare `static`, but a `constant` field
+                        // also needs a source position for each using class.
                         && matches!(object.kind, ObjectKind::Class | ObjectKind::Trait)
                         && object.identity.native_projection.is_none())
                     .then_some((unit, owner, object))

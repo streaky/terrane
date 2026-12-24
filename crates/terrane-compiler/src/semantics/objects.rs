@@ -1812,9 +1812,7 @@ pub(crate) fn bind_projected_requirement(
     bound
 }
 
-fn validate_effective_field_method_collisions(
-    package: &SemanticPackage,
-) -> Result<(), SemanticFailure> {
+fn validate_effective_fields(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     fn method_in_hierarchy<'a>(
         package: &'a SemanticPackage,
         object: &DescriptorContract,
@@ -1861,6 +1859,33 @@ fn validate_effective_field_method_collisions(
                             field.name, object.name
                         ),
                         object.span,
+                    ));
+                }
+                // Inherited bodies read and write the same slot using the base
+                // contract. Check the final replacement, not an intermediate
+                // trait field that the class may itself shadow.
+                let declared_here = field.owner.span == object.span;
+                if let Some(base) = &object.base
+                    && (declared_here || field.owner.kind == ObjectKind::Trait)
+                    && let Some(inherited) =
+                        object_field_type(unit, base, &field.name, field.is_static)
+                    && inherited != field.value_type
+                {
+                    return Err(failure(
+                        &unit.source,
+                        "T0063",
+                        format!(
+                            "field `{}` in `{}` must keep the inherited type `{}`, found `{}`",
+                            field.name,
+                            object.name,
+                            diagnostic_value_type(&unit.descriptors, &inherited),
+                            diagnostic_value_type(&unit.descriptors, &field.value_type),
+                        ),
+                        if declared_here {
+                            field.span
+                        } else {
+                            object.span
+                        },
                     ));
                 }
             }
@@ -4020,7 +4045,6 @@ pub(super) fn prepare_type_declarations(
     super::generics::infer_error_bounds(package)?;
     validate_implemented_interfaces(package)?;
     materialize_imported_ancestor_contracts(package);
-    validate_effective_field_method_collisions(package)?;
     for unit in &mut package.units {
         for descriptor in &mut unit.descriptors {
             if descriptor.kind == ObjectKind::Interface {
@@ -4033,6 +4057,8 @@ pub(super) fn prepare_type_declarations(
     }
     propagate_resource_ownership(package)?;
     super::native_constructors::normalize_contracts(package)?;
+    // Imported generic field types are provisional until contract normalization.
+    validate_effective_fields(package)?;
     materialize_projected_interface_applications(package);
     populate_namespace_function_contracts(package);
     populate_function_aliases(package);

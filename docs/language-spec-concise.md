@@ -939,6 +939,9 @@ encoding: explicit utf8/utf16-le/utf16-be/utf32-le/utf32-be; encode total; decod
 - Compiler descriptor operations are internal lookup/reflection machinery, not another public
   source construct.
 - Class: single inheritance initially; subclass-to-base assignment preserves dynamic value (no slicing).
+- A derived class may replace an inherited field's initializer, not its resolved type
+  (`T0063`). Compare the final field after trait composition in the same instance or
+  static namespace. A trait alone does not impose a base-class field contract.
 - Overloading by implicit same-name signature dispatch is not initial behavior.
 - Mutation visible by default; immutable behavior explicit via `constant`/contracts.
 - Mutable static fields share lazily initialized slots per effective class. Object-valued

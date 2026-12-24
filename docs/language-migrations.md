@@ -322,3 +322,13 @@ Namespace bindings that store callable values now report `T0012`; declare a name
 **Inline Rust.** A `rust` or `unsafe rust` namespace initializer can now read a visible variable in its own namespace. A former missing-value backend error or unused-variable warning for such a read may no longer occur. These reads participate in dependency, cycle and availability checks; Rust-local shadowing and function-boundary restrictions still apply.
 
 **Verify.** Exercise the intended entry point and resulting values, rather than assuming previously ignored work ran. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml), the `namespace-executable-statement` rejection and the `namespace-scalar-storage` conformance case.
+
+### 2026-12-24 — Keep inherited field types unchanged
+
+**`preserve-inherited-field-types` · Required edit.** Check classes with `extends` for fields that replace a base field of the same name, including replacements supplied by `uses`. A different type now reports `T0063` even when no inherited method is called. Some such programs compiled; others failed in generated Rust or converted an inherited write without checking it against the new type.
+
+**Change.** If the base declares `static n int = 1`, change a replacement such as `static n float64 = 5.0` to `static n int = 5` to vary only the initial value. If the subclass needs a distinct floating-point value, give it a different name and update its callers. Inherited methods still use the original field.
+
+**Keep.** Instance and static names are separate. A class can still replace a trait-only field without matching its type when no base class establishes that field's contract.
+
+**Verify.** Check the subclass and exercise inherited reads and writes on both classes. See [inheritance](../manual/reference/records/language/classes/inheritance.yaml), `inherited-static-field-type` and `imported-effective-fields`.
