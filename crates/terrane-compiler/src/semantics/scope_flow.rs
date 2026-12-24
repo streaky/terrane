@@ -166,11 +166,7 @@ fn record_flow_reads(unit: &mut SemanticUnit, node: &SyntaxNode, active: &FlowEn
         };
         let mut state = active.clone();
         let name = node_text(&unit.source, &binding.children[0]);
-        state.types.remove(name);
-        state.binding_ids.remove(name);
-        state.origins.remove(name);
-        state.carrier_types.remove(name);
-        state.uncertain.remove(name);
+        state.remove_binding(name);
         let mut paths = FlowStates::new();
         flow_assignment(unit, binding, state, &mut paths);
         if let Some(state) = paths.remove(&FlowExit::Normal) {
@@ -341,6 +337,14 @@ impl PartialEq for FlowEnv {
 impl Eq for FlowEnv {}
 
 impl FlowEnv {
+    fn remove_binding(&mut self, name: &str) {
+        self.types.remove(name);
+        self.binding_ids.remove(name);
+        self.carrier_types.remove(name);
+        self.uncertain.remove(name);
+        self.origins.remove(name);
+    }
+
     fn take_unmentioned(&mut self, index: &FinalizerNames, region: Span) -> Self {
         let unmentioned = |name: &String| {
             index
@@ -600,6 +604,7 @@ fn analyze_nested_function_flow(unit: &mut SemanticUnit, node: &SyntaxNode, capt
                             .types
                             .insert(name.clone(), binding.value_type.clone());
                         active.binding_ids.insert(name.clone(), binding.span);
+                        active.carrier_types.remove(&name);
                         active
                             .origins
                             .insert(name.clone(), BTreeSet::from([binding.span]));
@@ -706,11 +711,7 @@ fn flow_region(
 
 fn leave_region(mut env: FlowEnv, outer: &FlowEnv, locals: &[(String, Span)]) -> FlowEnv {
     for (name, _) in locals {
-        env.types.remove(name);
-        env.binding_ids.remove(name);
-        env.carrier_types.remove(name);
-        env.uncertain.remove(name);
-        env.origins.remove(name);
+        env.remove_binding(name);
         if let Some(value) = outer.types.get(name) {
             env.types.insert(name.clone(), value.clone());
         }
@@ -1972,10 +1973,20 @@ fn flow_assignment(
     if let Some(target) = target.filter(|target| node_text(&unit.source, target) != "_") {
         let (name, plain_assignment, value_type) =
             assignment_flow_value(unit, statement, target, value, &state);
-        if let Some(previous) = state.binding_ids.get(&name).copied() {
-            unit.flow_replacements.insert(statement.span, previous);
-        }
         let mut next = state;
+        if let Some(previous) = next.binding_ids.get(&name).copied() {
+            // The initializer can read an enclosing binding, but a declaration
+            // in a nested scope owns fresh storage even when the types match.
+            if !plain_assignment
+                && let Some(local) = unit.binding_by_span(statement.span)
+                && let Some(outer) = unit.binding_by_span(previous)
+                && local.scope != outer.scope
+            {
+                next.remove_binding(&name);
+            } else {
+                unit.flow_replacements.insert(statement.span, previous);
+            }
+        }
         if let Some(value_type) = value_type {
             if let Some(carrier) = next
                 .binding_ids

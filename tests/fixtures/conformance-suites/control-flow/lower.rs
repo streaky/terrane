@@ -5567,7 +5567,6 @@ fn closure_boundary() -> terrane_int_support::Int {
     let nested: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
     outer = 40;
     hidden = 9;
-    let _ = &hidden;
     read_outer = {
         let outer = outer.clone();
         std::sync::Arc::new(move || -> terrane_int_support::Int {
@@ -5576,8 +5575,9 @@ fn closure_boundary() -> terrane_int_support::Int {
     };
     nested = {
         std::sync::Arc::new(move || -> terrane_int_support::Int {
-            let hidden: i64 = 7;
-            return terrane_int_support::Int::from(hidden as i128);
+            let hidden_2: i64;
+            hidden_2 = 7;
+            return terrane_int_support::Int::from(hidden_2 as i128);
         })
     };
     println!("{}", terrane_scalar_support::scalar_text(&read_outer()));

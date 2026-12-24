@@ -185,6 +185,36 @@ fn sibling_closures_at_equal_offsets_keep_their_own_captures() {
 }
 
 #[test]
+fn closure_shadowing_preserves_only_initializer_captures() {
+    let source = concat!(
+        "namespace app\nfunction main;\n",
+        "  hidden = 9\n  seed = 10\n  argument = 3\n",
+        "  read = function int; argument int\n",
+        "    hidden int = 7\n    seed int = seed + 1\n",
+        "    return hidden + seed + argument\n",
+        "  _ = read; argument\n",
+    );
+    let analyzed = analyze(&package(false, &[("main.trn", source)])).unwrap();
+    let unit = &analyzed.units[0];
+    let start = source.find("function int;").unwrap();
+    let closure = unit
+        .functions
+        .iter()
+        .find(|f| f.span.start == start)
+        .unwrap();
+    assert_eq!(closure.captures, ["seed"]);
+    for (name, declaration) in [("hidden", "hidden int"), ("seed", "seed int")] {
+        let symbol = analyzed
+            .resolve_name_at(unit, source.rfind(name).unwrap(), name)
+            .unwrap();
+        assert_eq!(
+            symbol.declaration_span.unwrap().start,
+            source.find(declaration).unwrap()
+        );
+    }
+}
+
+#[test]
 fn namespace_diagnostics_use_source_spelling() {
     let failure = analyze(&package(
         false,

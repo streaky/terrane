@@ -10756,6 +10756,7 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
         }
         match node.kind {
             SyntaxKind::Binding
+            | SyntaxKind::Parameter
             | SyntaxKind::FunctionDeclaration
             | SyntaxKind::AnonymousFunction => {
                 let mut skipped_name = false;
