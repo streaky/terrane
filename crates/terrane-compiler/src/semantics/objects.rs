@@ -193,7 +193,7 @@ pub(crate) fn effective_object_methods<'a>(
         if !visited.insert(object.identity.clone()) {
             return;
         }
-        for parent in object.base.iter().chain(&object.traits) {
+        for parent in object.source_base().into_iter().chain(&object.traits) {
             if let Some(parent) = unit
                 .descriptors
                 .iter()
@@ -243,6 +243,12 @@ impl std::ops::Deref for EffectiveObjectField<'_> {
     }
 }
 
+impl EffectiveObjectField<'_> {
+    pub(super) fn is_projected_constant(self) -> bool {
+        self.is_static && self.unit.bundled && self.unit.namespace.starts_with("/deps/")
+    }
+}
+
 fn descriptor_declaration<'a>(
     package: &'a SemanticPackage,
     identity: &ObjectIdentity,
@@ -261,10 +267,19 @@ pub(crate) fn effective_object_fields<'a>(
     package: &'a SemanticPackage,
     object: &'a DescriptorContract,
 ) -> Vec<EffectiveObjectField<'a>> {
+    effective_fields_matching(package, object, |_| true)
+}
+
+pub(super) fn effective_fields_matching<'a>(
+    package: &'a SemanticPackage,
+    object: &'a DescriptorContract,
+    include: impl Fn(EffectiveObjectField<'a>) -> bool,
+) -> Vec<EffectiveObjectField<'a>> {
     fn collect<'a>(
         package: &'a SemanticPackage,
         unit: &'a SemanticUnit,
         object: &'a DescriptorContract,
+        include: &impl Fn(EffectiveObjectField<'a>) -> bool,
         fields: &mut Vec<EffectiveObjectField<'a>>,
     ) {
         if let Some((base_unit, base)) = object
@@ -272,11 +287,11 @@ pub(crate) fn effective_object_fields<'a>(
             .as_ref()
             .and_then(|identity| descriptor_declaration(package, identity))
         {
-            collect(package, base_unit, base, fields);
+            collect(package, base_unit, base, include, fields);
         }
         for reused in &object.traits {
             if let Some((trait_unit, reused)) = descriptor_declaration(package, reused) {
-                collect(package, trait_unit, reused, fields);
+                collect(package, trait_unit, reused, include, fields);
             }
         }
         for field in &object.fields {
@@ -285,6 +300,9 @@ pub(crate) fn effective_object_fields<'a>(
                 owner: object,
                 field,
             };
+            if !include(effective) {
+                continue;
+            }
             if let Some(index) = fields.iter().position(|existing| {
                 existing.field.name == field.name && existing.field.is_static == field.is_static
             }) {
@@ -301,7 +319,7 @@ pub(crate) fn effective_object_fields<'a>(
         .find(|unit| unit.source.id() == object.span.file)
         .expect("object declaration source must belong to the semantic package");
     let mut fields = Vec::new();
-    collect(package, unit, object, &mut fields);
+    collect(package, unit, object, &include, &mut fields);
     fields
 }
 pub(crate) fn effective_object_interfaces(
@@ -325,8 +343,8 @@ pub(crate) fn effective_object_interfaces(
             .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
             .collect();
         for (relation, is_interface) in object
-            .base
-            .iter()
+            .source_base()
+            .into_iter()
             .map(|base| (base, false))
             .chain(object.interfaces.iter().map(|interface| (interface, true)))
         {
@@ -384,7 +402,11 @@ fn validate_inheritance_cycles(package: &SemanticPackage) -> Result<(), Semantic
     let mut edges = BTreeMap::<ObjectIdentity, Vec<(ObjectIdentity, Span)>>::new();
     for unit in &package.units {
         for descriptor in &unit.descriptors {
-            let relations = descriptor.base.iter().chain(&descriptor.interfaces);
+            let relations = descriptor
+                .base
+                .iter()
+                .chain(&descriptor.interfaces)
+                .chain(&descriptor.traits);
             edges
                 .entry(descriptor.identity.base())
                 .or_default()
@@ -402,7 +424,7 @@ fn validate_inheritance_cycles(package: &SemanticPackage) -> Result<(), Semantic
             return Err(failure(
                 &source.source,
                 "T0054",
-                "cyclic class or interface inheritance is not supported",
+                "class inheritance, interface inheritance and trait composition must be acyclic",
                 span,
             ));
         }
@@ -1812,9 +1834,99 @@ pub(crate) fn bind_projected_requirement(
     bound
 }
 
-fn validate_effective_field_method_collisions(
-    package: &SemanticPackage,
-) -> Result<(), SemanticFailure> {
+fn validate_trait_conflicts(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+    type Members<'a> = BTreeMap<(&'a str, bool), Vec<&'a DescriptorContract>>;
+
+    fn declared_members<'a>(
+        unit: &'a SemanticUnit,
+        object: &'a DescriptorContract,
+    ) -> impl Iterator<Item = (&'a str, bool)> {
+        unit.functions
+            .iter()
+            .filter(move |method| {
+                !method.is_anonymous && method.owner_identity.as_ref() == Some(&object.identity)
+            })
+            .map(|method| (method.name.as_str(), method.is_static))
+            .chain(
+                object
+                    .fields
+                    .iter()
+                    .map(|field| (field.name.as_str(), field.is_static)),
+            )
+    }
+
+    // A trait may settle a conflict itself or pass it to the using class.
+    // Keep the original providers, not the paths through which they arrived.
+    fn compose<'a>(
+        package: &'a SemanticPackage,
+        unit: &'a SemanticUnit,
+        object: &'a DescriptorContract,
+        cache: &mut BTreeMap<&'a ObjectIdentity, Members<'a>>,
+    ) -> Members<'a> {
+        let mut result = Members::new();
+        for identity in &object.traits {
+            let inherited = if let Some(members) = cache.get(identity) {
+                members
+            } else {
+                // Method aliases have not been propagated at this stage.
+                let (source, used_trait) = descriptor_declaration(package, identity)
+                    .expect("object-kind validation must resolve used traits");
+                let members = compose(package, source, used_trait, cache);
+                cache.entry(identity).or_insert(members)
+            };
+            for (&key, owners) in inherited {
+                let providers = result.entry(key).or_default();
+                for &owner in owners {
+                    if !providers.iter().any(|existing| existing.span == owner.span) {
+                        providers.push(owner);
+                    }
+                }
+            }
+        }
+        // Instance and static members resolve independently.
+        for key in declared_members(unit, object) {
+            if object.kind == ObjectKind::Trait {
+                result.insert(key, vec![object]);
+            } else {
+                result.remove(&key);
+            }
+        }
+        result
+    }
+
+    let mut cache = BTreeMap::new();
+
+    for unit in &package.units {
+        for object in unit.descriptors.iter().filter(|object| {
+            object.span.file == unit.source.id()
+                && object.kind == ObjectKind::Class
+                && !object.traits.is_empty()
+        }) {
+            let providers = compose(package, unit, object, &mut cache);
+            if let Some(((member, _), traits)) =
+                providers.into_iter().find(|(_, owners)| owners.len() > 1)
+            {
+                return Err(failure(
+                    &unit.source,
+                    "T0063",
+                    format!(
+                        "class `{}` inherits conflicting member `{member}` from traits {}",
+                        object.name,
+                        traits
+                            .iter()
+                            .map(|owner| owner.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    object.span,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_effective_fields(package: &SemanticPackage) -> Result<(), SemanticFailure> {
     fn method_in_hierarchy<'a>(
         package: &'a SemanticPackage,
         object: &DescriptorContract,
@@ -1839,8 +1951,8 @@ fn validate_effective_field_method_collisions(
             })
             .or_else(|| {
                 object
-                    .base
-                    .iter()
+                    .source_base()
+                    .into_iter()
                     .chain(&object.traits)
                     .filter_map(|identity| descriptor_declaration(package, identity))
                     .find_map(|(_, ancestor)| method_in_hierarchy(package, ancestor, field))
@@ -1861,6 +1973,33 @@ fn validate_effective_field_method_collisions(
                             field.name, object.name
                         ),
                         object.span,
+                    ));
+                }
+                // Inherited bodies read and write the same slot using the base
+                // contract. Check the final replacement, not an intermediate
+                // trait field that the class may itself shadow.
+                let declared_here = field.owner.span == object.span;
+                if let Some(base) = &object.base
+                    && (declared_here || field.owner.kind == ObjectKind::Trait)
+                    && let Some(inherited) =
+                        object_field_type(unit, base, &field.name, field.is_static)
+                    && inherited != field.value_type
+                {
+                    return Err(failure(
+                        &unit.source,
+                        "T0063",
+                        format!(
+                            "field `{}` in `{}` must keep the inherited type `{}`, found `{}`",
+                            field.name,
+                            object.name,
+                            diagnostic_value_type(&unit.descriptors, &inherited),
+                            diagnostic_value_type(&unit.descriptors, &field.value_type),
+                        ),
+                        if declared_here {
+                            field.span
+                        } else {
+                            object.span
+                        },
                     ));
                 }
             }
@@ -2013,7 +2152,7 @@ impl InterfaceEffectSlots {
 // Resolve members once, then check their inferred effects after the fixed point.
 #[expect(
     clippy::too_many_lines,
-    reason = "object conformance checks inheritance, interfaces, and trait conflicts together"
+    reason = "object conformance checks inherited interface requirements and implementations together"
 )]
 fn validate_object_conformance(
     package: &SemanticPackage,
@@ -2701,61 +2840,6 @@ fn validate_object_conformance(
                     );
                 }
             }
-
-            if object.traits.is_empty() {
-                continue;
-            }
-            let own_methods = declaration_unit
-                .functions
-                .iter()
-                .filter(|method| method.owner_identity.as_ref() == Some(&object.identity))
-                .map(|method| method.name.as_str())
-                .collect::<BTreeSet<_>>();
-            let own_fields = object
-                .fields
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect::<BTreeSet<_>>();
-            let mut providers = BTreeMap::<&str, Vec<&str>>::new();
-            for trait_name in &object.traits {
-                let used_trait = declaration_unit
-                    .descriptors
-                    .iter()
-                    .find(|candidate| candidate.identity == *trait_name)
-                    .expect("object-kind validation must resolve used traits");
-                for method in declaration_unit
-                    .functions
-                    .iter()
-                    .filter(|method| method.owner.as_deref() == Some(&used_trait.name))
-                {
-                    providers
-                        .entry(method.name.as_str())
-                        .or_default()
-                        .push(used_trait.name.as_str());
-                }
-                for field in &used_trait.fields {
-                    providers
-                        .entry(field.name.as_str())
-                        .or_default()
-                        .push(used_trait.name.as_str());
-                }
-            }
-            if let Some((member, traits)) = providers.iter().find(|(member, traits)| {
-                traits.len() > 1
-                    && !own_methods.contains(**member)
-                    && !own_fields.contains(**member)
-            }) {
-                return Err(failure(
-                    &declaration_unit.source,
-                    "T0063",
-                    format!(
-                        "class `{}` inherits conflicting member `{member}` from traits {}",
-                        object.name,
-                        traits.join(", ")
-                    ),
-                    object.span,
-                ));
-            }
         }
     }
     Ok(interface_slots)
@@ -2853,10 +2937,7 @@ pub(super) fn validate_class_field_initializers(
         }
         for effective in effective_object_fields(package, object) {
             let field = effective.field;
-            if effective.unit.bundled
-                && effective.unit.namespace.starts_with("/deps/")
-                && field.is_static
-            {
+            if effective.is_projected_constant() {
                 // Native associated constants are initialized by the producer's
                 // storage; there is no Terrane initializer expression to validate.
                 continue;
@@ -2872,19 +2953,6 @@ pub(super) fn validate_class_field_initializers(
                         )
                     })?;
                 validate_field_default(effective.unit, field, initializer)?;
-                continue;
-            }
-            if super::bindings::declaration_is_constant(package, field.span)
-                && package
-                    .projection
-                    .constant_for_native(
-                        &object.identity.namespace,
-                        &object.identity.name,
-                        object.identity.native_projection.as_deref(),
-                        &field.name,
-                    )
-                    .is_some()
-            {
                 continue;
             }
             if canonical_default(&field.value_type).is_some()
@@ -4020,7 +4088,6 @@ pub(super) fn prepare_type_declarations(
     super::generics::infer_error_bounds(package)?;
     validate_implemented_interfaces(package)?;
     materialize_imported_ancestor_contracts(package);
-    validate_effective_field_method_collisions(package)?;
     for unit in &mut package.units {
         for descriptor in &mut unit.descriptors {
             if descriptor.kind == ObjectKind::Interface {
@@ -4033,6 +4100,11 @@ pub(super) fn prepare_type_declarations(
     }
     propagate_resource_ownership(package)?;
     super::native_constructors::normalize_contracts(package)?;
+    // No subclass can rely on a base field until every class has resolved its
+    // trait conflicts. The subclass may precede its base in the package.
+    validate_trait_conflicts(package)?;
+    // Imported generic field types are provisional until contract normalization.
+    validate_effective_fields(package)?;
     materialize_projected_interface_applications(package);
     populate_namespace_function_contracts(package);
     populate_function_aliases(package);
@@ -10768,12 +10840,14 @@ pub(super) fn populate_closure_captures(package: &mut SemanticPackage) {
                     collect(package, unit, closure, child, captures);
                 }
             }
-            SyntaxKind::MemberExpression | SyntaxKind::StaticMemberExpression => {
+            SyntaxKind::MemberExpression => {
                 if let Some(receiver) = node.children.first() {
                     collect(package, unit, closure, receiver, captures);
                 }
             }
-            SyntaxKind::ConstructionExpression => {}
+            // Class designators (including `self` in `self::field`) are
+            // resolved when emitting the body, not captured as local values.
+            SyntaxKind::StaticMemberExpression | SyntaxKind::ConstructionExpression => {}
             SyntaxKind::Argument if node.children.len() > 1 => {
                 for child in node.children.iter().skip(1) {
                     collect(package, unit, closure, child, captures);

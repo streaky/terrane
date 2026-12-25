@@ -1,3 +1,5 @@
 phase = "check"
 status = "reject"
 code = "T0063"
+contains = "class `combined` inherits conflicting member `label` from traits left, right"
+line = "11"

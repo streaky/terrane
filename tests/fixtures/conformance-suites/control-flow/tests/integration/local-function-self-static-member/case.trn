@@ -2,11 +2,17 @@ namespace local-function-self-static-member
 
 class counter
     static total int = 0
+    value int = 4
     function increment int;
         function read int;
             return self::total
         counter::total = counter::total + 1
         return (read;)
+    function read-closure int;
+        offset int = 3
+        callback = function int;
+            return this.value + self::total + offset
+        return (callback;)
 
 class static-counter
     static total int = 7
@@ -14,6 +20,15 @@ class static-counter
         function nested int;
             return self::total
         return (nested;)
+    static function read-closure int;
+        offset int = 5
+        callback = function int;
+            return self::total + offset
+        return (callback;)
+    static function read-explicit int;
+        callback = function int;
+            return static-counter::total
+        return (callback;)
 
 class inherited-counter
     static total int = 2
@@ -21,13 +36,22 @@ class inherited-counter
         function nested int;
             return self::total
         return (nested;)
+    static function read-closure int;
+        callback = function int;
+            return self::total
+        return (callback;)
 
 class derived-counter extends inherited-counter
 
 function test-scenario;
     item = instance counter;
     print; (item.increment;)
+    print; (item.read-closure;)
     print; (static-counter::read;)
+    print; (static-counter::read-closure;)
+    print; (static-counter::read-explicit;)
     derived-counter::total = 9
     print; (inherited-counter::read;)
     print; (derived-counter::read;)
+    print; (inherited-counter::read-closure;)
+    print; (derived-counter::read-closure;)

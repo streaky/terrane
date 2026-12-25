@@ -46,6 +46,8 @@ fn collect_member_moves<'a>(
     }
 }
 
+use crate::rust_interop::projection::ProjectedType;
+
 use super::super::prelude::*;
 
 fn float_target_method(operation: FloatMemberOperation) -> Option<&'static str> {
@@ -461,7 +463,6 @@ impl Emitter<'_> {
         let base = match self.value_type(holder)? {
             ValueType::Reference(_) | ValueType::MutableReference(_)
                 if holder.kind == SyntaxKind::Name
-                    && self.static_storage_name(holder).is_none()
                     && self.reference_backed_name(holder).is_none()
                     && !(self.shared_async_receiver && self.text(holder) == "this") =>
             {
@@ -605,46 +606,10 @@ impl Emitter<'_> {
         format!("&mut {}", self.receiver_expression(receiver))
     }
 
-    pub(super) fn static_storage_name(&self, node: &SyntaxNode) -> Option<String> {
-        if node.kind == SyntaxKind::GroupExpression {
-            return self.static_storage_name(node.children.first()?);
-        }
-        if node.kind != SyntaxKind::StaticMemberExpression {
-            return None;
-        }
-        let [class, member] = node.children.as_slice() else {
-            return None;
-        };
-        let object = self.class_designator(class)?;
-        let name = self.text(member);
-        if self
-            .package
-            .projection
-            .constant_for_native(
-                &object.identity.namespace,
-                &object.identity.name,
-                object.identity.native_projection.as_deref(),
-                name,
-            )
-            .is_some()
-        {
-            return None;
-        }
-        let field = effective_object_fields(self.package, object)
-            .into_iter()
-            .find(|field| field.is_static && field.name == name)?;
-        let storage = rust_static_field_name(self.package, &object.identity, name);
-        Some(if matches!(field.value_type, ValueType::Object(_)) {
-            format!("{storage}.handle()")
-        } else {
-            storage
-        })
-    }
-
     pub(super) fn receiver_needs_live_guard(&self, receiver: &SyntaxNode) -> bool {
         self.shared_async_receiver && self.text(receiver) == "this"
             || self.is_async_mutable_capture(receiver)
-            || self.static_storage_name(receiver).is_some()
+            || self.unit.static_access(receiver).is_some()
             || matches!(
                 self.value_type(receiver),
                 Some(ValueType::SharedReference(_))
@@ -663,24 +628,19 @@ impl Emitter<'_> {
     }
 
     fn static_receiver_parts(&mut self, receiver: &SyntaxNode) -> Option<(String, String)> {
-        let storage = self.static_storage_name(receiver)?;
-        Some(
-            if matches!(
-                self.receiver_value_type(receiver),
-                Some(ValueType::Object(_))
-            ) {
-                let owner = self.fresh_read_binding_name("owner");
-                (
-                    format!("let {owner} = {storage}; "),
-                    format!("{owner}.lock().expect(\"static field lock poisoned\")"),
-                )
-            } else {
-                (
-                    String::new(),
-                    format!("{storage}.lock().expect(\"static field lock poisoned\")"),
-                )
-            },
-        )
+        let storage = self.selected_storage(self.unit.static_access(receiver)?);
+        Some(if storage.replaces_handle() {
+            let owner = self.fresh_read_binding_name("owner");
+            (
+                format!("let {owner} = {storage}; "),
+                format!("{owner}.lock().expect(\"static field lock poisoned\")"),
+            )
+        } else {
+            (
+                String::new(),
+                format!("{storage}.lock().expect(\"static field lock poisoned\")"),
+            )
+        })
     }
 
     // Capture shared identity before arguments, but acquire its guard only when
@@ -1229,7 +1189,8 @@ impl Emitter<'_> {
     }
 
     pub(super) fn receiver_guard_expression(&mut self, receiver: &SyntaxNode) -> String {
-        if let Some(storage) = self.static_storage_name(receiver) {
+        if let Some(access) = self.unit.static_access(receiver) {
+            let storage = self.selected_storage(access);
             return format!("{storage}.lock().expect(\"static field lock poisoned\")");
         }
         if self.shared_async_receiver && self.text(receiver) == "this" {
@@ -1276,7 +1237,7 @@ impl Emitter<'_> {
         receiver: &SyntaxNode,
         expression: String,
     ) -> String {
-        if self.static_storage_name(receiver).is_some()
+        if self.unit.static_access(receiver).is_some()
             || !self.assignment_target && self.reference_backed_name(receiver).is_some()
             || self.is_async_mutable_capture(receiver)
                 && !self.reference_uses_shared_storage(receiver)
@@ -1324,13 +1285,7 @@ impl Emitter<'_> {
         let node = node.type_designator_head()?;
         let name = self.text(node);
         if name == "self" {
-            let identity = self.current_object.as_ref()?;
-            // An inherited body keeps its lexical unit, which need not import
-            // the descendant for which we are emitting the method.
-            return self.package.find_nominal_descriptor(identity, |object| {
-                object.identity == *identity
-                    && matches!(object.kind, ObjectKind::Class | ObjectKind::Enum)
-            });
+            return Some(self.current_object?.object);
         }
         if self.unit.typed_bindings.iter().rev().any(|binding| {
             binding.name == name && binding.is_visible_at(self.unit.source.id(), node.span.start)
@@ -1340,6 +1295,29 @@ impl Emitter<'_> {
         self.unit.descriptors.iter().find(|object| {
             object.name == name && matches!(object.kind, ObjectKind::Class | ObjectKind::Enum)
         })
+    }
+
+    pub(super) fn borrowed_projected_constant_text(&self, node: &SyntaxNode) -> Option<String> {
+        if node.kind != SyntaxKind::StaticMemberExpression {
+            return None;
+        }
+        let [receiver, member] = node.children.as_slice() else {
+            return None;
+        };
+        let object = self
+            .enum_designator(receiver)
+            .or_else(|| self.class_designator(receiver))?;
+        let constant = self.package.projected_constant(object, self.text(member))?;
+        if !matches!(constant.ty, ProjectedType::String)
+            || self
+                .package
+                .static_slots
+                .projected_override(&object.identity, &constant.name)
+                .is_some()
+        {
+            return None;
+        }
+        Some(format!("&*({})", constant.rust_path))
     }
 
     pub(super) fn static_member(&mut self, node: &SyntaxNode) -> String {
@@ -1387,18 +1365,17 @@ impl Emitter<'_> {
                 .replacen('<', "::<", 1);
             return format!("{owner}::{}", variant.name);
         }
-        if let Some(constant) = self.package.projection.constant_for_native(
-            &object.identity.namespace,
-            &object.identity.name,
-            object.identity.native_projection.as_deref(),
-            member_name,
-        ) {
-            return constant.rust_path.clone();
-        }
-        if let Some(storage) = self.static_storage_name(node) {
-            return format!(
-                "{{ let __terrane_value = {storage}.lock().expect(\"static field lock poisoned\").clone(); __terrane_value }}"
-            );
+        if let Some(constant) = self.package.projected_constant(object, member_name) {
+            // An inherited `self::` read of a native constant has no lexical
+            // storage, but the class being emitted may supply a source field.
+            if let Some(slot) = self
+                .package
+                .static_slots
+                .projected_override(&object.identity, &constant.name)
+            {
+                return self.static_storage(slot).snapshot();
+            }
+            return constant.value_expression();
         }
         if let Some(target) = self.self_static_method_target(receiver, member, false, &[]) {
             return target;
@@ -1691,7 +1668,7 @@ impl Emitter<'_> {
             )
         ) || self.reference_backed_name(receiver).is_some()
             || self.shared_async_receiver && self.text(receiver) == "this"
-            || self.static_storage_name(receiver).is_some()
+            || self.unit.static_access(receiver).is_some()
             || indexed_field)
             && matches!(receiver_type, Some(ValueType::Object(_)))
         {
@@ -2068,7 +2045,7 @@ impl Emitter<'_> {
                 self.value_type(node) == Some(ValueType::Scalar(ScalarType::Int))
                     && !source_field_is_required(self.package, &identity, name)
                     && (self.shared_async_receiver && self.text(receiver) == "this"
-                        || self.static_storage_name(receiver).is_some()
+                        || self.unit.static_access(receiver).is_some()
                         || self.reference_backed_name(receiver).is_some()
                         || self.wrapped_object_field(receiver, name)
                         || matches!(

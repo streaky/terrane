@@ -162,6 +162,7 @@ fn new_unit(
         declaration_metadata: Vec::new(),
         typed_bindings: Vec::new(),
         binding_index: std::sync::OnceLock::new(),
+        static_accesses: std::collections::HashMap::new(),
         mutations: super::mutation::MutationState::default(),
         functions: FunctionContracts::default(),
         source_enums: Vec::new(),
@@ -1215,6 +1216,7 @@ fn bound_package(
         descriptor_constructs,
         units,
         descriptor_index: None,
+        static_slots: Arc::default(),
         class_dispatch: std::sync::OnceLock::new(),
         aggregate_helper_loans: std::sync::OnceLock::new(),
         projection,
@@ -1314,6 +1316,7 @@ fn validate_final_semantics(
     super::pipelines::validate(semantic)?;
     super::interpolation::validate(semantic)?;
     super::objects::validate_closed_interface_bindings(semantic)?;
+    super::static_slots::register(semantic);
     super::ownership::record_callable_drop_facts(semantic);
     // Refreshing inferred types rebuilds bindings; restore their mutation facts.
     record_binding_mutability(semantic);

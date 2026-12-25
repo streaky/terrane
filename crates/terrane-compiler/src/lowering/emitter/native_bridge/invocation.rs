@@ -58,7 +58,7 @@ impl Emitter<'_> {
             checked.native,
             Some(crate::semantics::CheckedNativeCall::Protocol(_))
         );
-        let callable_field = if self.callable_static_field(callee) {
+        let callable_field = if self.unit.static_access(callee).is_some() {
             Some(CallableField::Static)
         } else if callee.kind == SyntaxKind::MemberExpression
             && matches!(

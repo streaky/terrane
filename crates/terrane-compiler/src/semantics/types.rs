@@ -1915,7 +1915,7 @@ pub(super) fn object_types_compatible(
             .zip(&identity.type_arguments)
             .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
             .collect();
-        for relation in object.interfaces.iter().chain(object.base.iter()) {
+        for relation in object.interfaces.iter().chain(object.source_base()) {
             let ValueType::Object(applied) =
                 substitute_value_type(&ValueType::Object(relation.clone()), &substitutions)
             else {

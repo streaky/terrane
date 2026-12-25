@@ -49,12 +49,10 @@ impl<'unit> Emitter<'unit> {
         plan.fields.get(plan.reads.get(&view.span)?)
     }
 
-    pub(super) fn borrowed_string_literal(&self, expression: &SyntaxNode) -> Option<String> {
-        let mut literal = expression;
-        while literal.kind == SyntaxKind::GroupExpression
-            && let [inner] = literal.children.as_slice()
-        {
-            literal = inner;
+    pub(super) fn borrowed_text_constant(&self, expression: &SyntaxNode) -> Option<String> {
+        let literal = crate::semantics::ungrouped_expression(expression);
+        if let Some(constant) = self.borrowed_projected_constant_text(literal) {
+            return Some(constant);
         }
         (literal.kind == SyntaxKind::Literal
             && self.value_type(literal) == Some(ValueType::Scalar(ScalarType::String)))

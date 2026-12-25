@@ -14,8 +14,8 @@ use crate::{
             object_destructor_chain, object_has_destructor, rust_class_generic_parameters,
             rust_empty_collection, rust_generic_parameter_declarations, rust_generic_parameters,
             rust_name, rust_object_type_base_name, rust_object_type_name,
-            rust_source_type_application, rust_static_field_name, rust_type_parameter_name,
-            rust_value_type, rust_value_type_named_loans,
+            rust_source_type_application, rust_type_parameter_name, rust_value_type,
+            rust_value_type_named_loans,
         },
         required_init::constructor_proves_fields,
     },
@@ -203,7 +203,7 @@ impl<'a> Emitter<'a> {
         if head.kind != SyntaxKind::Name || self.text(head) != "self" {
             return None;
         }
-        let effective = self.current_object.as_ref()?;
+        let effective = self.current_identity()?;
         let member = self.text(member);
         let mut path = format!(
             "{}::terrane_static_{}",
@@ -890,16 +890,10 @@ impl<'a> Emitter<'a> {
                 unreachable!("compiler-owned descriptor templates have no source declaration")
             }
             ObjectKind::Class => {
-                let fields = effective_object_fields(self.package, object);
-                let instance_fields = fields
-                    .iter()
-                    .copied()
-                    .filter(|field| !field.field.is_static)
-                    .collect::<Vec<_>>();
-                let static_fields = fields
-                    .iter()
-                    .copied()
-                    .filter(|field| field.field.is_static)
+                let class = self.class_context(object);
+                let instance_fields = effective_object_fields(self.package, object)
+                    .into_iter()
+                    .filter(|field| !field.is_static)
                     .collect::<Vec<_>>();
                 // Rust requires a non-recursive use even when a parameter occurs
                 // through mutually recursive fields. A zero-sized marker keeps
@@ -1019,22 +1013,21 @@ impl<'a> Emitter<'a> {
                     !object.resource_owning && fields_cloneable
                 };
 
-                let previous_object = self.current_object.replace(object.identity.clone());
-                for field in &static_fields {
-                    let initializer = self.field_initial_value(*field);
-                    let storage = if matches!(field.field.value_type, ValueType::Object(_)) {
+                for id in class.layout.slots() {
+                    let slot = self.static_storage(id);
+                    let initializer = self.field_initial_value(slot.source);
+                    let storage = if slot.replaces_handle() {
                         "TerraneStaticObject"
                     } else {
                         "TerraneSharedCell"
                     };
                     self.line(&format!(
                         "pub static {}: std::sync::LazyLock<{storage}<{}>> = std::sync::LazyLock::new(|| {storage}::new({initializer}));",
-                        rust_static_field_name(self.package, &object.identity, &field.field.name),
-                        rust_value_type(self.package, field.field.value_type.clone())
+                        slot.symbol,
+                        rust_value_type(self.package, slot.source.value_type.clone())
                     ));
                 }
-                self.current_object = previous_object;
-                if !static_fields.is_empty() {
+                if !class.layout.is_empty() {
                     self.output.push('\n');
                 }
 
@@ -1201,7 +1194,7 @@ impl<'a> Emitter<'a> {
                     self.indent -= 1;
                     self.line("}");
                 }
-                let previous_object = self.current_object.replace(object.identity.clone());
+                let previous_object = self.current_object.replace(class);
                 for method in &methods {
                     let (method_unit, function) =
                         source_method_declaration(self.package, object, method);
@@ -1367,7 +1360,7 @@ impl<'a> Emitter<'a> {
                             "pub fn terrane_construct() -> Self {{ Self::Own({storage_name}::terrane_construct()) }}"
                         ));
                     }
-                    let previous_object = self.current_object.replace(object.identity.clone());
+                    let previous_object = self.current_object.replace(class);
                     for method in &static_methods {
                         self.emit_effective_static_method(object, method);
                     }
@@ -2152,9 +2145,8 @@ impl<'a> Emitter<'a> {
             let initializer = find_node_by_span(&effective.unit.tree.root, initializer_span)
                 .expect("semantic field initializer span must resolve in its declaration unit");
             return self.with_source_unit(effective.unit, |emitter| {
-                let previous_object = emitter
-                    .current_object
-                    .replace(effective.owner.identity.clone());
+                let context = emitter.class_context(effective.owner);
+                let previous_object = emitter.current_object.replace(context);
                 let value = emitter.expression_as(initializer, field.value_type.clone());
                 emitter.current_object = previous_object;
                 value

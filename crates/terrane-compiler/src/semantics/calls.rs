@@ -1497,13 +1497,11 @@ fn validate_resolved_assignment(
     {
         actual
     } else if initializer.kind != SyntaxKind::CallExpression
-        || (node.kind == SyntaxKind::Assignment
-            && destination
-                .is_some_and(|binding| matches!(binding.value_type, ValueType::Object(_))))
+        || (node.kind == SyntaxKind::Assignment && destination.is_some())
     {
-        // Constructors and member calls can replace an inferred object without
-        // a named call contract. Check the settled type here: during binding
-        // collection, scoped native producers still have provisional facades.
+        // Constructors and member calls can lack a named call contract.
+        // Check their settled result against the original binding on every
+        // reassignment: scoped native producers are provisional during inference.
         let Some(actual) = infer_value_type(unit, initializer, &unit.typed_bindings)? else {
             return Ok(());
         };

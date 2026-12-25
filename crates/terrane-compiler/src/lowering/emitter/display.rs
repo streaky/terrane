@@ -30,7 +30,7 @@ impl Emitter<'_> {
         if let Some(value) = self.narrowed_storage_name(node, false, false) {
             return value;
         }
-        if self.static_storage_name(node).is_some() {
+        if self.unit.static_access(node).is_some() {
             return format!("*({})", self.receiver_guard_expression(node));
         }
         if self.reference_backed_name(node).is_some()
@@ -64,6 +64,11 @@ impl Emitter<'_> {
         } else {
             self.receiver_guard_expression(node)
         }
+    }
+
+    pub(super) fn print_operand(&mut self, node: &SyntaxNode) -> String {
+        self.borrowed_projected_constant_text(crate::semantics::ungrouped_expression(node))
+            .unwrap_or_else(|| self.text_display(node))
     }
 
     pub(super) fn text_display(&mut self, node: &SyntaxNode) -> String {
@@ -198,9 +203,10 @@ impl Emitter<'_> {
         let value_type = self
             .value_type(node)
             .expect("display operand has an inferred type");
-        if node.kind == SyntaxKind::Literal && value_type == ValueType::Scalar(ScalarType::String) {
-            let literal = crate::lowering::helpers::native_macro_literal(self.text(node));
-            return format!("{output}.push_str({literal});");
+        if value_type == ValueType::Scalar(ScalarType::String)
+            && let Some(text) = self.borrowed_text_constant(node)
+        {
+            return format!("{output}.push_str({text});");
         }
         let value = if matches!(value_type, ValueType::Descriptor(_)) {
             self.display_expression(node)

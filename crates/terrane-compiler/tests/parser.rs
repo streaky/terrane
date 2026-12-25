@@ -1150,6 +1150,7 @@ fn rejects_malformed_declarations_and_reserved_constructs() {
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
     assert_eq!(diagnostics[0].code, "S1029");
     rejected("constant static value int\n", "S1029");
+    rejected("trait codes\n    static ok int = 201\n", "S1029");
     for text in [
         "constant public value int\n",
         "constant private value int\n",

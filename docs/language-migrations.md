@@ -322,3 +322,23 @@ Namespace bindings that store callable values now report `T0012`; declare a name
 **Inline Rust.** A `rust` or `unsafe rust` namespace initializer can now read a visible variable in its own namespace. A former missing-value backend error or unused-variable warning for such a read may no longer occur. These reads participate in dependency, cycle and availability checks; Rust-local shadowing and function-boundary restrictions still apply.
 
 **Verify.** Exercise the intended entry point and resulting values, rather than assuming previously ignored work ran. See [namespace initialization](../manual/reference/records/language/declarations/namespace-initialization.yaml), the `namespace-executable-statement` rejection and the `namespace-scalar-storage` conformance case.
+
+### 2026-12-24 — Keep inherited field types unchanged
+
+**`preserve-inherited-field-types` · Required edit.** Check classes with `extends` for fields that replace a base field of the same name, including replacements supplied by `uses`. A different type now reports `T0063` even when no inherited method is called. Some such programs compiled; others failed in generated Rust or converted an inherited write without checking it against the new type.
+
+**Change.** If the base declares `static n int = 1`, change a replacement such as `static n float64 = 5.0` to `static n int = 5` to vary only the initial value. If the subclass needs a distinct floating-point value, give it a different name and update its callers. Inherited methods still use the original field.
+
+**Keep.** Instance and static names are separate. A class can still replace a trait-only field without matching its type when no base class establishes that field's contract.
+
+**Verify.** Check the subclass and exercise inherited reads and writes on both classes. See [inheritance](../manual/reference/records/language/classes/inheritance.yaml), `inherited-static-field-type` and `imported-effective-fields`.
+
+### 2026-12-25 — Resolve competing members in nested traits
+
+**`resolve-nested-trait-conflicts` · Required edit.** Check `uses` on traits as well as classes, including imported traits. Distinct declarations of the same member may previously have compiled with a winner chosen by source order, failed in generated Rust, or caused an inherited-type error on a subclass. The using class now reports `T0063` first.
+
+**Change.** If `trait c uses a, b` brings two declarations of `n` into `class mid uses c`, declare the intended field explicitly, for example `n int = 1` in `mid` or in `c` for all its users. Resolve competing methods by supplying the intended implementation. Do not reorder traits or change a subclass to match an accidental winner.
+
+**Keep.** Two paths to the same declaration are valid, as are separate instance and static members. A replacement still has to respect any base-class field type.
+
+**Verify.** Check the using class and exercise the selected field or method on it and its subclasses. See [traits](../manual/reference/records/language/classes/traits.yaml) and `transitive_trait_conflicts_precede_subclass_checks`.

@@ -1,0 +1,10 @@
+namespace app
+
+from /deps/terrane-owner-witness import PlainOwner
+
+class sub extends PlainOwner
+
+function main;
+  p PlainOwner|none = none
+  p = instance sub;
+  print; p == none

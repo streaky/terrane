@@ -1,0 +1,7 @@
+phase = "check"
+status = "reject"
+entrypoint = "package.toml"
+code = "T0012"
+contains = "`p` requires `PlainOwner`, found `sub`"
+source = "src/main.trn"
+line = "12"

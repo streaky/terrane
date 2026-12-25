@@ -1,0 +1,13 @@
+namespace inherited-static-field-type
+
+class base
+    static n int = 1
+    static function set;
+        self::n = 5
+
+class child extends base
+    static n float64 = 1.5
+
+function main;
+    child::set;
+    print; child::n

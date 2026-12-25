@@ -266,30 +266,16 @@ fn validate_static_callable_field_read(
     if value.kind != SyntaxKind::StaticMemberExpression {
         return Ok(());
     }
-    let [receiver, member] = value.children.as_slice() else {
+    let Some(access) = unit.static_access(value) else {
         return Ok(());
     };
-    let Some(identity) = class_designator_identity(unit, receiver) else {
-        return Ok(());
-    };
-    let field = package
-        .units
-        .iter()
-        .flat_map(|unit| &unit.descriptors)
-        .find(|object| object.identity.base() == identity.base())
-        .is_some_and(|object| {
-            super::objects::effective_object_fields(package, object)
-                .iter()
-                .any(|field| field.is_static && field.name == node_text(&unit.source, member))
-        });
-    if !field {
-        return Ok(());
-    }
-    let Some(mut value_type) = infer_value_type(unit, value, &unit.typed_bindings)? else {
-        return Ok(());
-    };
+    let mut value_type = &package
+        .static_slots
+        .field(package, access.lexical)
+        .field
+        .value_type;
     while let ValueType::Optional(inner) = value_type {
-        value_type = *inner;
+        value_type = inner;
     }
     if matches!(
         value_type,

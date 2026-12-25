@@ -755,6 +755,279 @@ fn namespace_binding_initialization_cycles_are_rejected() {
 }
 
 #[test]
+fn inherited_field_types_are_invariant_across_units() {
+    for (field, method, replacement) in [
+        (
+            "static n int",
+            "static function set; value int\n        self::n = value",
+            "static n float64",
+        ),
+        (
+            "static n int",
+            "static function set;\n        self::n = 5",
+            "static n int|none",
+        ),
+        (
+            "static n int",
+            "static function set;\n        self::n = 5",
+            "static n string",
+        ),
+        (
+            "static n int",
+            "static function get int;\n        return self::n",
+            "static n float64",
+        ),
+        (
+            "n int",
+            "function get int;\n        return this.n",
+            "n string",
+        ),
+    ] {
+        let parent = format!(
+            "namespace base\nclass root\n    {field}\n    {method}\nclass middle extends root\n"
+        );
+        let child = format!(
+            "namespace app\nfrom /base import middle as parent\nclass child extends parent\n    {replacement}\n"
+        );
+        let failure = analyze(&package(
+            true,
+            &[("base.trn", &parent), ("child.trn", &child)],
+        ))
+        .unwrap_err();
+        let error = &failure.diagnostics[0];
+        assert_eq!(error.code, "T0063", "{replacement}: {failure:?}");
+        assert!(
+            error.message.contains("must keep the inherited type `int`"),
+            "{failure:?}"
+        );
+        let span = error.primary.unwrap();
+        assert_eq!(span.file, 1);
+        assert_eq!(&child[span.start..span.end], replacement);
+    }
+}
+
+#[test]
+fn base_trait_conflicts_precede_subclass_field_checks() {
+    let base = "namespace storage
+trait a
+    n int = 1
+trait b
+    n string = 'b'
+class mid uses a, b
+";
+    let child = "namespace app
+from /storage import mid
+class child extends mid
+    n string = 'c'
+function main;
+    c = instance child;
+    print; c.n
+";
+    // Declaration order must not make either trait a provisional winner.
+    let sources = [("base.trn", base), ("child.trn", child)];
+    for (file, units) in [(0, sources), (1, [sources[1], sources[0]])] {
+        let failure = analyze(&package(true, &units)).unwrap_err();
+        let error = &failure.diagnostics[0];
+        assert_eq!(error.code, "T0063", "{failure:?}");
+        assert_eq!(
+            error.message,
+            "class `mid` inherits conflicting member `n` from traits a, b"
+        );
+        let span = error.primary.unwrap();
+        assert_eq!(span.file, file);
+        assert_eq!(span.start, base.find("class mid").unwrap());
+    }
+
+    let resolved = format!("{base}    n string = 'resolved'\n");
+    analyze(&package(
+        true,
+        &[("child.trn", child), ("base.trn", &resolved)],
+    ))
+    .unwrap();
+}
+
+#[test]
+fn transitive_trait_conflicts_precede_subclass_checks() {
+    let traits = "namespace storage
+trait a
+    n int = 1
+trait b
+    n string = 'b'
+trait c uses a, b
+class mid uses c
+";
+    for (declaration, receiver) in [
+        ("", "mid"),
+        ("class child extends mid\n    n int = 2\n", "child"),
+        ("class child extends mid\n    n string = 'c'\n", "child"),
+    ] {
+        let app = format!(
+            "namespace app\nfrom /storage import mid\n{declaration}function main;\n    c = instance {receiver};\n    print; c.n\n"
+        );
+        let files = [("traits.trn", traits), ("app.trn", app.as_str())];
+        for (file, sources) in [(0, files), (1, [files[1], files[0]])] {
+            let failure = analyze(&package(true, &sources)).unwrap_err();
+            let error = &failure.diagnostics[0];
+            assert_eq!(error.code, "T0063", "{failure:?}");
+            assert_eq!(
+                error.message,
+                "class `mid` inherits conflicting member `n` from traits a, b"
+            );
+            let span = error.primary.unwrap();
+            assert_eq!(span.file, file);
+            assert_eq!(span.start, traits.find("class mid").unwrap());
+        }
+    }
+
+    let split = "namespace app
+trait a
+    n int = 1
+trait b
+    n string = 'b'
+trait c uses a
+trait d uses b
+class mid uses c, d
+function main;
+    c = instance mid;
+    n int = c.n
+    print; n
+";
+    let failure = analyze(&package(true, &[("app.trn", split)])).unwrap_err();
+    let error = &failure.diagnostics[0];
+    assert_eq!(error.code, "T0063", "{failure:?}");
+    assert_eq!(
+        error.message,
+        "class `mid` inherits conflicting member `n` from traits a, b"
+    );
+    assert_eq!(
+        error.primary.unwrap().start,
+        split.find("class mid").unwrap()
+    );
+}
+
+#[test]
+fn transitive_trait_members_resolve_and_deduplicate() {
+    let traits = "namespace storage
+trait a
+    function value int;
+        return 1
+trait b
+    function value int;
+        return 2
+trait c uses a
+trait d uses a
+";
+    let conflict = "namespace app
+from /storage import b, c
+class mid uses c, b
+";
+    let failure = analyze(&package(
+        true,
+        &[("app.trn", conflict), ("traits.trn", traits)],
+    ))
+    .unwrap_err();
+    assert_eq!(failure.diagnostics[0].code, "T0063");
+    assert_eq!(
+        failure.diagnostics[0].message,
+        "class `mid` inherits conflicting member `value` from traits a, b"
+    );
+
+    let resolved = "namespace app
+from /storage import a, b, c, d
+trait choice uses a, b
+    function value int;
+        return 3
+class chosen uses choice
+class diamond uses c, d
+class final-choice uses c, b
+    function value int;
+        return 4
+trait instance-state
+    n string = 'instance'
+trait constant-state
+    constant n int = 1
+class distinct uses instance-state, constant-state
+function main;
+    shared-origin = instance diamond;
+    observed = shared-origin.value;
+    state = instance distinct;
+    instance-value = state.n
+    class-value = distinct::n
+    print; observed, instance-value, class-value
+";
+    let checked = analyze(&package(
+        true,
+        &[("app.trn", resolved), ("traits.trn", traits)],
+    ))
+    .unwrap();
+    for (name, ty) in [
+        ("observed", ScalarType::Int),
+        ("instance-value", ScalarType::String),
+        ("class-value", ScalarType::Int),
+    ] {
+        let binding = checked.units[0]
+            .typed_bindings
+            .iter()
+            .find(|binding| binding.name == name)
+            .unwrap();
+        assert_eq!(binding.value_type, ValueType::Scalar(ty), "{name}");
+    }
+}
+
+#[test]
+fn cyclic_trait_composition_is_rejected_before_member_lookup() {
+    let source = "namespace app
+trait first uses second
+trait second uses first
+class combined uses first
+";
+    let failure = analyze(&package(true, &[("cycle.trn", source)])).unwrap_err();
+    let error = &failure.diagnostics[0];
+    assert_eq!(error.code, "T0054");
+    assert!(error.message.contains("trait composition"));
+    let span = error.primary.unwrap();
+    assert!(source[span.start..span.end].starts_with("trait "));
+}
+
+#[test]
+fn trait_fields_cannot_change_a_base_class_contract() {
+    let storage = (
+        "storage.trn",
+        "namespace storage\ntrait state\n    n int\nclass base uses state\ntrait label\n    n string\n",
+    );
+    let source =
+        "namespace app\nfrom /storage import base, label\nclass child extends base uses label\n";
+    let failure = analyze(&package(true, &[storage, ("child.trn", source)])).unwrap_err();
+    let error = &failure.diagnostics[0];
+    assert_eq!(error.code, "T0063", "{failure:?}");
+    assert_eq!(error.primary.unwrap().file, 1);
+    assert_eq!(
+        error.primary.unwrap().start,
+        source.find("class child").unwrap()
+    );
+
+    // Only the final effective field matters. A separate static member
+    // of the same name does not override the inherited instance field.
+    let resolved = format!(
+        "{source}    n int = 2
+class separate extends child
+    static n string = 'text'
+function main;
+    value = instance separate;
+    count = value.n
+    print; count, separate::n
+"
+    );
+    let checked = analyze(&package(true, &[storage, ("child.trn", &resolved)])).unwrap();
+    let count = checked.units[1]
+        .typed_bindings
+        .iter()
+        .find(|binding| binding.name == "count")
+        .unwrap();
+    assert_eq!(count.value_type, ValueType::Scalar(ScalarType::Int));
+}
+
+#[test]
 fn inherited_and_imported_constants_cannot_be_written() {
     let owner = ("root.trn", "namespace app\nconstant limit int = 10\n");
     for (scope, name) in [
@@ -1308,6 +1581,44 @@ function test; initialize bool
         let failure = analyze(&package(true, &[("main.trn", source)])).unwrap_err();
         assert_eq!(failure.diagnostics[0].code, "T0002");
         assert!(failure.diagnostics[0].message.contains("`item` requires"));
+    }
+}
+
+#[test]
+fn optional_reassignment_checks_constructor_and_method_results() {
+    for (setup, target, value) in [
+        ("", "p", "instance other;"),
+        ("", "((p))", "other::make;"),
+        // The callback's parameter stops shadowing the optional at the dedent.
+        (
+            "    read = function int; p other\n        return p.n\n",
+            "p",
+            "other::make;",
+        ),
+    ] {
+        let source = format!(
+            "namespace probe
+class item
+    n int = 1
+class other
+    n int = 2
+    static function make other;
+        return instance other;
+function main;
+    p item|none = none
+{setup}    {target} = {value}
+    print; p == none
+"
+        );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, "T0002", "{source}");
+        assert_eq!(
+            diagnostic.message,
+            "`p` requires `item|none`, found `other`"
+        );
+        let span = diagnostic.primary.unwrap();
+        assert_eq!(&source[span.start..span.end], value);
     }
 }
 

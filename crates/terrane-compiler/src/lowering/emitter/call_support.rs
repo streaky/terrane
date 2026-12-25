@@ -182,7 +182,7 @@ impl<'facts> Emitter<'facts> {
         };
         let output = self.expression_as(output, ValueType::Scalar(ScalarType::String));
         let delimiter = self.expression_as(delimiter, ValueType::Scalar(ScalarType::Uint8));
-        let separator = self.borrowed_string_literal(separator).unwrap_or_else(|| {
+        let separator = self.borrowed_text_constant(separator).unwrap_or_else(|| {
             format!(
                 "&({})",
                 self.expression_as(separator, ValueType::Scalar(ScalarType::String))
@@ -288,7 +288,7 @@ impl<'facts> Emitter<'facts> {
             let operand = argument.children.last().unwrap_or(argument);
             let value_type = self.receiver_value_type(operand);
             let name = format!("__terrane_string_argument_{index}");
-            let literal = self.borrowed_string_literal(operand);
+            let literal = self.borrowed_text_constant(operand);
             let snapshot = self.native_read_needs_snapshot(operand, arguments, false, false);
             let expression = if let Some(literal) = literal {
                 literal

@@ -145,8 +145,7 @@ pub(super) fn object_destructor_chain<'a>(
     object: &'a DescriptorContract,
 ) -> Vec<&'a FunctionContract> {
     let mut destructors = object
-        .base
-        .as_ref()
+        .source_base()
         .and_then(|identity| {
             unit.descriptors
                 .iter()

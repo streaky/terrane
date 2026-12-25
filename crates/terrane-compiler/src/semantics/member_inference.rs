@@ -115,8 +115,7 @@ pub(super) fn object_method_contract_with_safety<'a>(
             .find_map(|used_trait| resolve(unit, used_trait, member, is_static, is_unsafe, visited))
             .or_else(|| {
                 object
-                    .base
-                    .as_ref()
+                    .source_base()
                     .and_then(|base| resolve(unit, base, member, is_static, is_unsafe, visited))
             })
             .or_else(|| {
@@ -236,7 +235,11 @@ fn applied_method_owner(
         .zip(&identity.type_arguments)
         .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
         .collect::<BTreeMap<_, _>>();
-    for relation in descriptor.base.iter().chain(&descriptor.interfaces) {
+    for relation in descriptor
+        .source_base()
+        .into_iter()
+        .chain(&descriptor.interfaces)
+    {
         let ValueType::Object(applied) = super::generics::substitute_value_type(
             &ValueType::Object(relation.clone()),
             &substitutions,
@@ -256,27 +259,9 @@ pub(crate) fn object_member_type(
     member: &str,
     is_static: bool,
 ) -> Option<ValueType> {
-    let object = descriptor_contract(unit, object_identity)?;
-    if let Some(field_type) = object_field_type(unit, object_identity, member, is_static) {
-        return Some(field_type);
-    }
-    if let Some(method) = object_method_contract(unit, object_identity, member, is_static) {
-        return applied_method_value_type(unit, object_identity, method);
-    }
-    for used_trait in &object.traits {
-        if let Some(trait_object) = unit.descriptors.iter().find(|candidate| {
-            candidate.identity == *used_trait && candidate.kind == ObjectKind::Trait
-        }) && let Some(found) =
-            object_member_type(unit, &trait_object.identity, member, is_static)
-        {
-            return Some(found);
-        }
-    }
-    object.base.as_ref().and_then(|base| {
-        unit.descriptors
-            .iter()
-            .find(|candidate| candidate.identity == *base)
-            .and_then(|base| object_member_type(unit, &base.identity, member, is_static))
+    object_field_type(unit, object_identity, member, is_static).or_else(|| {
+        let method = object_method_contract(unit, object_identity, member, is_static)?;
+        applied_method_value_type(unit, object_identity, method)
     })
 }
 

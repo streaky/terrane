@@ -66,8 +66,7 @@ impl ClassDispatch {
         let mut factory_carriers = BTreeMap::new();
         if classes.iter().any(|(&identity, &(unit, index))| {
             package.units[unit].descriptors[index]
-                .base
-                .as_ref()
+                .source_base()
                 .is_some_and(|base| base.namespace != identity.namespace)
         }) {
             for unit in &package.units {
@@ -102,16 +101,16 @@ impl ClassDispatch {
         }
         for (&child, &(unit, index)) in &classes {
             let class = &package.units[unit].descriptors[index];
-            if let Some(base) = &class.base
-                && base.namespace == child.namespace
-                && classes.contains_key(base)
-            {
+            let Some(base) = class.source_base() else {
+                continue;
+            };
+            if base.namespace == child.namespace && classes.contains_key(base) {
                 children
                     .entry(base.clone())
                     .or_default()
                     .insert((unit, index));
             }
-            if !factory_carriers.is_empty() && class.base.is_some() {
+            if !factory_carriers.is_empty() {
                 for method in super::effective_object_methods(&package.units[unit], class) {
                     if let Some(carriers) = factory_carriers.get(&method.span) {
                         for owner in carriers {
@@ -355,7 +354,7 @@ pub(in crate::semantics) fn override_effect_edges(
         .collect::<BTreeMap<_, _>>();
     let mut edges = OverrideEffectEdges::default();
     let parent =
-        |class: &DescriptorContract| classes.get(&class.base.as_ref()?.nominal_key()).copied();
+        |class: &DescriptorContract| classes.get(&class.source_base()?.nominal_key()).copied();
     for (unit, class) in classes.values().copied() {
         if class.methods.is_empty() && class.traits.is_empty() {
             continue;
