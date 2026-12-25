@@ -807,6 +807,46 @@ fn inherited_field_types_are_invariant_across_units() {
 }
 
 #[test]
+fn base_trait_conflicts_precede_subclass_field_checks() {
+    let base = "namespace storage
+trait a
+    n int = 1
+trait b
+    n string = 'b'
+class mid uses a, b
+";
+    let child = "namespace app
+from /storage import mid
+class child extends mid
+    n string = 'c'
+function main;
+    c = instance child;
+    print; c.n
+";
+    // Declaration order must not make either trait a provisional winner.
+    let sources = [("base.trn", base), ("child.trn", child)];
+    for (file, units) in [(0, sources), (1, [sources[1], sources[0]])] {
+        let failure = analyze(&package(true, &units)).unwrap_err();
+        let error = &failure.diagnostics[0];
+        assert_eq!(error.code, "T0063", "{failure:?}");
+        assert_eq!(
+            error.message,
+            "class `mid` inherits conflicting member `n` from traits a, b"
+        );
+        let span = error.primary.unwrap();
+        assert_eq!(span.file, file);
+        assert_eq!(span.start, base.find("class mid").unwrap());
+    }
+
+    let resolved = format!("{base}    n string = 'resolved'\n");
+    analyze(&package(
+        true,
+        &[("child.trn", child), ("base.trn", &resolved)],
+    ))
+    .unwrap();
+}
+
+#[test]
 fn trait_fields_cannot_change_a_base_class_contract() {
     let storage = (
         "storage.trn",

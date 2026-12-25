@@ -1340,13 +1340,17 @@ impl Emitter<'_> {
                 .replacen('<', "::<", 1);
             return format!("{owner}::{}", variant.name);
         }
-        if let Some(constant) = self.package.projection.constant_for_native(
-            &object.identity.namespace,
-            &object.identity.name,
-            object.identity.native_projection.as_deref(),
-            member_name,
-        ) {
-            return constant.rust_path.clone();
+        if let Some(constant) = self.package.projected_constant(object, member_name) {
+            // An inherited `self::` read of a native constant has no lexical
+            // storage, but the class being emitted may supply a source field.
+            if let Some(slot) = self
+                .package
+                .static_slots
+                .projected_override(&object.identity, &constant.name)
+            {
+                return self.static_storage(slot).snapshot();
+            }
+            return projected_result_expression(&constant.rust_path, &constant.ty);
         }
         if let Some(target) = self.self_static_method_target(receiver, member, false, &[]) {
             return target;

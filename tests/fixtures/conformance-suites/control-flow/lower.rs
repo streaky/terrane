@@ -7062,10 +7062,14 @@ pub static TERRANE_STATIC_COUNTER_TOTAL: std::sync::LazyLock<
     terrane_int_support::Int::from(0_i128),
 ));
 #[derive(Clone)]
-pub struct Counter {}
+pub struct Counter {
+    pub value: terrane_int_support::Int,
+}
 impl Counter {
     pub fn terrane_construct() -> Self {
-        Self {}
+        Self {
+            value: terrane_int_support::Int::from(4_i128),
+        }
     }
     pub fn increment(&self) -> terrane_int_support::Int {
         fn read() -> terrane_int_support::Int {
@@ -7088,6 +7092,26 @@ impl Counter {
             *TERRANE_STATIC_COUNTER_TOTAL.lock().expect("static field lock poisoned") = __terrane_static_value;
         }
         return read();
+    }
+    pub fn read_closure(&self) -> terrane_int_support::Int {
+        let offset: i64;
+        let callback: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
+        offset = 3;
+        callback = {
+            let offset = offset.clone();
+            let this = self.clone();
+            std::sync::Arc::new(move || -> terrane_int_support::Int {
+                return this.value.clone()
+                    + {
+                        let __terrane_value = TERRANE_STATIC_COUNTER_TOTAL
+                            .lock()
+                            .expect("static field lock poisoned")
+                            .clone();
+                        __terrane_value
+                    } + terrane_int_support::Int::from(offset as i128);
+            })
+        };
+        return callback();
     }
 }
 pub static TERRANE_STATIC_STATICCOUNTER_TOTAL: std::sync::LazyLock<
@@ -7112,6 +7136,39 @@ impl StaticCounter {
             };
         }
         return nested_terrane_local_function_self_static_member();
+    }
+    pub fn terrane_static_read_closure() -> terrane_int_support::Int {
+        let offset: i64;
+        let callback: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
+        offset = 5;
+        callback = {
+            let offset = offset.clone();
+            std::sync::Arc::new(move || -> terrane_int_support::Int {
+                return {
+                    let __terrane_value = TERRANE_STATIC_STATICCOUNTER_TOTAL
+                        .lock()
+                        .expect("static field lock poisoned")
+                        .clone();
+                    __terrane_value
+                } + terrane_int_support::Int::from(offset as i128);
+            })
+        };
+        return callback();
+    }
+    pub fn terrane_static_read_explicit() -> terrane_int_support::Int {
+        let callback: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
+        callback = {
+            std::sync::Arc::new(move || -> terrane_int_support::Int {
+                return {
+                    let __terrane_value = TERRANE_STATIC_STATICCOUNTER_TOTAL
+                        .lock()
+                        .expect("static field lock poisoned")
+                        .clone();
+                    __terrane_value
+                };
+            })
+        };
+        return callback();
     }
 }
 pub static TERRANE_STATIC_INHERITEDCOUNTER_TOTAL: std::sync::LazyLock<
@@ -7147,6 +7204,21 @@ impl InheritedCounter {
         }
         return nested_terrane_local_function_self_static_member();
     }
+    pub fn terrane_static_read_closure() -> terrane_int_support::Int {
+        let callback: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
+        callback = {
+            std::sync::Arc::new(move || -> terrane_int_support::Int {
+                return {
+                    let __terrane_value = TERRANE_STATIC_INHERITEDCOUNTER_TOTAL
+                        .lock()
+                        .expect("static field lock poisoned")
+                        .clone();
+                    __terrane_value
+                };
+            })
+        };
+        return callback();
+    }
 }
 pub static TERRANE_STATIC_DERIVEDCOUNTER_TOTAL: std::sync::LazyLock<
     TerraneSharedCell<terrane_int_support::Int>,
@@ -7171,13 +7243,37 @@ impl DerivedCounter {
         }
         return nested_terrane_local_function_self_static_member();
     }
+    pub fn terrane_static_read_closure() -> terrane_int_support::Int {
+        let callback: std::sync::Arc<dyn Fn() -> terrane_int_support::Int + Send + Sync>;
+        callback = {
+            std::sync::Arc::new(move || -> terrane_int_support::Int {
+                return {
+                    let __terrane_value = TERRANE_STATIC_DERIVEDCOUNTER_TOTAL
+                        .lock()
+                        .expect("static field lock poisoned")
+                        .clone();
+                    __terrane_value
+                };
+            })
+        };
+        return callback();
+    }
 }
 fn test_scenario_terrane_local_function_self_static_member() {
     let item: Counter;
     item = Counter::terrane_construct();
     println!("{}", terrane_scalar_support::scalar_text(&item.increment()));
+    println!("{}", terrane_scalar_support::scalar_text(&item.read_closure()));
     println!(
         "{}", terrane_scalar_support::scalar_text(&StaticCounter::terrane_static_read())
+    );
+    println!(
+        "{}",
+        terrane_scalar_support::scalar_text(&StaticCounter::terrane_static_read_closure())
+    );
+    println!(
+        "{}",
+        terrane_scalar_support::scalar_text(&StaticCounter::terrane_static_read_explicit())
     );
     {
         let __terrane_static_value: terrane_int_support::Int = terrane_int_support::Int::from(
@@ -7193,6 +7289,14 @@ fn test_scenario_terrane_local_function_self_static_member() {
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&DerivedCounter::terrane_static_read())
+    );
+    println!(
+        "{}",
+        terrane_scalar_support::scalar_text(&InheritedCounter::terrane_static_read_closure())
+    );
+    println!(
+        "{}",
+        terrane_scalar_support::scalar_text(&DerivedCounter::terrane_static_read_closure())
     );
 }
 // Source: tests/integration/loop-binder-owner-rebind/case.trn

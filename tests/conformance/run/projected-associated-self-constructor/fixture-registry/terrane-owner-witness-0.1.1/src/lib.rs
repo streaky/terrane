@@ -31,3 +31,9 @@ impl DefaultOwner<String> {
         self.label.clone()
     }
 }
+
+pub struct Codes;
+
+impl Codes {
+    pub const CODE: u32 = 17;
+}

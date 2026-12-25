@@ -1,15 +1,16 @@
 //! Authored static storage is allocated per effective class, not per declaration.
-//! Only registration needs field names. Checked uses retain a slot or an offset
-//! into the class whose body is being emitted; neither is a runtime indirection.
+//! Ordinary reads and writes retain a slot or an offset into the class whose
+//! body is being emitted. Native constants do not allocate storage.
 use std::collections::{BTreeMap, HashMap};
 
 use super::{
     DescriptorContract, EffectiveObjectField, ObjectIdentity, ObjectKind, SemanticPackage,
-    SemanticUnit, class_designator_identity, diagnostics::node_text, effective_object_fields,
-    ungrouped_expression,
+    SemanticUnit, class_designator_identity, diagnostics::node_text,
+    objects::effective_fields_matching, ungrouped_expression,
 };
 use crate::{
     Span,
+    rust_interop::projection::ProjectedConstant,
     syntax::{SyntaxKind, SyntaxNode},
 };
 
@@ -64,11 +65,23 @@ struct FieldPosition {
 pub(crate) struct StaticSlots {
     layouts: BTreeMap<ObjectIdentity, StaticLayout>,
     declarations: Vec<(ObjectIdentity, FieldPosition)>,
+    // A native constant has no lexical slot from which to derive an offset.
+    // Only a source class that replaces one needs an entry here.
+    projected_overrides: HashMap<usize, HashMap<String, StaticSlotId>>,
 }
 
 impl StaticSlots {
     pub(crate) fn layout(&self, owner: &ObjectIdentity) -> StaticLayout {
         self.layouts.get(owner).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn projected_override(
+        &self,
+        owner: &ObjectIdentity,
+        name: &str,
+    ) -> Option<StaticSlotId> {
+        let first = self.layouts.get(owner)?.first;
+        self.projected_overrides.get(&first)?.get(name).copied()
     }
 
     pub(crate) fn declarations<'a>(
@@ -86,6 +99,32 @@ impl StaticSlots {
         id: StaticSlotId,
     ) -> EffectiveObjectField<'a> {
         self.declarations[id.0].1.get(package)
+    }
+}
+
+impl SemanticPackage {
+    fn static_root<'a>(&'a self, mut object: &'a DescriptorContract) -> &'a DescriptorContract {
+        while let Some(base) = &object.base {
+            let Some(parent) = self.find_nominal_descriptor(base, |_| true) else {
+                break;
+            };
+            object = parent;
+        }
+        object
+    }
+
+    pub(crate) fn projected_constant(
+        &self,
+        object: &DescriptorContract,
+        name: &str,
+    ) -> Option<&ProjectedConstant> {
+        let owner = &self.static_root(object).identity;
+        self.projection.constant_for_native(
+            &owner.namespace,
+            &owner.name,
+            owner.native_projection.as_deref(),
+            name,
+        )
     }
 }
 
@@ -164,22 +203,25 @@ pub(super) fn register(package: &mut SemanticPackage) {
         }
         let owner = &object.identity;
         let first = slots.declarations.len();
-        for field in effective_object_fields(package, object) {
-            if !field.is_static
-                || package
-                    .projection
-                    .constant_for_native(
-                        &owner.namespace,
-                        &owner.name,
-                        owner.native_projection.as_deref(),
-                        &field.name,
-                    )
-                    .is_some()
-            {
-                continue;
-            }
+        let native_base = object
+            .base
+            .as_ref()
+            .map(|_| package.static_root(object))
+            .filter(|root| root.identity.namespace.starts_with("/deps/"));
+        // Native constants have no slot. Exclude them before composition, so
+        // the first authored replacement appends rather than shifting a base slot.
+        for field in effective_fields_matching(package, object, |field| {
+            field.is_static && !field.is_projected_constant()
+        }) {
             let position = sources[&field.span];
             let id = StaticSlotId(slots.declarations.len());
+            if native_base.is_some_and(|base| base.static_members.contains(&field.name)) {
+                slots
+                    .projected_overrides
+                    .entry(first)
+                    .or_default()
+                    .insert(field.name.clone(), id);
+            }
             names
                 .entry(&field.field.name)
                 .or_default()

@@ -1,7 +1,22 @@
 namespace app
 
 from /deps/markdown import Options, to_html_with_options
-from /deps/terrane-owner-witness import DefaultOwner, PlainOwner
+from /deps/terrane-owner-witness import Codes, DefaultOwner, PlainOwner
+
+class defaults extends DefaultOwner
+
+class derived extends Codes
+  static count int = 3
+  static function read-code int;
+    return self::CODE
+  static function read-count int;
+    return self::count
+
+class descendant extends derived
+  static count int = 7
+
+class overriding extends derived
+  constant CODE int = 99
 
 function main;
   plain = PlainOwner::standard;
@@ -9,3 +24,7 @@ function main;
   options = Options::gfm;
   html string = to_html_with_options; "|a|\n|-|\n|b|", options
   print; (plain.label;), (defaulted.label;), DefaultOwner::CODE, html
+  print; defaults::CODE, Codes::CODE
+  print; derived::CODE, descendant::CODE, (derived::read-code;), (descendant::read-code;)
+  print; derived::count, descendant::count, (derived::read-count;), (descendant::read-count;)
+  print; overriding::CODE, (overriding::read-code;), (overriding::read-count;)
