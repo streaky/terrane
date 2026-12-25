@@ -1585,6 +1585,44 @@ function test; initialize bool
 }
 
 #[test]
+fn optional_reassignment_checks_constructor_and_method_results() {
+    for (setup, target, value) in [
+        ("", "p", "instance other;"),
+        ("", "((p))", "other::make;"),
+        // The callback's parameter stops shadowing the optional at the dedent.
+        (
+            "    read = function int; p other\n        return p.n\n",
+            "p",
+            "other::make;",
+        ),
+    ] {
+        let source = format!(
+            "namespace probe
+class item
+    n int = 1
+class other
+    n int = 2
+    static function make other;
+        return instance other;
+function main;
+    p item|none = none
+{setup}    {target} = {value}
+    print; p == none
+"
+        );
+        let failure = analyze(&package(true, &[("main.trn", &source)])).unwrap_err();
+        let diagnostic = &failure.diagnostics[0];
+        assert_eq!(diagnostic.code, "T0002", "{source}");
+        assert_eq!(
+            diagnostic.message,
+            "`p` requires `item|none`, found `other`"
+        );
+        let span = diagnostic.primary.unwrap();
+        assert_eq!(&source[span.start..span.end], value);
+    }
+}
+
+#[test]
 fn integer_literals_may_assign_only_when_representable() {
     analyze(&package(
         true,

@@ -1646,7 +1646,8 @@ impl TypedBinding {
         self.name != "_"
             && self.span.file == file
             && self.visible_from <= position
-            && self.scope.is_none_or(|scope| position <= scope.end)
+            // A dedent can share its offset with the next statement.
+            && self.scope.is_none_or(|scope| position < scope.end)
     }
 }
 

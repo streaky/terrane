@@ -15,3 +15,9 @@ class leaf extends middle
 function main;
     value base = instance leaf;
     print; (value.name;)
+
+    maybe base|none = none
+    print; maybe == none
+    maybe = instance middle;
+    if maybe != none
+        print; (maybe.name;)
