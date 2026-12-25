@@ -6,154 +6,8 @@
     "timing_mode": "cargo test with bounded --test-threads; scheduler-inferred active durations plus nested timing records",
     "history_limit": 8
   },
-  "next_test_id": 4289,
+  "next_test_id": 4300,
   "runs": [
-    {
-      "id": 61,
-      "measured_at": "2026-12-21T00:06:59Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-        "revision": "53e0d70ef"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 400.380909,
-      "test_seconds": 1637.083439,
-      "measured_tests": 4202,
-      "passed": 4202,
-      "failed": 0,
-      "ignored": 0
-    },
-    {
-      "id": 62,
-      "measured_at": "2026-12-21T00:38:12Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-        "revision": "406dad6ef"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 381.33893,
-      "test_seconds": 1489.340055,
-      "measured_tests": 4204,
-      "passed": 4204,
-      "failed": 0,
-      "ignored": 0
-    },
-    {
-      "id": 63,
-      "measured_at": "2026-12-21T07:25:14Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-        "revision": "186bcef62"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 446.880271,
-      "test_seconds": 1763.826556,
-      "measured_tests": 4211,
-      "passed": 4211,
-      "failed": 0,
-      "ignored": 0
-    },
-    {
-      "id": 64,
-      "measured_at": "2026-12-21T11:24:37Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-        "revision": "4de427efb"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 395.745002,
-      "test_seconds": 1549.926098,
-      "measured_tests": 4219,
-      "passed": 4219,
-      "failed": 0,
-      "ignored": 0
-    },
-    {
-      "id": 65,
-      "measured_at": "2026-12-21T12:04:54Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-        "revision": "39184f264"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 389.950183,
-      "test_seconds": 1525.460964,
-      "measured_tests": 4219,
-      "passed": 4219,
-      "failed": 0,
-      "ignored": 0,
-      "samples": 4219
-    },
-    {
-      "id": 66,
-      "measured_at": "2026-12-23T23:20:49Z",
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--",
-        "--test-threads=8"
-      ],
-      "environment": {
-        "host": "server",
-        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
-        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-        "revision": "954b46d9e"
-      },
-      "exit_code": 0,
-      "cargo_seconds": 530.404939,
-      "test_seconds": 2437.466069,
-      "measured_tests": 4232,
-      "passed": 4232,
-      "failed": 0,
-      "ignored": 0,
-      "samples": 4232
-    },
     {
       "id": 67,
       "measured_at": "2026-12-23T23:58:30Z",
@@ -176,8 +30,7 @@
       "measured_tests": 4234,
       "passed": 4234,
       "failed": 0,
-      "ignored": 0,
-      "samples": 4234
+      "ignored": 0
     },
     {
       "id": 68,
@@ -201,8 +54,7 @@
       "measured_tests": 4235,
       "passed": 4235,
       "failed": 0,
-      "ignored": 0,
-      "samples": 4235
+      "ignored": 0
     },
     {
       "id": 69,
@@ -226,8 +78,7 @@
       "measured_tests": 4236,
       "passed": 4236,
       "failed": 0,
-      "ignored": 0,
-      "samples": 4236
+      "ignored": 0
     },
     {
       "id": 71,
@@ -251,8 +102,7 @@
       "measured_tests": 4204,
       "passed": 4204,
       "failed": 0,
-      "ignored": 0,
-      "samples": 4204
+      "ignored": 0
     },
     {
       "id": 74,
@@ -303,6 +153,156 @@
       "failed": 0,
       "ignored": 0,
       "samples": 4216
+    },
+    {
+      "id": 76,
+      "measured_at": "2026-12-24T21:57:32Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "revision": "f35856256"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 390.56265,
+      "test_seconds": 1549.637162,
+      "measured_tests": 4216,
+      "passed": 4216,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 4216
+    },
+    {
+      "id": 77,
+      "measured_at": "2026-12-24T23:40:17Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "revision": "4826255d0"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 396.158781,
+      "test_seconds": 1556.745032,
+      "measured_tests": 4219,
+      "passed": 4219,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 4219
+    },
+    {
+      "id": 78,
+      "measured_at": "2026-12-25T00:36:16Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "revision": "d35bde5ef"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 386.90704,
+      "test_seconds": 1520.743065,
+      "measured_tests": 4220,
+      "passed": 4220,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 4220
+    },
+    {
+      "id": 79,
+      "measured_at": "2026-12-25T01:19:55Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "revision": "7b2f2b63c"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 393.599005,
+      "test_seconds": 1542.72471,
+      "measured_tests": 4223,
+      "passed": 4223,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 4223
+    },
+    {
+      "id": 80,
+      "measured_at": "2026-12-25T01:43:20Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "revision": "a925aeb20"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 385.583667,
+      "test_seconds": 1525.187152,
+      "measured_tests": 4225,
+      "passed": 4225,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 4225
+    },
+    {
+      "id": 81,
+      "measured_at": "2026-12-25T03:15:01Z",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--",
+        "--test-threads=8"
+      ],
+      "environment": {
+        "host": "server",
+        "platform": "Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "revision": "9754b0233"
+      },
+      "exit_code": 0,
+      "cargo_seconds": 396.550997,
+      "test_seconds": 1520.189603,
+      "measured_tests": 4227,
+      "passed": 4227,
+      "failed": 0,
+      "ignored": 0,
+      "samples": 4227
     }
   ]
 }
