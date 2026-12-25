@@ -510,19 +510,23 @@ mod __terrane_trace {
     }
     pub static FILES: [&str; 1] = ["src/main.trn"];
     pub static FUNCTIONS: [&str; 1] = ["/app::main"];
-    pub static SITES: [Site; 6] = [
-        /* terrane-site-row: site 0: /app::main (src/main.trn:22:11-22:32) */
-        { Site { function: 0, file: 0, line: 22, column: 11, end_line: 22, end_column: 32 } },
-        /* terrane-site-row: site 1: /app::main (src/main.trn:23:15-23:38) */
-        { Site { function: 0, file: 0, line: 23, column: 15, end_line: 23, end_column: 38 } },
-        /* terrane-site-row: site 2: /app::main (src/main.trn:24:13-24:26) */
-        { Site { function: 0, file: 0, line: 24, column: 13, end_line: 24, end_column: 26 } },
-        /* terrane-site-row: site 3: /app::main (src/main.trn:25:17-25:63) */
-        { Site { function: 0, file: 0, line: 25, column: 17, end_line: 25, end_column: 63 } },
-        /* terrane-site-row: site 4: /app::main (src/main.trn:26:11-26:23) */
-        { Site { function: 0, file: 0, line: 26, column: 11, end_line: 26, end_column: 23 } },
-        /* terrane-site-row: site 5: /app::main (src/main.trn:26:27-26:43) */
-        { Site { function: 0, file: 0, line: 26, column: 27, end_line: 26, end_column: 43 } },
+    pub static SITES: [Site; 8] = [
+        /* terrane-site-row: site 0: /app::main (src/main.trn:26:11-26:32) */
+        { Site { function: 0, file: 0, line: 26, column: 11, end_line: 26, end_column: 32 } },
+        /* terrane-site-row: site 1: /app::main (src/main.trn:27:15-27:38) */
+        { Site { function: 0, file: 0, line: 27, column: 15, end_line: 27, end_column: 38 } },
+        /* terrane-site-row: site 2: /app::main (src/main.trn:28:13-28:26) */
+        { Site { function: 0, file: 0, line: 28, column: 13, end_line: 28, end_column: 26 } },
+        /* terrane-site-row: site 3: /app::main (src/main.trn:29:17-29:63) */
+        { Site { function: 0, file: 0, line: 29, column: 17, end_line: 29, end_column: 63 } },
+        /* terrane-site-row: site 4: /app::main (src/main.trn:30:11-30:23) */
+        { Site { function: 0, file: 0, line: 30, column: 11, end_line: 30, end_column: 23 } },
+        /* terrane-site-row: site 5: /app::main (src/main.trn:30:27-30:43) */
+        { Site { function: 0, file: 0, line: 30, column: 27, end_line: 30, end_column: 43 } },
+        /* terrane-site-row: site 6: /app::main (src/main.trn:37:24-37:57) */
+        { Site { function: 0, file: 0, line: 37, column: 24, end_line: 37, end_column: 57 } },
+        /* terrane-site-row: site 7: /app::main (src/main.trn:37:61-37:94) */
+        { Site { function: 0, file: 0, line: 37, column: 61, end_line: 37, end_column: 94 } },
     ];
     #[cold]
     #[inline(never)]
@@ -702,6 +706,24 @@ for TerraneSharedProjection<H, U, T> {
 }
 // Source: <terrane>/projected/deps/terrane-owner-witness.trn
 // Namespace: deps/terrane-owner-witness
+pub fn terrane_static_trn_436f646573_text_len(
+    text: &str,
+) -> Result<terrane_int_support::Int, crate::TerraneForeignError> {
+    match std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| terrane_owner_witness::Codes::text_len(text)),
+    ) {
+        Ok(value) => Ok(terrane_int_support::Int::from_u128(value as u128)),
+        Err(payload) => {
+            Err(
+                crate::__terrane_dependency_panic(
+                    payload,
+                    "terrane-owner-witness",
+                    "terrane_owner_witness::Codes",
+                ),
+            )
+        }
+    }
+}
 pub fn terrane_static_trn_44656661756c744f776e6572_standard() -> Result<
     terrane_owner_witness::DefaultOwner<String>,
     crate::TerraneForeignError,
@@ -744,6 +766,7 @@ pub fn terrane_static_trn_506c61696e4f776e6572_standard() -> Result<
 }
 // Source: <terrane>/projected/deps/markdown.trn
 // Namespace: deps/markdown
+pub use terrane_owner_witness::Codes;
 pub use terrane_owner_witness::DefaultOwner;
 pub use markdown::Options;
 pub use terrane_owner_witness::PlainOwner;

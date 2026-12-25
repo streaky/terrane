@@ -3,12 +3,15 @@ namespace app
 from /deps/markdown import Options, to_html_with_options
 from /deps/terrane-owner-witness import Codes, DefaultOwner, PlainOwner
 
+class sub extends PlainOwner
 class defaults extends DefaultOwner
 
 class derived extends Codes
   static count int = 3
   static function read-code int;
     return self::CODE
+  static function read-text string;
+    return self::TEXT
   static function read-count int;
     return self::count
 
@@ -17,6 +20,7 @@ class descendant extends derived
 
 class overriding extends derived
   constant CODE int = 99
+  constant TEXT string = 'own'
 
 function main;
   plain = PlainOwner::standard;
@@ -28,3 +32,15 @@ function main;
   print; derived::CODE, descendant::CODE, (derived::read-code;), (descendant::read-code;)
   print; derived::count, descendant::count, (derived::read-count;), (descendant::read-count;)
   print; overriding::CODE, (overriding::read-code;), (overriding::read-count;)
+  text string = Codes::TEXT
+  print; text, (derived::read-text;), (descendant::read-text;), (overriding::read-text;)
+  print; Codes::TEXT, (Codes::text_len; descendant::TEXT), (Codes::text_len; overriding::TEXT)
+  present string|none = derived::PRESENT
+  absent string|none = Codes::ABSENT
+  if present != none
+    print; present
+  empty string = Codes::EMPTY
+  print; absent == none, empty == ''
+  code int = Codes::CODE
+  number int|none = derived::NUMBER
+  print; code, number, Codes::FLAG, Codes::RATE

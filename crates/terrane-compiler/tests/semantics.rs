@@ -847,6 +847,149 @@ function main;
 }
 
 #[test]
+fn transitive_trait_conflicts_precede_subclass_checks() {
+    let traits = "namespace storage
+trait a
+    n int = 1
+trait b
+    n string = 'b'
+trait c uses a, b
+class mid uses c
+";
+    for (declaration, receiver) in [
+        ("", "mid"),
+        ("class child extends mid\n    n int = 2\n", "child"),
+        ("class child extends mid\n    n string = 'c'\n", "child"),
+    ] {
+        let app = format!(
+            "namespace app\nfrom /storage import mid\n{declaration}function main;\n    c = instance {receiver};\n    print; c.n\n"
+        );
+        let files = [("traits.trn", traits), ("app.trn", app.as_str())];
+        for (file, sources) in [(0, files), (1, [files[1], files[0]])] {
+            let failure = analyze(&package(true, &sources)).unwrap_err();
+            let error = &failure.diagnostics[0];
+            assert_eq!(error.code, "T0063", "{failure:?}");
+            assert_eq!(
+                error.message,
+                "class `mid` inherits conflicting member `n` from traits a, b"
+            );
+            let span = error.primary.unwrap();
+            assert_eq!(span.file, file);
+            assert_eq!(span.start, traits.find("class mid").unwrap());
+        }
+    }
+
+    let split = "namespace app
+trait a
+    n int = 1
+trait b
+    n string = 'b'
+trait c uses a
+trait d uses b
+class mid uses c, d
+function main;
+    c = instance mid;
+    n int = c.n
+    print; n
+";
+    let failure = analyze(&package(true, &[("app.trn", split)])).unwrap_err();
+    let error = &failure.diagnostics[0];
+    assert_eq!(error.code, "T0063", "{failure:?}");
+    assert_eq!(
+        error.message,
+        "class `mid` inherits conflicting member `n` from traits a, b"
+    );
+    assert_eq!(
+        error.primary.unwrap().start,
+        split.find("class mid").unwrap()
+    );
+}
+
+#[test]
+fn transitive_trait_members_resolve_and_deduplicate() {
+    let traits = "namespace storage
+trait a
+    function value int;
+        return 1
+trait b
+    function value int;
+        return 2
+trait c uses a
+trait d uses a
+";
+    let conflict = "namespace app
+from /storage import b, c
+class mid uses c, b
+";
+    let failure = analyze(&package(
+        true,
+        &[("app.trn", conflict), ("traits.trn", traits)],
+    ))
+    .unwrap_err();
+    assert_eq!(failure.diagnostics[0].code, "T0063");
+    assert_eq!(
+        failure.diagnostics[0].message,
+        "class `mid` inherits conflicting member `value` from traits a, b"
+    );
+
+    let resolved = "namespace app
+from /storage import a, b, c, d
+trait choice uses a, b
+    function value int;
+        return 3
+class chosen uses choice
+class diamond uses c, d
+class final-choice uses c, b
+    function value int;
+        return 4
+trait instance-state
+    n string = 'instance'
+trait constant-state
+    constant n int = 1
+class distinct uses instance-state, constant-state
+function main;
+    shared-origin = instance diamond;
+    observed = shared-origin.value;
+    state = instance distinct;
+    instance-value = state.n
+    class-value = distinct::n
+    print; observed, instance-value, class-value
+";
+    let checked = analyze(&package(
+        true,
+        &[("app.trn", resolved), ("traits.trn", traits)],
+    ))
+    .unwrap();
+    for (name, ty) in [
+        ("observed", ScalarType::Int),
+        ("instance-value", ScalarType::String),
+        ("class-value", ScalarType::Int),
+    ] {
+        let binding = checked.units[0]
+            .typed_bindings
+            .iter()
+            .find(|binding| binding.name == name)
+            .unwrap();
+        assert_eq!(binding.value_type, ValueType::Scalar(ty), "{name}");
+    }
+}
+
+#[test]
+fn cyclic_trait_composition_is_rejected_before_member_lookup() {
+    let source = "namespace app
+trait first uses second
+trait second uses first
+class combined uses first
+";
+    let failure = analyze(&package(true, &[("cycle.trn", source)])).unwrap_err();
+    let error = &failure.diagnostics[0];
+    assert_eq!(error.code, "T0054");
+    assert!(error.message.contains("trait composition"));
+    let span = error.primary.unwrap();
+    assert!(source[span.start..span.end].starts_with("trait "));
+}
+
+#[test]
 fn trait_fields_cannot_change_a_base_class_contract() {
     let storage = (
         "storage.trn",

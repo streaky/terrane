@@ -976,7 +976,7 @@ impl Emitter<'_> {
                         setup.push_str(&value_setup);
                         values.push(text);
                     } else {
-                        let text = self.text_display(value);
+                        let text = self.print_operand(value);
                         let name = self.fresh_read_binding_name("print_value");
                         write!(setup, "let {name} = {text}; ")
                             .expect("writing to a String cannot fail");
@@ -991,7 +991,7 @@ impl Emitter<'_> {
             }
             let values = argument_values
                 .iter()
-                .map(|value| self.text_display(value))
+                .map(|value| self.print_operand(value))
                 .collect::<Vec<_>>();
             let format = "{}".repeat(values.len());
             return format!("println!(\"{format}\", {})", values.join(", "));

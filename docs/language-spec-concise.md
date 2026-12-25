@@ -935,10 +935,14 @@ encoding: explicit utf8/utf16-le/utf16-be/utf32-le/utf32-be; encode total; decod
 - Protocol: unnamed structural operation shape; not a declaration, nominal type, or dispatch object.
 - Interface: named nominal contract/type and dispatch boundary adopted with `implements`.
 - Trait: source field/method implementation composed with `uses`; not a type, subtyping relation, or
-  Rust-style foreign contract.
+  Rust-style foreign contract. Composition is transitive and acyclic (`T0054`). Distinct trait
+  declarations of the same member require an explicit replacement in a composing trait or the
+  using class (`T0063`); multiple paths to one declaration do not conflict.
 - Compiler descriptor operations are internal lookup/reflection machinery, not another public
   source construct.
 - Class: single inheritance initially; subclass-to-base assignment preserves dynamic value (no slicing).
+- A source subclass can read a projected Rust base's associated constants, including text as
+  `string`. Rust methods remain callable on the projected type, not inherited source bodies.
 - A derived class may replace an inherited field's initializer, not its resolved type
   (`T0063`). Compare the final field after trait composition in the same instance or
   static namespace. A trait alone does not impose a base-class field contract.

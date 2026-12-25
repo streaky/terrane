@@ -1778,6 +1778,16 @@ pub struct DescriptorContract {
     pub associated_types: Vec<AssociatedTypeContract>,
 }
 
+impl DescriptorContract {
+    /// A projected class contributes fields and constants, but its methods
+    /// are native call bindings, not bodies that can run on a source subclass.
+    pub(crate) fn method_base(&self) -> Option<&ObjectIdentity> {
+        self.base
+            .as_ref()
+            .filter(|base| !base.namespace.starts_with("/deps/"))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) enum StaticClassResult {
     #[default]

@@ -3,6 +3,17 @@ include!("lower.support.rs");
 // Source: src/main.trn
 // Namespace: app
 #[derive(Clone)]
+pub struct Sub {
+    pub native_label: String,
+}
+impl Sub {
+    pub fn terrane_construct() -> Self {
+        Self {
+            native_label: String::new(),
+        }
+    }
+}
+#[derive(Clone)]
 pub struct Defaults {}
 impl Defaults {
     pub fn terrane_construct() -> Self {
@@ -36,6 +47,9 @@ impl Derived {
             terrane_owner_witness::Codes::CODE as u128,
         );
     }
+    pub fn terrane_static_read_text() -> String {
+        return String::from(terrane_owner_witness::Codes::TEXT);
+    }
     pub fn terrane_static_read_count() -> terrane_int_support::Int {
         return {
             let __terrane_value = TERRANE_STATIC_DERIVED_COUNT
@@ -62,6 +76,9 @@ impl Descendant {
             terrane_owner_witness::Codes::CODE as u128,
         );
     }
+    pub fn terrane_static_read_text() -> String {
+        return String::from(terrane_owner_witness::Codes::TEXT);
+    }
     pub fn terrane_static_read_count() -> terrane_int_support::Int {
         return {
             let __terrane_value = TERRANE_STATIC_DESCENDANT_COUNT
@@ -82,6 +99,9 @@ pub static TERRANE_STATIC_OVERRIDING___TRN_434F4445: std::sync::LazyLock<
 > = std::sync::LazyLock::new(|| TerraneSharedCell::new(
     terrane_int_support::Int::from(99_i128),
 ));
+pub static TERRANE_STATIC_OVERRIDING___TRN_54455854: std::sync::LazyLock<
+    TerraneSharedCell<String>,
+> = std::sync::LazyLock::new(|| TerraneSharedCell::new(String::from("own")));
 #[derive(Clone)]
 pub struct Overriding {}
 impl Overriding {
@@ -91,6 +111,15 @@ impl Overriding {
     pub fn terrane_static_read_code() -> terrane_int_support::Int {
         return {
             let __terrane_value = TERRANE_STATIC_OVERRIDING___TRN_434F4445
+                .lock()
+                .expect("static field lock poisoned")
+                .clone();
+            __terrane_value
+        };
+    }
+    pub fn terrane_static_read_text() -> String {
+        return {
+            let __terrane_value = TERRANE_STATIC_OVERRIDING___TRN_54455854
                 .lock()
                 .expect("static field lock poisoned")
                 .clone();
@@ -112,21 +141,27 @@ fn main() {
     let defaulted: terrane_owner_witness::DefaultOwner<String>;
     let options: Options;
     let html: String;
+    let text: String;
+    let present: Option<String>;
+    let absent: Option<String>;
+    let empty: String;
+    let code: terrane_int_support::Int;
+    let number: Option<terrane_int_support::Int>;
     plain = __terrane_raised(
         terrane_static_trn_506c61696e4f776e6572_standard(),
-        0 /* terrane-site: src/main.trn:22:11-22:32 */,
+        0 /* terrane-site: src/main.trn:26:11-26:32 */,
     );
     defaulted = __terrane_raised(
         terrane_static_trn_44656661756c744f776e6572_standard(),
-        1 /* terrane-site: src/main.trn:23:15-23:38 */,
+        1 /* terrane-site: src/main.trn:27:15-27:38 */,
     );
     options = __terrane_raised(
         terrane_static_trn_4f7074696f6e73_gfm(),
-        2 /* terrane-site: src/main.trn:24:13-24:26 */,
+        2 /* terrane-site: src/main.trn:28:13-28:26 */,
     );
     html = __terrane_raised(
         to_html_with_options("|a|\n|-|\n|b|", &options),
-        3 /* terrane-site: src/main.trn:25:17-25:63 */,
+        3 /* terrane-site: src/main.trn:29:17-29:63 */,
     );
     println!(
         "{}{}{}{}", terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result <
@@ -135,14 +170,14 @@ fn main() {
         ::TerraneForeignError > { Ok((&plain).label()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-owner-witness", "terrane_owner_witness::PlainOwner::label")) }; Ok:: <
-        _, crate ::TerraneForeignError > (value) } } (), 4 /* terrane-site: src/main.trn:26:11-26:23 */)),
+        _, crate ::TerraneForeignError > (value) } } (), 4 /* terrane-site: src/main.trn:30:11-30:23 */)),
         terrane_scalar_support::scalar_text(&__terrane_raised(| | -> Result < _, crate
         ::TerraneForeignError > { { let value = match
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(| | -> Result < _, crate
         ::TerraneForeignError > { Ok((&defaulted).label()) })) { Ok(result) => result ?,
         Err(payload) => return Err(crate ::__terrane_dependency_panic(payload,
         "terrane-owner-witness", "terrane_owner_witness::DefaultOwner::label")) }; Ok:: <
-        _, crate ::TerraneForeignError > (value) } } (), 5 /* terrane-site: src/main.trn:26:27-26:43 */)),
+        _, crate ::TerraneForeignError > (value) } } (), 5 /* terrane-site: src/main.trn:30:27-30:43 */)),
         terrane_scalar_support::scalar_text(&terrane_int_support::Int::from_u128(<
         terrane_owner_witness::DefaultOwner < std::string::String > > ::CODE as u128)),
         terrane_scalar_support::scalar_text(&html)
@@ -178,5 +213,48 @@ fn main() {
         .expect("static field lock poisoned")); __terrane_result },
         terrane_scalar_support::scalar_text(&Overriding::terrane_static_read_code()),
         terrane_scalar_support::scalar_text(&Overriding::terrane_static_read_count())
+    );
+    text = String::from(terrane_owner_witness::Codes::TEXT);
+    println!(
+        "{}{}{}{}", terrane_scalar_support::scalar_text(&text),
+        terrane_scalar_support::scalar_text(&Derived::terrane_static_read_text()),
+        terrane_scalar_support::scalar_text(&Descendant::terrane_static_read_text()),
+        terrane_scalar_support::scalar_text(&Overriding::terrane_static_read_text())
+    );
+    println!(
+        "{}{}{}", &* terrane_owner_witness::Codes::TEXT,
+        terrane_scalar_support::scalar_text(&__terrane_raised(terrane_static_trn_436f646573_text_len(&*
+        terrane_owner_witness::Codes::TEXT), 6 /* terrane-site: src/main.trn:37:24-37:57 */)), terrane_scalar_support::scalar_text(&{ let
+        __terrane_native_lender_1 = { let __terrane_snapshot_0 = (* &*
+        TERRANE_STATIC_OVERRIDING___TRN_54455854.lock()
+        .expect("static field lock poisoned")).clone(); __terrane_snapshot_0 };
+        __terrane_raised(terrane_static_trn_436f646573_text_len(&__terrane_native_lender_1),
+        7 /* terrane-site: src/main.trn:37:61-37:94 */) })
+    );
+    present = terrane_owner_witness::Codes::PRESENT.map(|value| String::from(value));
+    absent = terrane_owner_witness::Codes::ABSENT.map(|value| String::from(value));
+    if (&present).is_some() {
+        println!(
+            "{}", terrane_scalar_support::scalar_text(&match &present { Some(value) =>
+            value, _ => unreachable!("flow-proven storage refinement") })
+        );
+    }
+    empty = String::from(terrane_owner_witness::Codes::EMPTY);
+    println!(
+        "{}{}", terrane_scalar_support::scalar_text(&(&absent).is_none()),
+        terrane_scalar_support::scalar_text(&(empty.as_str() == ""))
+    );
+    code = terrane_int_support::Int::from_u128(
+        terrane_owner_witness::Codes::CODE as u128,
+    );
+    number = terrane_owner_witness::Codes::NUMBER
+        .map(|value| terrane_int_support::Int::from_u128(value as u128));
+    println!(
+        "{}{}{}{}", terrane_scalar_support::scalar_text(&code), { let mut __terrane_text
+        = String::new(); match &number { Some(__terrane_present) => {
+        terrane_scalar_support::ScalarDisplay::write_scalar(&__terrane_present, &mut
+        __terrane_text); }, None => __terrane_text.push_str("none"), } __terrane_text },
+        terrane_scalar_support::scalar_text(&terrane_owner_witness::Codes::FLAG),
+        terrane_scalar_support::scalar_text(&terrane_owner_witness::Codes::RATE)
     );
 }

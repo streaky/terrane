@@ -66,6 +66,11 @@ impl Emitter<'_> {
         }
     }
 
+    pub(super) fn print_operand(&mut self, node: &SyntaxNode) -> String {
+        self.borrowed_projected_constant_text(crate::semantics::ungrouped_expression(node))
+            .unwrap_or_else(|| self.text_display(node))
+    }
+
     pub(super) fn text_display(&mut self, node: &SyntaxNode) -> String {
         if node.kind == SyntaxKind::GroupExpression
             && let [inner] = node.children.as_slice()
@@ -198,9 +203,10 @@ impl Emitter<'_> {
         let value_type = self
             .value_type(node)
             .expect("display operand has an inferred type");
-        if node.kind == SyntaxKind::Literal && value_type == ValueType::Scalar(ScalarType::String) {
-            let literal = crate::lowering::helpers::native_macro_literal(self.text(node));
-            return format!("{output}.push_str({literal});");
+        if value_type == ValueType::Scalar(ScalarType::String)
+            && let Some(text) = self.borrowed_text_constant(node)
+        {
+            return format!("{output}.push_str({text});");
         }
         let value = if matches!(value_type, ValueType::Descriptor(_)) {
             self.display_expression(node)

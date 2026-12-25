@@ -2477,7 +2477,7 @@ impl<'facts> Emitter<'facts> {
         if let Some(parts) = self.throwable_text_parts(node, snapshot) {
             return parts;
         }
-        if let Some(literal) = self.borrowed_string_literal(node) {
+        if let Some(literal) = self.borrowed_text_constant(node) {
             return (String::new(), literal);
         }
         let name = self.fresh_read_binding_name("comparison_text");

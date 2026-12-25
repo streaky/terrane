@@ -193,7 +193,7 @@ pub(crate) fn effective_object_methods<'a>(
         if !visited.insert(object.identity.clone()) {
             return;
         }
-        for parent in object.base.iter().chain(&object.traits) {
+        for parent in object.method_base().into_iter().chain(&object.traits) {
             if let Some(parent) = unit
                 .descriptors
                 .iter()
@@ -402,7 +402,11 @@ fn validate_inheritance_cycles(package: &SemanticPackage) -> Result<(), Semantic
     let mut edges = BTreeMap::<ObjectIdentity, Vec<(ObjectIdentity, Span)>>::new();
     for unit in &package.units {
         for descriptor in &unit.descriptors {
-            let relations = descriptor.base.iter().chain(&descriptor.interfaces);
+            let relations = descriptor
+                .base
+                .iter()
+                .chain(&descriptor.interfaces)
+                .chain(&descriptor.traits);
             edges
                 .entry(descriptor.identity.base())
                 .or_default()
@@ -420,7 +424,7 @@ fn validate_inheritance_cycles(package: &SemanticPackage) -> Result<(), Semantic
             return Err(failure(
                 &source.source,
                 "T0054",
-                "cyclic class or interface inheritance is not supported",
+                "class inheritance, interface inheritance and trait composition must be acyclic",
                 span,
             ));
         }
@@ -1831,16 +1835,66 @@ pub(crate) fn bind_projected_requirement(
 }
 
 fn validate_trait_conflicts(package: &SemanticPackage) -> Result<(), SemanticFailure> {
+    type Members<'a> = BTreeMap<(&'a str, bool), Vec<&'a DescriptorContract>>;
+
     fn declared_members<'a>(
         unit: &'a SemanticUnit,
         object: &'a DescriptorContract,
-    ) -> impl Iterator<Item = &'a str> {
+    ) -> impl Iterator<Item = (&'a str, bool)> {
         unit.functions
             .iter()
-            .filter(move |method| method.owner_identity.as_ref() == Some(&object.identity))
-            .map(|method| method.name.as_str())
-            .chain(object.fields.iter().map(|field| field.name.as_str()))
+            .filter(move |method| {
+                !method.is_anonymous && method.owner_identity.as_ref() == Some(&object.identity)
+            })
+            .map(|method| (method.name.as_str(), method.is_static))
+            .chain(
+                object
+                    .fields
+                    .iter()
+                    .map(|field| (field.name.as_str(), field.is_static)),
+            )
     }
+
+    // A trait may settle a conflict itself or pass it to the using class.
+    // Keep the original providers, not the paths through which they arrived.
+    fn compose<'a>(
+        package: &'a SemanticPackage,
+        unit: &'a SemanticUnit,
+        object: &'a DescriptorContract,
+        cache: &mut BTreeMap<&'a ObjectIdentity, Members<'a>>,
+    ) -> Members<'a> {
+        let mut result = Members::new();
+        for identity in &object.traits {
+            let inherited = if let Some(members) = cache.get(identity) {
+                members
+            } else {
+                // Method aliases have not been propagated at this stage.
+                let (source, used_trait) = descriptor_declaration(package, identity)
+                    .expect("object-kind validation must resolve used traits");
+                let members = compose(package, source, used_trait, cache);
+                cache.entry(identity).or_insert(members)
+            };
+            for (&key, owners) in inherited {
+                let providers = result.entry(key).or_default();
+                for &owner in owners {
+                    if !providers.iter().any(|existing| existing.span == owner.span) {
+                        providers.push(owner);
+                    }
+                }
+            }
+        }
+        // Instance and static members resolve independently.
+        for key in declared_members(unit, object) {
+            if object.kind == ObjectKind::Trait {
+                result.insert(key, vec![object]);
+            } else {
+                result.remove(&key);
+            }
+        }
+        result
+    }
+
+    let mut cache = BTreeMap::new();
 
     for unit in &package.units {
         for object in unit.descriptors.iter().filter(|object| {
@@ -1848,19 +1902,9 @@ fn validate_trait_conflicts(package: &SemanticPackage) -> Result<(), SemanticFai
                 && object.kind == ObjectKind::Class
                 && !object.traits.is_empty()
         }) {
-            let mut providers = BTreeMap::<&str, Vec<&str>>::new();
-            for identity in &object.traits {
-                // Imported method inventories have not yet been propagated.
-                let (source, used_trait) = descriptor_declaration(package, identity)
-                    .expect("object-kind validation must resolve used traits");
-                for member in declared_members(source, used_trait) {
-                    providers.entry(member).or_default().push(&used_trait.name);
-                }
-            }
-            for member in declared_members(unit, object) {
-                providers.remove(member);
-            }
-            if let Some((member, traits)) = providers.into_iter().find(|(_, names)| names.len() > 1)
+            let providers = compose(package, unit, object, &mut cache);
+            if let Some(((member, _), traits)) =
+                providers.into_iter().find(|(_, owners)| owners.len() > 1)
             {
                 return Err(failure(
                     &unit.source,
@@ -1868,7 +1912,11 @@ fn validate_trait_conflicts(package: &SemanticPackage) -> Result<(), SemanticFai
                     format!(
                         "class `{}` inherits conflicting member `{member}` from traits {}",
                         object.name,
-                        traits.join(", ")
+                        traits
+                            .iter()
+                            .map(|owner| owner.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     ),
                     object.span,
                 ));
@@ -1903,8 +1951,8 @@ fn validate_effective_fields(package: &SemanticPackage) -> Result<(), SemanticFa
             })
             .or_else(|| {
                 object
-                    .base
-                    .iter()
+                    .method_base()
+                    .into_iter()
                     .chain(&object.traits)
                     .filter_map(|identity| descriptor_declaration(package, identity))
                     .find_map(|(_, ancestor)| method_in_hierarchy(package, ancestor, field))

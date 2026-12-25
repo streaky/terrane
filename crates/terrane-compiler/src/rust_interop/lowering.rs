@@ -2,7 +2,7 @@ use super::prelude::*;
 use std::collections::BTreeMap;
 use terrane_interface_ir::native::operations::NativeFailure;
 
-use crate::rust_interop::projection::native_binding::NativeExecution;
+use crate::rust_interop::projection::{ProjectedType, native_binding::NativeExecution};
 #[path = "descriptor_lowering.rs"]
 mod descriptor_fields;
 
@@ -1212,12 +1212,34 @@ pub(super) fn projected_argument_expression(
     }
 }
 
-pub(super) fn projected_result_expression(
-    value: &str,
-    ty: &crate::rust_interop::projection::ProjectedType,
-) -> String {
+impl crate::rust_interop::projection::ProjectedConstant {
+    pub(crate) fn value_expression(&self) -> String {
+        projected_value_expression(&self.rust_path, &self.ty, true)
+    }
+}
+
+pub(super) fn projected_result_expression(value: &str, ty: &ProjectedType) -> String {
+    projected_value_expression(value, ty, false)
+}
+
+fn projected_value_expression(value: &str, ty: &ProjectedType, constant: bool) -> String {
     use crate::rust_interop::projection::native_binding::OutputConversion;
-    match ty.native_output() {
+    let convert = |value: &str, ty| projected_value_expression(value, ty, constant);
+    // Constant projection erases the distinction between `&'static str`
+    // and `String`. Optional and sequence fast paths must not bypass it.
+    let constant_text = |mut ty: &ProjectedType| {
+        while let ProjectedType::Optional(inner) = ty {
+            ty = inner;
+        }
+        matches!(ty, ProjectedType::String)
+    };
+    let conversion = match ty {
+        ProjectedType::Optional(inner) if constant && constant_text(inner) => {
+            OutputConversion::Optional(inner)
+        }
+        _ => ty.native_output(),
+    };
+    match conversion {
         OutputConversion::WidenI64 => {
             format!("terrane_int_support::Int::from(i128::from({value}))")
         }
@@ -1232,11 +1254,11 @@ pub(super) fn projected_result_expression(
         }
         OutputConversion::UnicodeText => format!("{value}.to_string()"),
         OutputConversion::Optional(inner) => {
-            let converted = projected_result_expression("value", inner);
+            let converted = convert("value", inner);
             format!("{value}.map(|value| {converted})")
         }
         OutputConversion::IterationStep(item) => {
-            let converted = projected_result_expression("item", item);
+            let converted = convert("item", item);
             format!(
                 "match {value} {{ Some(item) => terrane_collection_support::AsyncIterationStep::item({converted}), None => terrane_collection_support::AsyncIterationStep::end() }}"
             )
@@ -1245,10 +1267,10 @@ pub(super) fn projected_result_expression(
             format!("terrane_collection_support::AsyncSinkOutcome::from_accepted({value})")
         }
         OutputConversion::Sequence(item) => {
-            if item.has_identity_representation() {
+            if item.has_identity_representation() && !(constant && constant_text(item)) {
                 format!("terrane_collection_support::List::new({value})")
             } else {
-                let converted = projected_result_expression("item", item);
+                let converted = convert("item", item);
                 format!(
                     "terrane_collection_support::List::new({value}.into_iter().map(|item| {converted}).collect())"
                 )
@@ -1259,15 +1281,15 @@ pub(super) fn projected_result_expression(
             value: item,
             ordered,
         } => {
-            let key = projected_result_expression("key", key);
-            let item = projected_result_expression("item", item);
+            let key = convert("key", key);
+            let item = convert("item", item);
             let collection = if ordered { "Map" } else { "UnorderedMap" };
             format!(
                 "terrane_collection_support::{collection}::new({value}.into_iter().map(|(key, item)| terrane_collection_support::Entry::new({key}, {item})).collect())"
             )
         }
         OutputConversion::Set { item, ordered } => {
-            let converted = projected_result_expression("item", item);
+            let converted = convert("item", item);
             let collection = if ordered { "Set" } else { "UnorderedSet" };
             format!(
                 "terrane_collection_support::{collection}::new({value}.into_iter().map(|item| {converted}).collect())"
@@ -1278,12 +1300,13 @@ pub(super) fn projected_result_expression(
             items
                 .iter()
                 .enumerate()
-                .map(|(index, item)| {
-                    projected_result_expression(&format!("{value}.{index}"), item)
-                })
+                .map(|(index, item)| { convert(&format!("{value}.{index}"), item) })
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        OutputConversion::Pass if constant && matches!(ty, ProjectedType::String) => {
+            format!("String::from({value})")
+        }
         OutputConversion::Pass => value.to_owned(),
     }
 }

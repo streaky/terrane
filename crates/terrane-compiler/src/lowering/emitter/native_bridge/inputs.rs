@@ -283,7 +283,7 @@ impl Emitter<'_> {
                     });
                 let parameter = &contract.parameters[index];
                 if self.borrows_text_parameter(contract, index) {
-                    let expression = if let Some(literal) = self.borrowed_string_literal(value) {
+                    let expression = if let Some(literal) = self.borrowed_text_constant(value) {
                         literal
                     } else if self.read_borrow_is_stable_in(value, node) {
                         let (setup, reference) = self.operand_reference_parts(value, false);
@@ -372,7 +372,7 @@ impl Emitter<'_> {
                         string_slice: true,
                         ..
                     }
-                ) && let Some(literal) = self.borrowed_string_literal(value)
+                ) && let Some(literal) = self.borrowed_text_constant(value)
                 {
                     literal
                 } else if matches!(

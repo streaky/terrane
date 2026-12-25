@@ -46,6 +46,8 @@ fn collect_member_moves<'a>(
     }
 }
 
+use crate::rust_interop::projection::ProjectedType;
+
 use super::super::prelude::*;
 
 fn float_target_method(operation: FloatMemberOperation) -> Option<&'static str> {
@@ -1295,6 +1297,29 @@ impl Emitter<'_> {
         })
     }
 
+    pub(super) fn borrowed_projected_constant_text(&self, node: &SyntaxNode) -> Option<String> {
+        if node.kind != SyntaxKind::StaticMemberExpression {
+            return None;
+        }
+        let [receiver, member] = node.children.as_slice() else {
+            return None;
+        };
+        let object = self
+            .enum_designator(receiver)
+            .or_else(|| self.class_designator(receiver))?;
+        let constant = self.package.projected_constant(object, self.text(member))?;
+        if !matches!(constant.ty, ProjectedType::String)
+            || self
+                .package
+                .static_slots
+                .projected_override(&object.identity, &constant.name)
+                .is_some()
+        {
+            return None;
+        }
+        Some(format!("&*({})", constant.rust_path))
+    }
+
     pub(super) fn static_member(&mut self, node: &SyntaxNode) -> String {
         let [receiver, member] = node.children.as_slice() else {
             return String::new();
@@ -1350,7 +1375,7 @@ impl Emitter<'_> {
             {
                 return self.static_storage(slot).snapshot();
             }
-            return projected_result_expression(&constant.rust_path, &constant.ty);
+            return constant.value_expression();
         }
         if let Some(target) = self.self_static_method_target(receiver, member, false, &[]) {
             return target;
