@@ -8,6 +8,8 @@ class defaults extends DefaultOwner
 
 class derived extends Codes
   static count int = 3
+  function code int;
+    return self::CODE
   static function read-code int;
     return self::CODE
   static function read-text string;
@@ -22,16 +24,21 @@ class overriding extends derived
   constant CODE int = 99
   constant TEXT string = 'own'
 
+function show string; p PlainOwner
+  return p.label;
+
 function main;
-  plain = PlainOwner::standard;
+  plain PlainOwner = PlainOwner::standard;
   defaulted = DefaultOwner::standard;
   options = Options::gfm;
   html string = to_html_with_options; "|a|\n|-|\n|b|", options
-  print; (plain.label;), (defaulted.label;), DefaultOwner::CODE, html
+  print; (show; plain), (defaulted.label;), DefaultOwner::CODE, html
   print; defaults::CODE, Codes::CODE
   print; derived::CODE, descendant::CODE, (derived::read-code;), (descendant::read-code;)
   print; derived::count, descendant::count, (derived::read-count;), (descendant::read-count;)
   print; overriding::CODE, (overriding::read-code;), (overriding::read-count;)
+  selected derived = instance overriding;
+  print; (selected.code;)
   text string = Codes::TEXT
   print; text, (derived::read-text;), (descendant::read-text;), (overriding::read-text;)
   print; Codes::TEXT, (Codes::text_len; descendant::TEXT), (Codes::text_len; overriding::TEXT)

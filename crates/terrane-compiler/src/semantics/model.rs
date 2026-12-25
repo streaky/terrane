@@ -1779,9 +1779,9 @@ pub struct DescriptorContract {
 }
 
 impl DescriptorContract {
-    /// A projected class contributes fields and constants, but its methods
-    /// are native call bindings, not bodies that can run on a source subclass.
-    pub(crate) fn method_base(&self) -> Option<&ObjectIdentity> {
+    /// Projected bases contribute fields and constants, but a concrete Rust
+    /// value cannot carry a source subclass or dispatch its inherited methods.
+    pub(crate) fn source_base(&self) -> Option<&ObjectIdentity> {
         self.base
             .as_ref()
             .filter(|base| !base.namespace.starts_with("/deps/"))

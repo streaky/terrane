@@ -115,7 +115,7 @@ pub(super) fn object_method_contract_with_safety<'a>(
             .find_map(|used_trait| resolve(unit, used_trait, member, is_static, is_unsafe, visited))
             .or_else(|| {
                 object
-                    .method_base()
+                    .source_base()
                     .and_then(|base| resolve(unit, base, member, is_static, is_unsafe, visited))
             })
             .or_else(|| {
@@ -235,7 +235,11 @@ fn applied_method_owner(
         .zip(&identity.type_arguments)
         .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
         .collect::<BTreeMap<_, _>>();
-    for relation in descriptor.base.iter().chain(&descriptor.interfaces) {
+    for relation in descriptor
+        .source_base()
+        .into_iter()
+        .chain(&descriptor.interfaces)
+    {
         let ValueType::Object(applied) = super::generics::substitute_value_type(
             &ValueType::Object(relation.clone()),
             &substitutions,

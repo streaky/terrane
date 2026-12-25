@@ -1,0 +1,12 @@
+namespace app
+
+from /deps/terrane-owner-witness import PlainOwner
+
+class sub extends PlainOwner
+
+function show int; p PlainOwner
+  return 1
+
+function main;
+  s = instance sub;
+  print; (show; s)

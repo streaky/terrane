@@ -193,7 +193,7 @@ pub(crate) fn effective_object_methods<'a>(
         if !visited.insert(object.identity.clone()) {
             return;
         }
-        for parent in object.method_base().into_iter().chain(&object.traits) {
+        for parent in object.source_base().into_iter().chain(&object.traits) {
             if let Some(parent) = unit
                 .descriptors
                 .iter()
@@ -343,8 +343,8 @@ pub(crate) fn effective_object_interfaces(
             .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
             .collect();
         for (relation, is_interface) in object
-            .base
-            .iter()
+            .source_base()
+            .into_iter()
             .map(|base| (base, false))
             .chain(object.interfaces.iter().map(|interface| (interface, true)))
         {
@@ -1951,7 +1951,7 @@ fn validate_effective_fields(package: &SemanticPackage) -> Result<(), SemanticFa
             })
             .or_else(|| {
                 object
-                    .method_base()
+                    .source_base()
                     .into_iter()
                     .chain(&object.traits)
                     .filter_map(|identity| descriptor_declaration(package, identity))
