@@ -1356,6 +1356,7 @@ def render_markdown(report: dict[str, Any], raw_report_name: str) -> str:
             "## Execution results",
             "",
             "Each problem uses its fastest median wall time as the baseline.",
+            "A lane wins a measured round if its unrounded wall time is the lowest for that problem. Exact ties count for all tied lanes.",
         ]
     )
     for group in report["groups"]:
@@ -1377,18 +1378,25 @@ def render_markdown(report: dict[str, Any], raw_report_name: str) -> str:
                 key=lambda ranked: (ranked[0], ranked[1]["lane"]),
             )
             fastest_wall_seconds = ranked_results[0][0]
+            fastest_by_round = [
+                min(result["runs"][i]["wall_seconds"] for result in problem_results)
+                for i in range(measurement["runs"])
+            ]
             lines.extend(
                 [
                     "",
                     f"#### {markdown_text(problem_results[0]['title'])}",
                     "",
-                    "| Lane | Size | Result | Median wall time | Longer than fastest | Range | Median peak memory | Peak memory range | Warnings |",
-                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                    "| Lane | Size | Result | Median wall time | Rounds won | Longer than fastest | Range | Median peak memory | Peak memory range | Warnings |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
                 ]
             )
             for median_wall_seconds, result in ranked_results:
                 runs = result["runs"]
                 times = [run["wall_seconds"] for run in runs]
+                rounds_won = sum(
+                    elapsed == fastest_by_round[i] for i, elapsed in enumerate(times)
+                )
                 peaks = [
                     run["peak_memory_bytes"]
                     for run in runs
@@ -1405,6 +1413,7 @@ def render_markdown(report: dict[str, Any], raw_report_name: str) -> str:
                             str(result["performance_profile"]["size"]),
                             markdown_text(result["performance_result"]),
                             format_seconds(median_wall_seconds),
+                            str(rounds_won),
                             format_slowdown(
                                 median_wall_seconds, fastest_wall_seconds
                             ),

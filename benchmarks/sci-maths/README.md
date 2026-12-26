@@ -40,6 +40,8 @@ python3 benchmarks/sci-maths/run.py \
 
 Markdown reports separate results by problem. Within each problem, lanes are sorted by median wall time from fastest to slowest, and `Longer than fastest` reports the percentage overhead relative to that problem's fastest lane.
 
+`Rounds won` counts measured rounds in which a lane had the lowest unrounded wall time for that problem. Exact ties count for each tied lane. When timing ranges overlap, small differences in medians or win counts alone do not establish a reliable ranking.
+
 `lower` refreshes each lane's declared inspectable lowering by passing the first resolved
 `lower-outputs` path as `$lowered` and requiring every declared output to be rewritten. The Terrane
 and Terrane+numr lanes write clean application lowering to `main.lowered.rs` and compiler

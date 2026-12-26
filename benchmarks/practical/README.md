@@ -56,7 +56,9 @@ Memory is measured with the existing delegated cgroup-v2 accounting, not a misle
 
 ## Interpretation
 
-These compare complete implementations, not just handler throughput or isolated language overhead. All lanes use HTTP/1.1 over cleartext loopback TCP, but framework, runtime, connection pooling, scheduling, and startup policies differ.
+These compare complete implementations, not just handler throughput or isolated language overhead. C runs both ends on one event loop; the other lanes use multithreaded runtimes. All lanes use HTTP/1.1 over cleartext loopback TCP, but framework, connection pooling, scheduling, and startup policies differ.
+
+Results are sorted by median wall time. `Rounds won` counts measured rounds in which a lane had the lowest unrounded wall time, with exact ties credited to each tied lane. Cases run in sequence, not simultaneously.
 
 The minimal Terrane HTTP/1 implementation uses one request per connection and sends `Connection: close`. It handles partial writes and fragmented ASCII benchmark messages using bounded Content-Length framing, verifies the request/status line, performs actual JSON parsing, and checks every returned value. It is not a general HTTP server: no chunked encoding, keep-alive, pipelining, arbitrary Unicode streaming bodies, or general routing. The upstream clients retain their connection-pooling and retry behavior. All lanes bind OS-selected ephemeral loopback ports before launching clients; this removes the upstream randomized-port collision race without changing request work.
 
