@@ -26,6 +26,14 @@ static void fail(const char *message) {
     exit(EXIT_FAILURE);
 }
 
+static void log_event(int severity, const char *message) {
+    // A retried accept can delay the burst without changing the final checksum.
+    if (severity >= EVENT_LOG_WARN) {
+        fail(message);
+    }
+    fprintf(stderr, "libevent: %s\n", message);
+}
+
 static yyjson_doc *read_body(struct evhttp_request *request) {
     struct evbuffer *body = evhttp_request_get_input_buffer(request);
     return yyjson_read((const char *)evbuffer_pullup(body, -1), evbuffer_get_length(body), 0);
@@ -111,6 +119,7 @@ static void post(struct client *client, uint16_t port, const char *authority) {
 
 int main(int argc, char **argv) {
     size_t count = benchmark_size(argc, argv);
+    event_set_log_callback(log_event);
     struct batch batch = {.loop = event_base_new(), .pending = count};
     if (!batch.loop) {
         fail("cannot create event loop");

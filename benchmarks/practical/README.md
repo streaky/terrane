@@ -32,6 +32,8 @@ Requires Python 3.11+, Go 1.25+, and the repository-selected Rust toolchain. The
 
 The C lane needs a C17 compiler available as `cc` with link-time optimization, plus the development headers and libraries for libevent 2.1 and yyjson on the compiler's search path. Reports record the compiler and both system library versions via `cc --version` and `pkg-config`. Allow at least 2,048 open file descriptors for the 1,000-request burst: the same process holds both ends of the connections.
 
+The C control stops on libevent warnings and errors. In particular, if accepting a connection fails with `Too many open files`, raise the soft descriptor limit before measuring again. Retrying those accepts can change the timing even when the checksum is correct.
+
 From the repository root:
 
 ```console
