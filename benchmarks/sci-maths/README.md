@@ -50,7 +50,7 @@ The Terrane sources use current call/chain layout and grouped imports where usef
 Syntax refreshes preserve scalar types, numerical evaluation order, and each problem's
 materialization/fusion boundary; sequential pipelines are not substituted for a different
 workload. After refreshing lowering, run `check` for both `terrane` and `terrane-numr`.
-The current refreshed-code measurement is linked under Published evidence; earlier reports are historical.
+See [Published evidence](#published-evidence) for the comparison including C.
 
 On Linux systems with delegated cgroup-v2 memory accounting, every launched program and its descendants run in a fresh cgroup. Reports record that cgroup's `memory.peak`: total peak memory charged to the group, including anonymous memory, charged page cache, and kernel memory. Shared pages are charged once, potentially to a cgroup outside the measured execution, so small-footprint results depend on page-cache state and are not directly comparable across machines or reboots. Reports summarize the median and range across measured runs and deliberately label the metric peak memory rather than RSS. When this accounting is unavailable, memory results remain unavailable rather than falling back to a misleading process estimate.
 
@@ -104,7 +104,7 @@ repair fused-operation lowering. The portability and investigation conditions ar
 recorded with the floating-point milestone in the
 [compiler plan](../../docs/compiler-plan.md).
 
-The current full-suite report measured gamma at 1.980 s for Terrane, 1.840 s for
+The November 2026 report measured gamma at 1.980 s for Terrane, 1.840 s for
 Terrane+numr, and 2.714 s for NumPy/SciPy, with zero warnings. See
 [`gamma-plain-arithmetic-2026-11-18.md`](reports/gamma-plain-arithmetic-2026-11-18.md)
 and its [raw measurements](reports/gamma-plain-arithmetic-2026-11-18.json).
@@ -114,8 +114,13 @@ Python dependencies are resolved by the checked-in `scientific-python/uv.lock`; 
 
 ## Published evidence
 
-The current full-suite measurement of the refreshed sources and plain-arithmetic
-gamma implementation is
+The [2026-12-26 comparison](reports/added-c-2026-12-26.md) includes C in both groups.
+All 33 problem/lane combinations passed the shared checks with zero warnings.
+The [raw measurements](reports/added-c-2026-12-26.json) include seven timed runs
+per case after two warm-ups, with cgroup peak memory recorded for every run.
+
+The full-suite measurement of the refreshed sources and plain-arithmetic
+gamma implementation **before C was added** is
 [`gamma-plain-arithmetic-2026-11-18.md`](reports/gamma-plain-arithmetic-2026-11-18.md),
 with [complete JSON records](reports/gamma-plain-arithmetic-2026-11-18.json).
 It uses two warm-ups and seven measured executions per problem and lane and

@@ -1,0 +1,441 @@
+{
+  "format": 3,
+  "suite": "Terrane practical workloads",
+  "groups": [
+    {
+      "id": "http1",
+      "name": "HTTP/1 workloads"
+    }
+  ],
+  "created_at": "2026-12-26T23:05:43.211108+00:00",
+  "environment": {
+    "platform": "Linux-7.4.0-6-cachyos-x86_64-with-glibc2.44",
+    "kernel": "7.4.0-6-cachyos",
+    "machine": "x86_64",
+    "cpu_model": "AMD Ryzen 9 3900XT 12-Core Processor",
+    "logical_cpus": 24,
+    "physical_cores": 12,
+    "memory_bytes": 101148913664,
+    "runner_python": "3.14.10",
+    "cpu_frequency_governor": "powersave",
+    "load_average": [
+      1.18798828125,
+      2.28369140625,
+      1.7939453125
+    ],
+    "inherited_performance_environment": {}
+  },
+  "measurement": {
+    "clock": "time.perf_counter",
+    "runs": 7,
+    "warmups": 2,
+    "cold_builds": false,
+    "setup_timeout_seconds": 600.0,
+    "runtime_timeout_seconds": 60.0,
+    "execution_timing": "process spawn to exit, as observed by the parent; setup and preparation complete before spawning",
+    "run_order": "problem-major and lane-minor within each warm-up or measured run index",
+    "build_cache": "existing adapter-declared caches preserved",
+    "memory": "peak cgroup-v2 memory charged to a fresh cgroup containing the launched process and all descendants",
+    "memory_available": true,
+    "memory_unavailable_reason": null,
+    "memory_recommendation": null,
+    "memory_limitations": "memory.peak includes anonymous memory, charged page cache, and kernel memory. Shared pages are charged once, potentially to a cgroup outside the measured execution, so small-footprint results depend on page-cache state and are not directly comparable across machines or reboots. It is not an RSS measurement."
+  },
+  "lane_setup": {
+    "terrane": {
+      "name": "Pure Terrane HTTP/1.1",
+      "metadata": {
+        "implementation": "Standalone Terrane source using core TCP and JSON; no authored Rust dependencies or escape hatches",
+        "protocol": "HTTP/1.1 over cleartext loopback TCP, one exchange per connection",
+        "native-build-profile": "Cargo release: opt-level 3, fat LTO, one codegen unit"
+      },
+      "environment": [
+        {
+          "command": [
+            "$repo/target/release/terrane",
+            "--version"
+          ],
+          "stdout": "terrane 0.1.0 (development, git 3feefa16e, branch main, build rust 1.100.1, projection rustdoc nightly-2026-10-02)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "rustc",
+            "--version"
+          ],
+          "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "cargo",
+            "--version"
+          ],
+          "stdout": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": {
+        "wall_seconds": 0.14381821100323577,
+        "peak_memory_bytes": 46764032,
+        "stderr": "",
+        "warning_lines": []
+      }
+    },
+    "go": {
+      "name": "Go protocol reference",
+      "metadata": {
+        "implementation": "Upstream protocol-specific Go HTTP server/client reference",
+        "native-build-profile": "default optimized Go build with trimmed paths"
+      },
+      "environment": [
+        {
+          "command": [
+            "go",
+            "version"
+          ],
+          "stdout": "go version go1.27.5-X:nodwarf5 linux/amd64\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    },
+    "rust": {
+      "name": "Rust protocol reference",
+      "metadata": {
+        "implementation": "Upstream Rust HTTP server/client reference with pinned dependencies",
+        "native-build-profile": "Cargo release: opt-level 3, fat LTO, one codegen unit"
+      },
+      "environment": [
+        {
+          "command": [
+            "rustc",
+            "--version"
+          ],
+          "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "cargo",
+            "--version"
+          ],
+          "stdout": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    },
+    "c": {
+      "name": "C HTTP/1.1 control",
+      "metadata": {
+        "implementation": "Original C17 server and concurrent clients using libevent HTTP and yyjson",
+        "protocol": "HTTP/1.1 over cleartext loopback TCP, one exchange per connection",
+        "native-build-profile": "-O3, LTO, system libraries"
+      },
+      "environment": [
+        {
+          "command": [
+            "cc",
+            "--version"
+          ],
+          "stdout": "cc (GCC) 16.2.1 20261122\nCopyright (C) 2026 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "pkg-config",
+            "--modversion",
+            "libevent"
+          ],
+          "stdout": "2.1.13\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "pkg-config",
+            "--modversion",
+            "yyjson"
+          ],
+          "stdout": "0.13.0\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    }
+  },
+  "results": [
+    {
+      "problem": "http1-server",
+      "group": "http1",
+      "title": "Concurrent HTTP/1 JSON request-response workload",
+      "dataset": "For size N, concurrently POST N JSON requests to /api, with request {\"value\":i} for i from 1 through N; each handler returns i as decimal text and the process prints the sum N*(N+1)/2.",
+      "correctness_profile": {
+        "size": 10,
+        "expected": 55
+      },
+      "performance_profile": {
+        "size": 1000,
+        "expected": 500500
+      },
+      "lane": "terrane",
+      "correctness_result": 55,
+      "performance_result": 500500,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 39.60582191499998,
+        "peak_memory_bytes": 2594340864,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: loading package...\nCompleted [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-http1-server]: preparing declaration consumers...\n  Compiled [benchmark-http1-server]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-http1-server]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/src/main.trn]: parsing authored source (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: resolving dependency projection (0.004s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: projecting dependency declarations and imports (0.005s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: resolving namespaces, declarations, and imports (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native contract propagation (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/src/main.trn]: reusing file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: inferring initial bindings (0.006s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: inferring projected call results (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: refreshing inferred bindings (0.005s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native contract propagation (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: normalizing native type contracts (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: specializing projected results (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: validating source type contracts (0.009s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: inferring source types (0.025s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: type inference (0.035s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: validating references and enum matches (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: ownership, provenance, and effects (0.015s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: reconciling binding mutability (0.007s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: reconciling binding mutability (0.003s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: final semantic validation (0.053s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane]: indexing final mutation facts (0.003s)\n  Compiled [benchmark-http1-server]: semantic analysis (0.127s)\n  Compiling [benchmark-http1-server]: lowering to Rust...\n  Compiling [benchmark-http1-server]: reconciling emission demand...\n  Compilation [77 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-http1-server]: reconciling emission demand (0.009s)\n  Compiled [benchmark-http1-server]: lowering to Rust (0.115s)\n  Compiling [benchmark-http1-server]: rendering Rust...\n  Compiled [benchmark-http1-server]: rendering Rust (0.016s)\nCompleted [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: compiling Terrane sources (0.268s)\nBuilding [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: preparing native build...\nCompleted [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: preparing native build (0.018s)\nBuilding [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml]: compiling native artifact (39.297s)\nBuild finished [benchmark-http1-server at /home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/terrane/package.toml] (39.583s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.08001681899986579,
+          "peak_memory_bytes": 52301824,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08374417400045786,
+          "peak_memory_bytes": 52465664,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08641155900113517,
+          "peak_memory_bytes": 53022720,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.087356579999323,
+          "peak_memory_bytes": 53428224,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.07890169899837929,
+          "peak_memory_bytes": 54362112,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.080126808003115,
+          "peak_memory_bytes": 53673984,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06579709200013895,
+          "peak_memory_bytes": 55468032,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "http1-server",
+      "group": "http1",
+      "title": "Concurrent HTTP/1 JSON request-response workload",
+      "dataset": "For size N, concurrently POST N JSON requests to /api, with request {\"value\":i} for i from 1 through N; each handler returns i as decimal text and the process prints the sum N*(N+1)/2.",
+      "correctness_profile": {
+        "size": 10,
+        "expected": 55
+      },
+      "performance_profile": {
+        "size": 1000,
+        "expected": 500500
+      },
+      "lane": "go",
+      "correctness_result": 55,
+      "performance_result": 500500,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 4.374577988997771,
+        "peak_memory_bytes": 575639552,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.07314414399661473,
+          "peak_memory_bytes": 63250432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06581615200047963,
+          "peak_memory_bytes": 59183104,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08769848599695251,
+          "peak_memory_bytes": 58560512,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.09989164199942024,
+          "peak_memory_bytes": 61702144,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.09534147500016843,
+          "peak_memory_bytes": 62025728,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.07884955999907106,
+          "peak_memory_bytes": 47820800,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0940058769992902,
+          "peak_memory_bytes": 63533056,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "http1-server",
+      "group": "http1",
+      "title": "Concurrent HTTP/1 JSON request-response workload",
+      "dataset": "For size N, concurrently POST N JSON requests to /api, with request {\"value\":i} for i from 1 through N; each handler returns i as decimal text and the process prints the sum N*(N+1)/2.",
+      "correctness_profile": {
+        "size": 10,
+        "expected": 55
+      },
+      "performance_profile": {
+        "size": 1000,
+        "expected": 500500
+      },
+      "lane": "rust",
+      "correctness_result": 55,
+      "performance_result": 500500,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 24.413119795000966,
+        "peak_memory_bytes": 437555200,
+        "stderr": "   Compiling proc-macro2 v1.0.107\n   Compiling quote v1.0.47\n   Compiling unicode-ident v1.0.27\n   Compiling libc v0.2.190\n   Compiling pin-project-lite v0.2.19\n   Compiling parking_lot_core v0.9.12\n   Compiling bytes v1.12.1\n   Compiling itoa v1.0.18\n   Compiling smallvec v1.16.3\n   Compiling cfg-if v1.0.5\n   Compiling scopeguard v1.2.0\n   Compiling rustversion v1.0.23\n   Compiling futures-core v0.3.34\n   Compiling fnv v1.0.7\n   Compiling serde v1.0.203\n   Compiling futures-task v0.3.34\n   Compiling slab v0.4.12\n   Compiling once_cell v1.21.4\n   Compiling log v0.4.34\n   Compiling tower-service v0.3.3\n   Compiling hashbrown v0.17.1\n   Compiling equivalent v1.0.2\n   Compiling futures-sink v0.3.34\n   Compiling httparse v1.10.1\n   Compiling lock_api v0.4.14\n   Compiling percent-encoding v2.3.2\n   Compiling try-lock v0.2.5\n   Compiling serde_json v1.0.117\n   Compiling ryu v1.0.23\n   Compiling tower-layer v0.3.3\n   Compiling futures-channel v0.3.34\n   Compiling httpdate v1.0.3\n   Compiling anyhow v1.0.86\n   Compiling mime v0.3.17\n   Compiling bitflags v1.3.2\n   Compiling matchit v0.7.3\n   Compiling memchr v2.8.3\n   Compiling sync_wrapper v0.1.2\n   Compiling tracing-core v0.1.36\n   Compiling futures-util v0.3.34\n   Compiling want v0.3.2\n   Compiling lazy_static v1.5.0\n   Compiling form_urlencoded v1.2.2\n   Compiling axum-core v0.3.4\n   Compiling axum v0.6.20\n   Compiling tracing v0.1.44\n   Compiling http v0.2.12\n   Compiling indexmap v2.14.2\n   Compiling syn v2.0.119\n   Compiling syn v3.0.9\n   Compiling http-body v0.4.6\n   Compiling errno v0.3.14\n   Compiling mio v0.8.11\n   Compiling socket2 v0.5.10\n   Compiling num_cpus v1.17.0\n   Compiling signal-hook-registry v1.4.8\n   Compiling parking_lot v0.12.5\n   Compiling tokio-macros v2.3.0\n   Compiling serde_derive v1.0.203\n   Compiling pin-project-internal v1.1.13\n   Compiling async-trait v0.1.92\n   Compiling tokio v1.38.2\n   Compiling pin-project v1.1.13\n   Compiling serde_path_to_error v0.1.17\n   Compiling serde_urlencoded v0.7.1\n   Compiling tokio-util v0.7.17\n   Compiling tower v0.4.13\n   Compiling h2 v0.3.27\n   Compiling hyper v0.14.30\n   Compiling http-server v0.1.0 (/home/streaky/projects/terrane/benchmarks/practical/problems/http1-server/rust)\n    Finished `release` profile [optimized] target(s) in 24.39s\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.1099147989989433,
+          "peak_memory_bytes": 50696192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08490693299972918,
+          "peak_memory_bytes": 50679808,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.09054953099985141,
+          "peak_memory_bytes": 51867648,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08060155299972394,
+          "peak_memory_bytes": 50663424,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08316084900070564,
+          "peak_memory_bytes": 50962432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08040682600039872,
+          "peak_memory_bytes": 51871744,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.08366603500326164,
+          "peak_memory_bytes": 52514816,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "http1-server",
+      "group": "http1",
+      "title": "Concurrent HTTP/1 JSON request-response workload",
+      "dataset": "For size N, concurrently POST N JSON requests to /api, with request {\"value\":i} for i from 1 through N; each handler returns i as decimal text and the process prints the sum N*(N+1)/2.",
+      "correctness_profile": {
+        "size": 10,
+        "expected": 55
+      },
+      "performance_profile": {
+        "size": 1000,
+        "expected": 500500
+      },
+      "lane": "c",
+      "correctness_result": 55,
+      "performance_result": 500500,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.10840783299863688,
+        "peak_memory_bytes": 18755584,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.0686896750012238,
+          "peak_memory_bytes": 25272320,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06561061400134349,
+          "peak_memory_bytes": 25456640,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06127374499919824,
+          "peak_memory_bytes": 25239552,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06393336000110139,
+          "peak_memory_bytes": 25264128,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06375545199989574,
+          "peak_memory_bytes": 25145344,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06357136400038144,
+          "peak_memory_bytes": 25182208,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06294062900269637,
+          "peak_memory_bytes": 25223168,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    }
+  ]
+}

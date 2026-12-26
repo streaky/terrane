@@ -20,7 +20,7 @@ The Terrane source uses grouped imports, indented call/chain layout, and double-
 interpolation for JSON and HTTP messages. Doubled braces delimit literal JSON braces;
 double quotes retain the required CRLF escapes. Refresh both lowered Rust receipts with
 `lower` after compiler changes, and run `check` before interpreting new measurements.
-Earlier reports are historical; the current cancellation-waiter report is linked below.
+See [Published evidence](#published-evidence) for the comparison including C.
 
 The reader takes a declaration-directed `ref tcp-stream` from a local owner, rather
 than borrowing an inline field of an async receiver across suspension. Callers retain
@@ -66,6 +66,13 @@ Use the default repetitions and a controlled host for performance conclusions. A
 
 Shared runner regression checks: `python3 -m unittest discover -s benchmarks/tests -v`.
 
+## Published evidence
+
+The [2026-12-26 comparison](reports/added-c-2026-12-26.md) covers C, Terrane, Rust,
+and Go. All four returned `500500` for 1,000 requests with zero warnings.
+The [raw measurements](reports/added-c-2026-12-26.json) include seven timed runs
+per lane after two warm-ups, with cgroup peak memory recorded for every run.
+
 ## Cancellation waiter investigation
 
 The 2026-11-18 runtime change replaces a shared cancellation-waker vector with
@@ -88,7 +95,7 @@ and no `will_wake` path; one sample had a named Tokio notification frame. Change
 inlining/attribution prevents treating those counts as a precise before/after
 cancellation-cost percentage. Profiles use ThinLTO, unlike release's fat LTO.
 
-The complete three-lane run is
+The three-lane run, which predates the C control, is
 [`cancellation-waiters-2026-11-18.md`](reports/cancellation-waiters-2026-11-18.md),
 with adjacent raw JSON. It passed correctness with zero warnings and recorded
 cgroup peak memory. The paired comparison's individual timings, checksums, launch
