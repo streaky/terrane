@@ -1,0 +1,19 @@
+id = "c"
+name = "C HTTP/1.1 control"
+implementation = "c/main.c"
+prepare = [
+    "cc", "-std=c17", "-O3", "-flto", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+    "${implementation}", "-levent", "-lyyjson", "-o", "${implementation_dir}/benchmark",
+]
+run = ["${implementation_dir}/benchmark"]
+cache-paths = ["${implementation_dir}/benchmark"]
+environment = [
+    ["cc", "--version"],
+    ["pkg-config", "--modversion", "libevent"],
+    ["pkg-config", "--modversion", "yyjson"],
+]
+
+[metadata]
+implementation = "Original C17 server and concurrent clients using libevent HTTP and yyjson"
+protocol = "HTTP/1.1 over cleartext loopback TCP, one exchange per connection"
+native-build-profile = "-O3, LTO, system libraries"

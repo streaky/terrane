@@ -1,12 +1,13 @@
 # Scientific mathematics and data benchmarks
 
-This corpus compares clear implementations of the same scientific or data problem in two groups. `language-baseline` exercises ordinary language facilities in Terrane, Python, Rust, and Go. `scientific-stack` exercises harder numerical workloads in pure Terrane, Python with NumPy/SciPy, and Terrane with the pinned `numr` Rust dependency.
+This corpus compares clear implementations of the same scientific or data problem in two groups. `language-baseline` exercises ordinary language facilities in Terrane, Python, Rust, Go, and C. `scientific-stack` exercises harder numerical workloads in pure Terrane, C, Python with NumPy/SciPy, and Terrane with the pinned `numr` Rust dependency.
 
 The corpus is design and performance evidence, not compiler conformance. Every implementation must pass its problem's correctness profile before the runner records performance measurements.
 
 ## Run it
 
 Python 3.11 or newer is required for the runner, `uv` provisions the locked NumPy/SciPy environment, Go is required for the Go control, and the Terrane, Terrane+numr, and Rust lanes use the repository's Rust toolchain.
+The C lane needs a C17 compiler available as `cc` with link-time optimization and the system math library (`libm`). It covers all seven problems without external scientific packages.
 
 ```console
 python3 benchmarks/sci-maths/run.py list
@@ -28,6 +29,7 @@ Shared runner regression checks live in `benchmarks/tests/` and run with
 Global group, problem, and lane selectors go before the command and may be repeated:
 
 ```console
+python3 benchmarks/sci-maths/run.py --lane c check
 python3 benchmarks/sci-maths/run.py \
   --group language-baseline --problem scalar-reduction --lane rust check
 python3 benchmarks/sci-maths/run.py \
@@ -69,9 +71,11 @@ The Terrane adapters build both the compiler and every generated benchmark execu
 
 ## Groups and fairness
 
-The `language-baseline` group retains the five original deterministic workloads. Its Python lane uses only the standard library, its Terrane lane uses only Terrane's standard surface, and its Rust and Go lanes are direct, standalone controls. The implementations preserve each problem's intended materialization or fusion boundary rather than optimizing the benchmark into a different algorithm.
+The `language-baseline` group retains the five original deterministic workloads. Its Python lane uses only the standard library, its Terrane lane uses only Terrane's standard surface, and its Rust, Go, and C lanes are direct, standalone controls. The implementations preserve each problem's intended materialization or fusion boundary rather than optimizing the benchmark into a different algorithm.
 
-The `scientific-stack` group currently contains pairwise oscillatory Bessel-kernel energy and gamma survival-model calibration. Python uses vectorized NumPy arrays and SciPy special functions. Terrane+numr imports `numr` 0.7.0 through `/deps/numr/algorithm/special` and calls its public scalar special-function entry points. Pure Terrane implements the same special-function algorithms from scalar arithmetic and the compiler's foundational floating-point methods: a rational Bessel approximation invokes `square-root`, `sine`, and `cosine`, while incomplete-gamma series and continued fractions invoke `natural-log` and `exponential` around a source-authored log-gamma approximation. All three lanes receive the same size, generate the same data in-process, evaluate every ordered Bessel pair or gamma sample, and emit one scalar mean. Correctness is checked against the independent SciPy lane before timing.
+The `scientific-stack` group contains pairwise oscillatory Bessel-kernel energy and gamma survival-model calibration. Python uses vectorized NumPy arrays and SciPy special functions. Terrane+numr imports `numr` 0.7.0 through `/deps/numr/algorithm/special` and calls its public scalar special-function entry points. All lanes receive the same size, generate the same data in-process, evaluate every ordered Bessel pair or gamma sample, and emit one scalar mean. The runner checks each result against the shared SciPy-derived references.
+
+Pure Terrane and C use the same scalar algorithms: a rational Bessel approximation with square root, sine and cosine, and incomplete-gamma series and continued fractions with logarithm, exponential and a source-authored log-gamma approximation. Both compute coordinates inside the ordered-pair loops. C uses `double` and `libm`, with `-O3 -flto -ffp-contract=off` and no fast math or host-specific CPU flags.
 
 The pure Terrane gamma implementation uses ordinary multiply/add expressions in
 its exponent, continued-fraction update, and loss accumulation rather than explicit
@@ -275,4 +279,4 @@ not reinterpret stdout as generated source. Commands are argument arrays, not sh
 literal braces require no escaping. Adapters contain no problem-specific commands or expected
 values, and adding one does not change `run.py`.
 
-Additional scientific-stack lanes in C, Java, Julia, and other specialised environments can use the same group and adapter boundary when they provide a useful comparison.
+Additional scientific-stack lanes in Java, Julia, and other specialised environments can use the same group and adapter boundary when they provide a useful comparison.

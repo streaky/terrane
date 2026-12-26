@@ -1,0 +1,16 @@
+id = "c"
+name = "C scalar control"
+implementation = "c/main.c"
+prepare = [
+    "cc", "-std=c17", "-O3", "-flto", "-ffp-contract=off",
+    "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+    "${implementation}", "-lm", "-o", "${implementation_dir}/benchmark",
+]
+run = ["${implementation_dir}/benchmark"]
+cache-paths = ["${implementation_dir}/benchmark"]
+environment = [["cc", "--version"]]
+
+[metadata]
+implementation = "C17 with libm and source-authored scalar special functions"
+native-build-profile = "-O3, LTO, floating-point contraction disabled"
+scientific-packages = false
