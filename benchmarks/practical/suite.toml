@@ -16,10 +16,13 @@ path = "lanes/go.toml"
 [[lanes]]
 path = "lanes/rust.toml"
 
+[[lanes]]
+path = "lanes/c.toml"
+
 [[groups]]
 id = "http1"
 name = "HTTP/1 workloads"
-lanes = ["terrane", "go", "rust"]
+lanes = ["terrane", "go", "rust", "c"]
 
 [[groups.problems]]
 path = "problems/http1-server"

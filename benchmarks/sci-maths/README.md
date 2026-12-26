@@ -1,12 +1,13 @@
 # Scientific mathematics and data benchmarks
 
-This corpus compares clear implementations of the same scientific or data problem in two groups. `language-baseline` exercises ordinary language facilities in Terrane, Python, Rust, and Go. `scientific-stack` exercises harder numerical workloads in pure Terrane, Python with NumPy/SciPy, and Terrane with the pinned `numr` Rust dependency.
+This corpus compares clear implementations of the same scientific or data problem in two groups. `language-baseline` exercises ordinary language facilities in Terrane, Python, Rust, Go, and C. `scientific-stack` exercises harder numerical workloads in pure Terrane, C, Python with NumPy/SciPy, and Terrane with the pinned `numr` Rust dependency.
 
 The corpus is design and performance evidence, not compiler conformance. Every implementation must pass its problem's correctness profile before the runner records performance measurements.
 
 ## Run it
 
 Python 3.11 or newer is required for the runner, `uv` provisions the locked NumPy/SciPy environment, Go is required for the Go control, and the Terrane, Terrane+numr, and Rust lanes use the repository's Rust toolchain.
+The C lane needs a C17 compiler available as `cc` with link-time optimization and the system math library (`libm`). It covers all seven problems without external scientific packages.
 
 ```console
 python3 benchmarks/sci-maths/run.py list
@@ -28,6 +29,7 @@ Shared runner regression checks live in `benchmarks/tests/` and run with
 Global group, problem, and lane selectors go before the command and may be repeated:
 
 ```console
+python3 benchmarks/sci-maths/run.py --lane c check
 python3 benchmarks/sci-maths/run.py \
   --group language-baseline --problem scalar-reduction --lane rust check
 python3 benchmarks/sci-maths/run.py \
@@ -37,6 +39,8 @@ python3 benchmarks/sci-maths/run.py \
 `check` prepares each selected implementation and runs the small correctness profile. `benchmark` and `report` preserve adapter-declared build caches by default, complete all lane setup before running a case, recheck correctness, perform warm-ups, and then record end-to-end program runs. Compilation and preparation time is never included in an execution result; a lane with no build step, such as Python, follows the same timing boundary. Cases are interleaved in suite order within each warm-up or measured run index, rather than finishing all repetitions for one lane before starting another. Pass `--cold-builds` to clear only adapter-declared caches inside this suite and record separate cold and immediately repeated incremental preparation measurements. `benchmark` emits JSON. `report` writes a timestamped Markdown report and a same-named complete JSON record under `reports/` by default; `--output path/report.md` chooses another pair of paths. Neither command removes the repository's Cargo target directory.
 
 Markdown reports separate results by problem. Within each problem, lanes are sorted by median wall time from fastest to slowest, and `Longer than fastest` reports the percentage overhead relative to that problem's fastest lane.
+
+`Rounds won` counts measured rounds in which a lane had the lowest unrounded wall time for that problem. Exact ties count for each tied lane. When timing ranges overlap, small differences in medians or win counts alone do not establish a reliable ranking.
 
 `lower` refreshes each lane's declared inspectable lowering by passing the first resolved
 `lower-outputs` path as `$lowered` and requiring every declared output to be rewritten. The Terrane
@@ -48,7 +52,7 @@ The Terrane sources use current call/chain layout and grouped imports where usef
 Syntax refreshes preserve scalar types, numerical evaluation order, and each problem's
 materialization/fusion boundary; sequential pipelines are not substituted for a different
 workload. After refreshing lowering, run `check` for both `terrane` and `terrane-numr`.
-The current refreshed-code measurement is linked under Published evidence; earlier reports are historical.
+See [Published evidence](#published-evidence) for the comparison including C.
 
 On Linux systems with delegated cgroup-v2 memory accounting, every launched program and its descendants run in a fresh cgroup. Reports record that cgroup's `memory.peak`: total peak memory charged to the group, including anonymous memory, charged page cache, and kernel memory. Shared pages are charged once, potentially to a cgroup outside the measured execution, so small-footprint results depend on page-cache state and are not directly comparable across machines or reboots. Reports summarize the median and range across measured runs and deliberately label the metric peak memory rather than RSS. When this accounting is unavailable, memory results remain unavailable rather than falling back to a misleading process estimate.
 
@@ -69,9 +73,11 @@ The Terrane adapters build both the compiler and every generated benchmark execu
 
 ## Groups and fairness
 
-The `language-baseline` group retains the five original deterministic workloads. Its Python lane uses only the standard library, its Terrane lane uses only Terrane's standard surface, and its Rust and Go lanes are direct, standalone controls. The implementations preserve each problem's intended materialization or fusion boundary rather than optimizing the benchmark into a different algorithm.
+The `language-baseline` group retains the five original deterministic workloads. Its Python lane uses only the standard library, its Terrane lane uses only Terrane's standard surface, and its Rust, Go, and C lanes are direct, standalone controls. The implementations preserve each problem's intended materialization or fusion boundary rather than optimizing the benchmark into a different algorithm.
 
-The `scientific-stack` group currently contains pairwise oscillatory Bessel-kernel energy and gamma survival-model calibration. Python uses vectorized NumPy arrays and SciPy special functions. Terrane+numr imports `numr` 0.7.0 through `/deps/numr/algorithm/special` and calls its public scalar special-function entry points. Pure Terrane implements the same special-function algorithms from scalar arithmetic and the compiler's foundational floating-point methods: a rational Bessel approximation invokes `square-root`, `sine`, and `cosine`, while incomplete-gamma series and continued fractions invoke `natural-log` and `exponential` around a source-authored log-gamma approximation. All three lanes receive the same size, generate the same data in-process, evaluate every ordered Bessel pair or gamma sample, and emit one scalar mean. Correctness is checked against the independent SciPy lane before timing.
+The `scientific-stack` group contains pairwise oscillatory Bessel-kernel energy and gamma survival-model calibration. Python uses vectorized NumPy arrays and SciPy special functions. Terrane+numr imports `numr` 0.7.0 through `/deps/numr/algorithm/special` and calls its public scalar special-function entry points. All lanes receive the same size, generate the same data in-process, evaluate every ordered Bessel pair or gamma sample, and emit one scalar mean. The runner checks each result against the shared SciPy-derived references.
+
+Pure Terrane and C use the same scalar algorithms: a rational Bessel approximation with square root, sine and cosine, and incomplete-gamma series and continued fractions with logarithm, exponential and a source-authored log-gamma approximation. Both compute coordinates inside the ordered-pair loops. C uses `double` and `libm`, with `-O3 -flto -ffp-contract=off` and no fast math or host-specific CPU flags.
 
 The pure Terrane gamma implementation uses ordinary multiply/add expressions in
 its exponent, continued-fraction update, and loss accumulation rather than explicit
@@ -100,7 +106,7 @@ repair fused-operation lowering. The portability and investigation conditions ar
 recorded with the floating-point milestone in the
 [compiler plan](../../docs/compiler-plan.md).
 
-The current full-suite report measured gamma at 1.980 s for Terrane, 1.840 s for
+The November 2026 report measured gamma at 1.980 s for Terrane, 1.840 s for
 Terrane+numr, and 2.714 s for NumPy/SciPy, with zero warnings. See
 [`gamma-plain-arithmetic-2026-11-18.md`](reports/gamma-plain-arithmetic-2026-11-18.md)
 and its [raw measurements](reports/gamma-plain-arithmetic-2026-11-18.json).
@@ -110,8 +116,13 @@ Python dependencies are resolved by the checked-in `scientific-python/uv.lock`; 
 
 ## Published evidence
 
-The current full-suite measurement of the refreshed sources and plain-arithmetic
-gamma implementation is
+The [2026-12-26 comparison](reports/added-c-2026-12-26.md) includes C in both groups.
+All 33 problem/lane combinations passed the shared checks with zero warnings.
+The [raw measurements](reports/added-c-2026-12-26.json) include seven timed runs
+per case after two warm-ups, with cgroup peak memory recorded for every run.
+
+The full-suite measurement of the refreshed sources and plain-arithmetic
+gamma implementation **before C was added** is
 [`gamma-plain-arithmetic-2026-11-18.md`](reports/gamma-plain-arithmetic-2026-11-18.md),
 with [complete JSON records](reports/gamma-plain-arithmetic-2026-11-18.json).
 It uses two warm-ups and seven measured executions per problem and lane and
@@ -275,4 +286,4 @@ not reinterpret stdout as generated source. Commands are argument arrays, not sh
 literal braces require no escaping. Adapters contain no problem-specific commands or expected
 values, and adding one does not change `run.py`.
 
-Additional scientific-stack lanes in C, Java, Julia, and other specialised environments can use the same group and adapter boundary when they provide a useful comparison.
+Additional scientific-stack lanes in Java, Julia, and other specialised environments can use the same group and adapter boundary when they provide a useful comparison.

@@ -502,11 +502,20 @@ class RunnerContracts(unittest.TestCase):
         self.assertIn("#### beta", markdown)
         alpha_results = markdown.split("#### alpha", 1)[1].split("#### beta", 1)[0]
         self.assertLess(alpha_results.index("| second |"), alpha_results.index("| first |"))
-        self.assertIn("| second | 1 | 1 | 10.00 ms | 0.0% |", alpha_results)
-        self.assertIn("| first | 1 | 1 | 20.00 ms | 100.0% |", alpha_results)
+        self.assertIn("| second | 1 | 1 | 10.00 ms | 2 | 0.0% |", alpha_results)
+        self.assertIn("| first | 1 | 1 | 20.00 ms | 0 | 100.0% |", alpha_results)
         beta_results = markdown.split("#### beta", 1)[1]
-        self.assertIn("| second |", beta_results)
+        self.assertIn("| second | 1 | 1 | 10.00 ms | 2 | 0.0% |", beta_results)
         self.assertNotIn("| first |", beta_results)
+
+        # The lanes tie in round one. Round two only looks tied after formatting.
+        first, second, _ = report["results"]
+        first["runs"][0]["wall_seconds"] = 0.010
+        second["runs"][1]["wall_seconds"] = 0.020001
+        markdown = runner.render_markdown(report, "fixture.json")
+        alpha_results = markdown.split("#### alpha", 1)[1].split("#### beta", 1)[0]
+        self.assertIn("| first | 1 | 1 | 15.00 ms | 2 |", alpha_results)
+        self.assertIn("| second | 1 | 1 | 15.00 ms | 1 |", alpha_results)
 
 
 if __name__ == "__main__":

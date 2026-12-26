@@ -1,0 +1,2520 @@
+{
+  "format": 3,
+  "suite": "Terrane scientific mathematics and data workloads",
+  "groups": [
+    {
+      "id": "language-baseline",
+      "name": "Language baseline"
+    },
+    {
+      "id": "scientific-stack",
+      "name": "Scientific stack"
+    }
+  ],
+  "created_at": "2026-12-26T22:57:29.990105+00:00",
+  "environment": {
+    "platform": "Linux-7.4.0-6-cachyos-x86_64-with-glibc2.44",
+    "kernel": "7.4.0-6-cachyos",
+    "machine": "x86_64",
+    "cpu_model": "AMD Ryzen 9 3900XT 12-Core Processor",
+    "logical_cpus": 24,
+    "physical_cores": 12,
+    "memory_bytes": 101148913664,
+    "runner_python": "3.14.10",
+    "cpu_frequency_governor": "powersave",
+    "load_average": [
+      3.3671875,
+      1.6064453125,
+      0.88720703125
+    ],
+    "inherited_performance_environment": {}
+  },
+  "measurement": {
+    "clock": "time.perf_counter",
+    "runs": 7,
+    "warmups": 2,
+    "cold_builds": false,
+    "setup_timeout_seconds": 300.0,
+    "runtime_timeout_seconds": 60.0,
+    "execution_timing": "process spawn to exit, as observed by the parent; setup and preparation complete before spawning",
+    "run_order": "problem-major and lane-minor within each warm-up or measured run index",
+    "build_cache": "existing adapter-declared caches preserved",
+    "memory": "peak cgroup-v2 memory charged to a fresh cgroup containing the launched process and all descendants",
+    "memory_available": true,
+    "memory_unavailable_reason": null,
+    "memory_recommendation": null,
+    "memory_limitations": "memory.peak includes anonymous memory, charged page cache, and kernel memory. Shared pages are charged once, potentially to a cgroup outside the measured execution, so small-footprint results depend on page-cache state and are not directly comparable across machines or reboots. It is not an RSS measurement."
+  },
+  "lane_setup": {
+    "terrane": {
+      "name": "Clean, idiomatic Terrane",
+      "metadata": {
+        "implementation": "Terrane compiler-generated Rust",
+        "native-build-profile": "Cargo release: opt-level 3, fat LTO, one codegen unit"
+      },
+      "environment": [
+        {
+          "command": [
+            "$repo/target/release/terrane",
+            "--version"
+          ],
+          "stdout": "terrane 0.1.0 (development, git 3feefa16e, branch main, build rust 1.100.1, projection rustdoc nightly-2026-10-02)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "rustc",
+            "--version"
+          ],
+          "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "cargo",
+            "--version"
+          ],
+          "stdout": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": {
+        "wall_seconds": 0.10755717000211007,
+        "peak_memory_bytes": 46211072,
+        "stderr": "",
+        "warning_lines": []
+      }
+    },
+    "python": {
+      "name": "Clean, idiomatic Python",
+      "metadata": {
+        "implementation": "system CPython using only the standard language and library",
+        "scientific-packages": false
+      },
+      "environment": [
+        {
+          "command": [
+            "python3",
+            "--version"
+          ],
+          "stdout": "Python 3.14.10\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    },
+    "rust": {
+      "name": "Clean, idiomatic Rust control",
+      "metadata": {
+        "implementation": "standalone Rust compiled directly with rustc",
+        "native-build-profile": "opt-level=3, fat LTO, one codegen unit",
+        "scientific-packages": false
+      },
+      "environment": [
+        {
+          "command": [
+            "rustc",
+            "--version"
+          ],
+          "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    },
+    "go": {
+      "name": "Clean, idiomatic Go control",
+      "metadata": {
+        "implementation": "standalone Go compiled directly with go build",
+        "native-build-profile": "default optimized Go build with trimmed paths",
+        "scientific-packages": false
+      },
+      "environment": [
+        {
+          "command": [
+            "go",
+            "version"
+          ],
+          "stdout": "go version go1.27.5-X:nodwarf5 linux/amd64\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    },
+    "python-scipy": {
+      "name": "Python scientific stack",
+      "metadata": {
+        "implementation": "CPython with vectorized NumPy and SciPy special functions",
+        "scientific-packages": true,
+        "native-build-profile": "official binary wheels from the locked uv environment"
+      },
+      "environment": [
+        {
+          "command": [
+            "$repo/benchmarks/sci-maths/scientific-python/.venv/bin/python",
+            "--version"
+          ],
+          "stdout": "Python 3.15.2\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "$repo/benchmarks/sci-maths/scientific-python/.venv/bin/python",
+            "-c",
+            "import numpy, scipy; print(f'numpy {numpy.__version__}; scipy {scipy.__version__}')"
+          ],
+          "stdout": "numpy 2.5.2; scipy 1.18.1\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": {
+        "wall_seconds": 1.379953560001013,
+        "peak_memory_bytes": 398684160,
+        "stderr": "",
+        "warning_lines": []
+      }
+    },
+    "terrane-numr": {
+      "name": "Terrane with numr",
+      "metadata": {
+        "implementation": "Terrane using numr 0.7.0 through /deps",
+        "scientific-packages": true,
+        "native-build-profile": "Cargo release: opt-level 3, fat LTO, one codegen unit"
+      },
+      "environment": [
+        {
+          "command": [
+            "$repo/target/release/terrane",
+            "--version"
+          ],
+          "stdout": "terrane 0.1.0 (development, git 3feefa16e, branch main, build rust 1.100.1, projection rustdoc nightly-2026-10-02)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "rustc",
+            "--version"
+          ],
+          "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "cargo",
+            "--version"
+          ],
+          "stdout": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": {
+        "wall_seconds": 0.11530748800214496,
+        "peak_memory_bytes": 45101056,
+        "stderr": "",
+        "warning_lines": []
+      }
+    },
+    "c": {
+      "name": "C scalar control",
+      "metadata": {
+        "implementation": "C17 with libm and source-authored scalar special functions",
+        "native-build-profile": "-O3, LTO, floating-point contraction disabled",
+        "scientific-packages": false
+      },
+      "environment": [
+        {
+          "command": [
+            "cc",
+            "--version"
+          ],
+          "stdout": "cc (GCC) 16.2.1 20261122\nCopyright (C) 2026 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+          "stderr": ""
+        }
+      ],
+      "measurement": null
+    }
+  },
+  "results": [
+    {
+      "problem": "scalar-reduction",
+      "group": "language-baseline",
+      "title": "Deterministic sum-of-squares reduction",
+      "dataset": "For each index i, reduce ((i mod 1000) - 500)^2 without stored input.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 83333500
+      },
+      "performance_profile": {
+        "size": 50000000,
+        "expected": 4166675000000
+      },
+      "lane": "terrane",
+      "correctness_result": 83333500,
+      "performance_result": 4166675000000,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 36.04468537199864,
+        "peak_memory_bytes": 705654784,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: loading package...\nCompleted [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-scalar-reduction]: preparing declaration consumers...\n  Compiled [benchmark-scalar-reduction]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-scalar-reduction]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: resolving dependency projection (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: resolving namespaces, declarations, and imports (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: inferring initial bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: inferring source types (0.004s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: type inference (0.005s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: final semantic validation (0.006s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-scalar-reduction]: semantic analysis (0.018s)\n  Compiling [benchmark-scalar-reduction]: lowering to Rust...\n  Compiling [benchmark-scalar-reduction]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-scalar-reduction]: reconciling emission demand (0.001s)\n  Compiled [benchmark-scalar-reduction]: lowering to Rust (0.009s)\n  Compiling [benchmark-scalar-reduction]: rendering Rust...\n  Compiled [benchmark-scalar-reduction]: rendering Rust (0.002s)\nCompleted [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: compiling Terrane sources (0.030s)\nBuilding [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: preparing native build...\nCompleted [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: preparing native build (0.010s)\nBuilding [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml]: compiling native artifact (35.985s)\nBuild finished [benchmark-scalar-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/scalar-reduction/terrane/package.toml] (36.025s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.050093559999368154,
+          "peak_memory_bytes": 958464,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04904689999966649,
+          "peak_memory_bytes": 782336,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04266886900222744,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.040774127999611665,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04078849700090359,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.045917199000541586,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04907255899888696,
+          "peak_memory_bytes": 552960,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "scalar-reduction",
+      "group": "language-baseline",
+      "title": "Deterministic sum-of-squares reduction",
+      "dataset": "For each index i, reduce ((i mod 1000) - 500)^2 without stored input.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 83333500
+      },
+      "performance_profile": {
+        "size": 50000000,
+        "expected": 4166675000000
+      },
+      "lane": "python",
+      "correctness_result": 83333500,
+      "performance_result": 4166675000000,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 3.842876618000446,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.8954314939983306,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.650942018997739,
+          "peak_memory_bytes": 3977216,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.7959682879991306,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.938637139999628,
+          "peak_memory_bytes": 3985408,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.8678193439991446,
+          "peak_memory_bytes": 3981312,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.7912455719997524,
+          "peak_memory_bytes": 4190208,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "scalar-reduction",
+      "group": "language-baseline",
+      "title": "Deterministic sum-of-squares reduction",
+      "dataset": "For each index i, reduce ((i mod 1000) - 500)^2 without stored input.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 83333500
+      },
+      "performance_profile": {
+        "size": 50000000,
+        "expected": 4166675000000
+      },
+      "lane": "rust",
+      "correctness_result": 83333500,
+      "performance_result": 4166675000000,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 1.8505559139994148,
+        "peak_memory_bytes": 139354112,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.037809565001225565,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03591359399797511,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03567164500054787,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04492714799926034,
+          "peak_memory_bytes": 1048576,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03777424599684309,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03667382599815028,
+          "peak_memory_bytes": 262144,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03582334399834508,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "scalar-reduction",
+      "group": "language-baseline",
+      "title": "Deterministic sum-of-squares reduction",
+      "dataset": "For each index i, reduce ((i mod 1000) - 500)^2 without stored input.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 83333500
+      },
+      "performance_profile": {
+        "size": 50000000,
+        "expected": 4166675000000
+      },
+      "lane": "go",
+      "correctness_result": 83333500,
+      "performance_result": 4166675000000,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.3282379789998231,
+        "peak_memory_bytes": 139812864,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.052155260997096775,
+          "peak_memory_bytes": 6291456,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05338673900041613,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05191523300163681,
+          "peak_memory_bytes": 5767168,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.052693006000481546,
+          "peak_memory_bytes": 5238784,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04963462400337448,
+          "peak_memory_bytes": 5767168,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.054548227999475785,
+          "peak_memory_bytes": 6291456,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.048816761998750735,
+          "peak_memory_bytes": 3940352,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "scalar-reduction",
+      "group": "language-baseline",
+      "title": "Deterministic sum-of-squares reduction",
+      "dataset": "For each index i, reduce ((i mod 1000) - 500)^2 without stored input.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 83333500
+      },
+      "performance_profile": {
+        "size": 50000000,
+        "expected": 4166675000000
+      },
+      "lane": "c",
+      "correctness_result": 83333500,
+      "performance_result": 4166675000000,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.05317656100305612,
+        "peak_memory_bytes": 18223104,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.05249192699920968,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.054323309999745106,
+          "peak_memory_bytes": 430080,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.053308570000808686,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04895863999990979,
+          "peak_memory_bytes": 552960,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05283760499878554,
+          "peak_memory_bytes": 696320,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.061265835000085644,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.043841178998263786,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "elementwise-materialized",
+      "group": "language-baseline",
+      "title": "Materialized quadratic element-wise transformation",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and y = x^2 + 3x - 7; materialize y before reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 41268.35,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 412683500.0,
+        "absolute-tolerance": 0.95,
+        "relative-tolerance": 0.0
+      },
+      "lane": "terrane",
+      "correctness_result": 41268.35000000002,
+      "performance_result": 412683499.9998618,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 10.314925014001346,
+        "peak_memory_bytes": 442482688,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: loading package...\nCompleted [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-elementwise-materialized]: preparing declaration consumers...\n  Compiled [benchmark-elementwise-materialized]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-elementwise-materialized]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: resolving dependency projection (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: resolving namespaces, declarations, and imports (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: inferring initial bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: inferring source types (0.004s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: type inference (0.005s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: final semantic validation (0.006s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-elementwise-materialized]: semantic analysis (0.018s)\n  Compiling [benchmark-elementwise-materialized]: lowering to Rust...\n  Compiling [benchmark-elementwise-materialized]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-elementwise-materialized]: reconciling emission demand (0.001s)\n  Compiled [benchmark-elementwise-materialized]: lowering to Rust (0.010s)\n  Compiling [benchmark-elementwise-materialized]: rendering Rust...\n  Compiled [benchmark-elementwise-materialized]: rendering Rust (0.002s)\nCompleted [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: compiling Terrane sources (0.031s)\nBuilding [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: preparing native build...\nCompleted [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml]: compiling native artifact (10.253s)\nBuild finished [benchmark-elementwise-materialized at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/elementwise-materialized/terrane/package.toml] (10.295s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.039848306001658784,
+          "peak_memory_bytes": 81321984,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03786962400045013,
+          "peak_memory_bytes": 81133568,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.048572323998087086,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0412331039988203,
+          "peak_memory_bytes": 80998400,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03977394699904835,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04336534299727646,
+          "peak_memory_bytes": 81211392,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.041755469002964674,
+          "peak_memory_bytes": 80781312,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "elementwise-materialized",
+      "group": "language-baseline",
+      "title": "Materialized quadratic element-wise transformation",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and y = x^2 + 3x - 7; materialize y before reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 41268.35,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 412683500.0,
+        "absolute-tolerance": 0.95,
+        "relative-tolerance": 0.0
+      },
+      "lane": "python",
+      "correctness_result": 41268.35,
+      "performance_result": 412683500.0,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 1.4967847739972058,
+          "peak_memory_bytes": 406605824,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.4215206900007615,
+          "peak_memory_bytes": 406716416,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.452483139000833,
+          "peak_memory_bytes": 406777856,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.5124737570004072,
+          "peak_memory_bytes": 407859200,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.50632956499976,
+          "peak_memory_bytes": 406106112,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.5095269640005426,
+          "peak_memory_bytes": 406401024,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.4552049239973712,
+          "peak_memory_bytes": 406978560,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "elementwise-materialized",
+      "group": "language-baseline",
+      "title": "Materialized quadratic element-wise transformation",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and y = x^2 + 3x - 7; materialize y before reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 41268.35,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 412683500.0,
+        "absolute-tolerance": 0.95,
+        "relative-tolerance": 0.0
+      },
+      "lane": "rust",
+      "correctness_result": 41268.35000000002,
+      "performance_result": 412683499.9998618,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 1.992055826001888,
+        "peak_memory_bytes": 137019392,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.02581040799850598,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.02885261899791658,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.026537432000623085,
+          "peak_memory_bytes": 80867328,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.029400653998891357,
+          "peak_memory_bytes": 81289216,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.027092386000731494,
+          "peak_memory_bytes": 80744448,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.026764558999275323,
+          "peak_memory_bytes": 80474112,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03340648599987617,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "elementwise-materialized",
+      "group": "language-baseline",
+      "title": "Materialized quadratic element-wise transformation",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and y = x^2 + 3x - 7; materialize y before reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 41268.35,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 412683500.0,
+        "absolute-tolerance": 0.95,
+        "relative-tolerance": 0.0
+      },
+      "lane": "go",
+      "correctness_result": 41268.35000000002,
+      "performance_result": 412683499.9998618,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.09543195399965043,
+        "peak_memory_bytes": 82919424,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.03633119900041493,
+          "peak_memory_bytes": 88834048,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.039586227998370305,
+          "peak_memory_bytes": 88883200,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.037123771999176824,
+          "peak_memory_bytes": 89632768,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03834152999843354,
+          "peak_memory_bytes": 86863872,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03754170699903625,
+          "peak_memory_bytes": 86618112,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03435629799787421,
+          "peak_memory_bytes": 87580672,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0383848700003,
+          "peak_memory_bytes": 89423872,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "elementwise-materialized",
+      "group": "language-baseline",
+      "title": "Materialized quadratic element-wise transformation",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and y = x^2 + 3x - 7; materialize y before reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 41268.35,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 412683500.0,
+        "absolute-tolerance": 0.95,
+        "relative-tolerance": 0.0
+      },
+      "lane": "c",
+      "correctness_result": 41268.35000000002,
+      "performance_result": 412683499.9998618,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.060357233000104316,
+        "peak_memory_bytes": 18419712,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.033926141000847565,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03928635100237443,
+          "peak_memory_bytes": 80744448,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.035162129999662284,
+          "peak_memory_bytes": 80801792,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03366658400045708,
+          "peak_memory_bytes": 80736256,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03779469599976437,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.03382575200157589,
+          "peak_memory_bytes": 80519168,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0385299279987521,
+          "peak_memory_bytes": 80453632,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "fused-transform-reduction",
+      "group": "language-baseline",
+      "title": "Fused rational transformation and reduction",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and add (x^2 + 3x - 7) / (1 + x^2) directly to the reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 511.25451597539745,
+        "absolute-tolerance": 3.2e-10,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 10225090.319507949,
+        "absolute-tolerance": 0.13,
+        "relative-tolerance": 0.0
+      },
+      "lane": "terrane",
+      "correctness_result": 511.2545159753974,
+      "performance_result": 10225090.319585808,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 9.520407880001585,
+        "peak_memory_bytes": 446562304,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: loading package...\nCompleted [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-fused-transform-reduction]: preparing declaration consumers...\n  Compiled [benchmark-fused-transform-reduction]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-fused-transform-reduction]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: resolving dependency projection (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: resolving namespaces, declarations, and imports (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: inferring initial bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: inferring source types (0.004s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: type inference (0.006s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: final semantic validation (0.006s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-fused-transform-reduction]: semantic analysis (0.019s)\n  Compiling [benchmark-fused-transform-reduction]: lowering to Rust...\n  Compiling [benchmark-fused-transform-reduction]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-fused-transform-reduction]: reconciling emission demand (0.001s)\n  Compiled [benchmark-fused-transform-reduction]: lowering to Rust (0.012s)\n  Compiling [benchmark-fused-transform-reduction]: rendering Rust...\n  Compiled [benchmark-fused-transform-reduction]: rendering Rust (0.002s)\nCompleted [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: compiling Terrane sources (0.034s)\nBuilding [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: preparing native build...\nCompleted [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml]: compiling native artifact (9.455s)\nBuild finished [benchmark-fused-transform-reduction at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/fused-transform-reduction/terrane/package.toml] (9.500s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.05639266100115492,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06125503500152263,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.055197171997861005,
+          "peak_memory_bytes": 704512,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05949298100313172,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.057556330000807066,
+          "peak_memory_bytes": 724992,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.055273861002206104,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.060255383999901824,
+          "peak_memory_bytes": 548864,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "fused-transform-reduction",
+      "group": "language-baseline",
+      "title": "Fused rational transformation and reduction",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and add (x^2 + 3x - 7) / (1 + x^2) directly to the reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 511.25451597539745,
+        "absolute-tolerance": 3.2e-10,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 10225090.319507949,
+        "absolute-tolerance": 0.13,
+        "relative-tolerance": 0.0
+      },
+      "lane": "python",
+      "correctness_result": 511.25451597539745,
+      "performance_result": 10225090.319507949,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 2.9666775009973207,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.061393862000841,
+          "peak_memory_bytes": 3989504,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.0090663230002974,
+          "peak_memory_bytes": 3923968,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.057954754000093,
+          "peak_memory_bytes": 3760128,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.91265097699943,
+          "peak_memory_bytes": 3923968,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.0179867490005563,
+          "peak_memory_bytes": 4190208,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.9940204929989704,
+          "peak_memory_bytes": 3997696,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "fused-transform-reduction",
+      "group": "language-baseline",
+      "title": "Fused rational transformation and reduction",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and add (x^2 + 3x - 7) / (1 + x^2) directly to the reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 511.25451597539745,
+        "absolute-tolerance": 3.2e-10,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 10225090.319507949,
+        "absolute-tolerance": 0.13,
+        "relative-tolerance": 0.0
+      },
+      "lane": "rust",
+      "correctness_result": 511.2545159753974,
+      "performance_result": 10225090.319585808,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 1.9800932979997015,
+        "peak_memory_bytes": 143122432,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.052642826001829235,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.056867535997298546,
+          "peak_memory_bytes": 262144,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05689118600275833,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05677798699980485,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.060957437999604736,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06170182099958765,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0606442110001808,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "fused-transform-reduction",
+      "group": "language-baseline",
+      "title": "Fused rational transformation and reduction",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and add (x^2 + 3x - 7) / (1 + x^2) directly to the reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 511.25451597539745,
+        "absolute-tolerance": 3.2e-10,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 10225090.319507949,
+        "absolute-tolerance": 0.13,
+        "relative-tolerance": 0.0
+      },
+      "lane": "go",
+      "correctness_result": 511.2545159753974,
+      "performance_result": 10225090.319585808,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.10103543199875276,
+        "peak_memory_bytes": 71081984,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.05254257699925802,
+          "peak_memory_bytes": 5935104,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0563109720023931,
+          "peak_memory_bytes": 5767168,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.057958436002081726,
+          "peak_memory_bytes": 5767168,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05596853499810095,
+          "peak_memory_bytes": 5775360,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.06009686600009445,
+          "peak_memory_bytes": 3670016,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.057728058000066085,
+          "peak_memory_bytes": 3313664,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.060395223001251,
+          "peak_memory_bytes": 5795840,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "fused-transform-reduction",
+      "group": "language-baseline",
+      "title": "Fused rational transformation and reduction",
+      "dataset": "For each index i, x = (i mod 1000) / 100 and add (x^2 + 3x - 7) / (1 + x^2) directly to the reduction.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 511.25451597539745,
+        "absolute-tolerance": 3.2e-10,
+        "relative-tolerance": 0.0
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 10225090.319507949,
+        "absolute-tolerance": 0.13,
+        "relative-tolerance": 0.0
+      },
+      "lane": "c",
+      "correctness_result": 511.2545159753974,
+      "performance_result": 10225090.319585808,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.0530831619980745,
+        "peak_memory_bytes": 18145280,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.058598380001058104,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.056967564996739384,
+          "peak_memory_bytes": 671744,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05643936100022984,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.054690126999048516,
+          "peak_memory_bytes": 667648,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05000849100179039,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05749338000168791,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0637625620001927,
+          "peak_memory_bytes": 1044480,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "collatz-branching",
+      "group": "language-baseline",
+      "title": "Branch-heavy Collatz stopping-time total",
+      "dataset": "For every integer from 1 through the profile limit, count Collatz steps to 1 and reduce the counts.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 59542
+      },
+      "performance_profile": {
+        "size": 1000000,
+        "expected": 131434424
+      },
+      "lane": "terrane",
+      "correctness_result": 59542,
+      "performance_result": 131434424,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 9.261905473998922,
+        "peak_memory_bytes": 444825600,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: loading package...\nCompleted [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-collatz-branching]: preparing declaration consumers...\n  Compiled [benchmark-collatz-branching]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-collatz-branching]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: resolving dependency projection (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: resolving namespaces, declarations, and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: inferring initial bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: inferring source types (0.004s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: type inference (0.005s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: final semantic validation (0.006s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-collatz-branching]: semantic analysis (0.018s)\n  Compiling [benchmark-collatz-branching]: lowering to Rust...\n  Compiling [benchmark-collatz-branching]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-collatz-branching]: reconciling emission demand (0.001s)\n  Compiled [benchmark-collatz-branching]: lowering to Rust (0.009s)\n  Compiling [benchmark-collatz-branching]: rendering Rust...\n  Compiled [benchmark-collatz-branching]: rendering Rust (0.002s)\nCompleted [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: compiling Terrane sources (0.031s)\nBuilding [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: preparing native build...\nCompleted [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml]: compiling native artifact (9.200s)\nBuild finished [benchmark-collatz-branching at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/collatz-branching/terrane/package.toml] (9.242s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.1137804630016035,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.11186848000215832,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.11038461399948574,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.11698384200280998,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.10824390400011907,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.11266619299931335,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.11956176800231333,
+          "peak_memory_bytes": 704512,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "collatz-branching",
+      "group": "language-baseline",
+      "title": "Branch-heavy Collatz stopping-time total",
+      "dataset": "For every integer from 1 through the profile limit, count Collatz steps to 1 and reduce the counts.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 59542
+      },
+      "performance_profile": {
+        "size": 1000000,
+        "expected": 131434424
+      },
+      "lane": "python",
+      "correctness_result": 59542,
+      "performance_result": 131434424,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 9.205103468000743,
+          "peak_memory_bytes": 4190208,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 8.846714371000417,
+          "peak_memory_bytes": 3923968,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 8.850272298001073,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 9.012397907001287,
+          "peak_memory_bytes": 4190208,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 8.775064293997275,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 9.081099682000058,
+          "peak_memory_bytes": 3989504,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 9.1436079649975,
+          "peak_memory_bytes": 4186112,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "collatz-branching",
+      "group": "language-baseline",
+      "title": "Branch-heavy Collatz stopping-time total",
+      "dataset": "For every integer from 1 through the profile limit, count Collatz steps to 1 and reduce the counts.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 59542
+      },
+      "performance_profile": {
+        "size": 1000000,
+        "expected": 131434424
+      },
+      "lane": "rust",
+      "correctness_result": 59542,
+      "performance_result": 131434424,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 1.7172325850006018,
+        "peak_memory_bytes": 145416192,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.14148095199925592,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.1441068579988496,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.13802032599778613,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.1418038500014518,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.13604066299740225,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.1394225620024372,
+          "peak_memory_bytes": 782336,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.1403821429994423,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "collatz-branching",
+      "group": "language-baseline",
+      "title": "Branch-heavy Collatz stopping-time total",
+      "dataset": "For every integer from 1 through the profile limit, count Collatz steps to 1 and reduce the counts.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 59542
+      },
+      "performance_profile": {
+        "size": 1000000,
+        "expected": 131434424
+      },
+      "lane": "go",
+      "correctness_result": 59542,
+      "performance_result": 131434424,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.10139856800014968,
+        "peak_memory_bytes": 80699392,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.22606194900072296,
+          "peak_memory_bytes": 3928064,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.22587120100070024,
+          "peak_memory_bytes": 3407872,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.20890969899846823,
+          "peak_memory_bytes": 3829760,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.22961810599736054,
+          "peak_memory_bytes": 3674112,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.2368735670024762,
+          "peak_memory_bytes": 5763072,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.20642401199802407,
+          "peak_memory_bytes": 5767168,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.22737625599984312,
+          "peak_memory_bytes": 3407872,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "collatz-branching",
+      "group": "language-baseline",
+      "title": "Branch-heavy Collatz stopping-time total",
+      "dataset": "For every integer from 1 through the profile limit, count Collatz steps to 1 and reduce the counts.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 59542
+      },
+      "performance_profile": {
+        "size": 1000000,
+        "expected": 131434424
+      },
+      "lane": "c",
+      "correctness_result": 59542,
+      "performance_result": 131434424,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.05876046800040058,
+        "peak_memory_bytes": 18362368,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.11300752999886754,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.10486140600187355,
+          "peak_memory_bytes": 667648,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.10200618300223141,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.10627270300028613,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.10554317900096066,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.10268734700002824,
+          "peak_memory_bytes": 552960,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.11010888699820498,
+          "peak_memory_bytes": 675840,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "standard-score-outliers",
+      "group": "language-baseline",
+      "title": "Composed generation, moments, and outlier classification",
+      "dataset": "Generate x = (i mod 200) - 100 and y = 0.01x^2 + (i mod 7) - 3; materialize y, compute its population mean and variance, then count squared deviations greater than 2.5 times the variance.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 102
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 1021428
+      },
+      "lane": "terrane",
+      "correctness_result": 102,
+      "performance_result": 1021428,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 10.090113913000096,
+        "peak_memory_bytes": 446853120,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: loading package...\nCompleted [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-standard-score-outliers]: preparing declaration consumers...\n  Compiled [benchmark-standard-score-outliers]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-standard-score-outliers]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: resolving dependency projection (0.004s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: resolving namespaces, declarations, and imports (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: inferring initial bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: inferring source types (0.005s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: type inference (0.007s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: final semantic validation (0.009s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-standard-score-outliers]: semantic analysis (0.023s)\n  Compiling [benchmark-standard-score-outliers]: lowering to Rust...\n  Compiling [benchmark-standard-score-outliers]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-standard-score-outliers]: reconciling emission demand (0.001s)\n  Compiled [benchmark-standard-score-outliers]: lowering to Rust (0.010s)\n  Compiling [benchmark-standard-score-outliers]: rendering Rust...\n  Compiled [benchmark-standard-score-outliers]: rendering Rust (0.002s)\nCompleted [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: compiling Terrane sources (0.036s)\nBuilding [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: preparing native build...\nCompleted [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: preparing native build (0.012s)\nBuilding [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml]: compiling native artifact (10.021s)\nBuild finished [benchmark-standard-score-outliers at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/standard-score-outliers/terrane/package.toml] (10.070s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.052976662998844404,
+          "peak_memory_bytes": 80769024,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.053281849999621045,
+          "peak_memory_bytes": 81129472,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.052655445997515926,
+          "peak_memory_bytes": 81084416,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05338779899830115,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05844369199985522,
+          "peak_memory_bytes": 81391616,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0501499900019553,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05465812699912931,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "standard-score-outliers",
+      "group": "language-baseline",
+      "title": "Composed generation, moments, and outlier classification",
+      "dataset": "Generate x = (i mod 200) - 100 and y = 0.01x^2 + (i mod 7) - 3; materialize y, compute its population mean and variance, then count squared deviations greater than 2.5 times the variance.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 102
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 1021428
+      },
+      "lane": "python",
+      "correctness_result": 102,
+      "performance_result": 1021428,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 3.2501711000004434,
+          "peak_memory_bytes": 408641536,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.151324497001042,
+          "peak_memory_bytes": 407715840,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.1246759870009555,
+          "peak_memory_bytes": 407248896,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.228971199001535,
+          "peak_memory_bytes": 408678400,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.318395469999814,
+          "peak_memory_bytes": 408334336,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.127369122001255,
+          "peak_memory_bytes": 406794240,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 3.27582705900204,
+          "peak_memory_bytes": 408649728,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "standard-score-outliers",
+      "group": "language-baseline",
+      "title": "Composed generation, moments, and outlier classification",
+      "dataset": "Generate x = (i mod 200) - 100 and y = 0.01x^2 + (i mod 7) - 3; materialize y, compute its population mean and variance, then count squared deviations greater than 2.5 times the variance.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 102
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 1021428
+      },
+      "lane": "rust",
+      "correctness_result": 102,
+      "performance_result": 1021428,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 1.802463316002104,
+        "peak_memory_bytes": 139530240,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.05473773599806009,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0530493820006086,
+          "peak_memory_bytes": 82046976,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05104411100182915,
+          "peak_memory_bytes": 81264640,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.049625215000560274,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.047270047001802595,
+          "peak_memory_bytes": 81006592,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.050901221999083646,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04825310699743568,
+          "peak_memory_bytes": 81002496,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "standard-score-outliers",
+      "group": "language-baseline",
+      "title": "Composed generation, moments, and outlier classification",
+      "dataset": "Generate x = (i mod 200) - 100 and y = 0.01x^2 + (i mod 7) - 3; materialize y, compute its population mean and variance, then count squared deviations greater than 2.5 times the variance.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 102
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 1021428
+      },
+      "lane": "go",
+      "correctness_result": 102,
+      "performance_result": 1021428,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.10178034500131616,
+        "peak_memory_bytes": 65597440,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.04659535300015705,
+          "peak_memory_bytes": 87310336,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.054121942001074785,
+          "peak_memory_bytes": 88535040,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.048435725999297574,
+          "peak_memory_bytes": 87580672,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.051967602001241175,
+          "peak_memory_bytes": 89378816,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04468657000325038,
+          "peak_memory_bytes": 87072768,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.049114949000795605,
+          "peak_memory_bytes": 89440256,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.048000799000874395,
+          "peak_memory_bytes": 87007232,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "standard-score-outliers",
+      "group": "language-baseline",
+      "title": "Composed generation, moments, and outlier classification",
+      "dataset": "Generate x = (i mod 200) - 100 and y = 0.01x^2 + (i mod 7) - 3; materialize y, compute its population mean and variance, then count squared deviations greater than 2.5 times the variance.",
+      "correctness_profile": {
+        "size": 1000,
+        "expected": 102
+      },
+      "performance_profile": {
+        "size": 10000000,
+        "expected": 1021428
+      },
+      "lane": "c",
+      "correctness_result": 102,
+      "performance_result": 1021428,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.06658439500097302,
+        "peak_memory_bytes": 19070976,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.04424804499649326,
+          "peak_memory_bytes": 80818176,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.05025804899923969,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.0529775819995848,
+          "peak_memory_bytes": 80699392,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.054246400999545585,
+          "peak_memory_bytes": 80826368,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.04787598099937895,
+          "peak_memory_bytes": 80523264,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.051799713997752406,
+          "peak_memory_bytes": 80572416,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.052626127002440626,
+          "peak_memory_bytes": 80740352,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "bessel-kernel-energy",
+      "group": "scientific-stack",
+      "title": "Pairwise oscillatory Bessel-kernel energy",
+      "dataset": "Generate deterministic coordinates x_i = ((37i) mod 1009) / 1009, evaluate J0(18|x_i-x_j|) / (1 + 4|x_i-x_j|^2) for every ordered pair, and return the mean kernel value.",
+      "correctness_profile": {
+        "size": 32,
+        "expected": 0.12246207359176442,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "performance_profile": {
+        "size": 6709,
+        "expected": 0.11273859023654974,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "lane": "terrane",
+      "correctness_result": 0.12246207375340833,
+      "performance_result": 0.11273859033211667,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 10.414434008998796,
+        "peak_memory_bytes": 447201280,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: loading package...\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-bessel-kernel-energy]: preparing declaration consumers...\n  Compiled [benchmark-bessel-kernel-energy]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-bessel-kernel-energy]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: resolving dependency projection (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: resolving namespaces, declarations, and imports (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: inferring initial bindings (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: inferring source types (0.006s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: type inference (0.007s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: ownership, provenance, and effects (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: final semantic validation (0.008s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-bessel-kernel-energy]: semantic analysis (0.023s)\n  Compiling [benchmark-bessel-kernel-energy]: lowering to Rust...\n  Compiling [benchmark-bessel-kernel-energy]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-bessel-kernel-energy]: reconciling emission demand (0.001s)\n  Compiled [benchmark-bessel-kernel-energy]: lowering to Rust (0.011s)\n  Compiling [benchmark-bessel-kernel-energy]: rendering Rust...\n  Compiled [benchmark-bessel-kernel-energy]: rendering Rust (0.002s)\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: compiling Terrane sources (0.038s)\nBuilding [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: preparing native build...\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml]: compiling native artifact (10.346s)\nBuild finished [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane/package.toml] (10.394s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.5339097590003803,
+          "peak_memory_bytes": 696320,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.501158357001259,
+          "peak_memory_bytes": 262144,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5457662490007351,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5544650069969066,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5515044839994516,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5063542679999955,
+          "peak_memory_bytes": 716800,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.552170897997712,
+          "peak_memory_bytes": 782336,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "bessel-kernel-energy",
+      "group": "scientific-stack",
+      "title": "Pairwise oscillatory Bessel-kernel energy",
+      "dataset": "Generate deterministic coordinates x_i = ((37i) mod 1009) / 1009, evaluate J0(18|x_i-x_j|) / (1 + 4|x_i-x_j|^2) for every ordered pair, and return the mean kernel value.",
+      "correctness_profile": {
+        "size": 32,
+        "expected": 0.12246207359176442,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "performance_profile": {
+        "size": 6709,
+        "expected": 0.11273859023654974,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "lane": "python-scipy",
+      "correctness_result": 0.12246207359176442,
+      "performance_result": 0.11273859023654974,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 1.275625520000176,
+          "peak_memory_bytes": 1483157504,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.2113073420005094,
+          "peak_memory_bytes": 1482379264,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.249455665001733,
+          "peak_memory_bytes": 1483141120,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.2224244989993167,
+          "peak_memory_bytes": 1481269248,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.264187556997058,
+          "peak_memory_bytes": 1482797056,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.2174942240017117,
+          "peak_memory_bytes": 1482133504,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.2693378090007172,
+          "peak_memory_bytes": 1482645504,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "bessel-kernel-energy",
+      "group": "scientific-stack",
+      "title": "Pairwise oscillatory Bessel-kernel energy",
+      "dataset": "Generate deterministic coordinates x_i = ((37i) mod 1009) / 1009, evaluate J0(18|x_i-x_j|) / (1 + 4|x_i-x_j|^2) for every ordered pair, and return the mean kernel value.",
+      "correctness_profile": {
+        "size": 32,
+        "expected": 0.12246207359176442,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "performance_profile": {
+        "size": 6709,
+        "expected": 0.11273859023654974,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "lane": "terrane-numr",
+      "correctness_result": 0.12246207374772747,
+      "performance_result": 0.11273859032554075,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 57.82723493200319,
+        "peak_memory_bytes": 3268517888,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: loading package...\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: loading package (0.000s)\nBuilding [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-bessel-kernel-energy]: preparing declaration consumers...\n  Compiled [benchmark-bessel-kernel-energy]: preparing declaration consumers (0.084s)\n  Compiling [benchmark-bessel-kernel-energy]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving dependency projection...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: preparing dependency workspace...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: preparing dependency workspace (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving and fetching Rust dependencies...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving and fetching Rust dependencies (0.022s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: validating projection cache...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: validating projection cache (0.045s)\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projection cache miss; generating dependency surfaces\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: looking up published projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: looking up published projection (0.000s)\n  Compiling [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: checking dependency Rustdoc cache...\n  Compiled [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: checking dependency Rustdoc cache (0.000s)\n  Compiling [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: generating Rustdoc metadata...\n  Compiled [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: generating Rustdoc metadata (6.929s)\n  Compiling [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: loading Rustdoc metadata...\n  Compiled [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: loading Rustdoc metadata (0.035s)\n  Compiling [numr]: projecting Rust dependency surface...\n  Compiled [numr]: projecting Rust dependency surface (0.143s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving external reexport owners...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving external reexport owners (0.589s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: reconciling projected owners and dependencies...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: reconciling projected owners and dependencies (1.496s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: proving Rust Send and Sync bounds...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: proving Rust Send and Sync bounds (1.768s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: finalizing and caching Rust projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: finalizing and caching Rust projection (0.246s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving dependency projection (11.584s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projecting dependency declarations and imports (0.044s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: resolving namespaces, declarations, and imports (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native capability proofs (0.000s)\n  Compilation [1 cache hits]: reused native semantic queries\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: inferring initial bindings (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: inferring projected call results (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: native capability proofs (0.000s)\n  Compilation [2 cache hits]: reused native semantic queries\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: inferring source types (0.008s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: type inference (0.010s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: final semantic validation (0.007s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-bessel-kernel-energy]: semantic analysis (11.691s)\n  Compiling [benchmark-bessel-kernel-energy]: lowering to Rust...\n  Compilation [benchmark-bessel-kernel-energy]: emission demand skipped: opaque Rust\n  Compiled [benchmark-bessel-kernel-energy]: lowering to Rust (0.009s)\n  Compiling [benchmark-bessel-kernel-energy]: rendering Rust...\n  Compiled [benchmark-bessel-kernel-energy]: rendering Rust (0.003s)\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: compiling Terrane sources (11.866s)\nBuilding [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: preparing native build...\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: compiling native artifact...\nCompleted [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml]: compiling native artifact (45.908s)\nBuild finished [benchmark-bessel-kernel-energy at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/bessel-kernel-energy/terrane-numr/package.toml] (57.785s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.5370272309992288,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5315249619998212,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5478487190011947,
+          "peak_memory_bytes": 466944,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5298530879990722,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5816395620022377,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5680947490000108,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5855170360009652,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "bessel-kernel-energy",
+      "group": "scientific-stack",
+      "title": "Pairwise oscillatory Bessel-kernel energy",
+      "dataset": "Generate deterministic coordinates x_i = ((37i) mod 1009) / 1009, evaluate J0(18|x_i-x_j|) / (1 + 4|x_i-x_j|^2) for every ordered pair, and return the mean kernel value.",
+      "correctness_profile": {
+        "size": 32,
+        "expected": 0.12246207359176442,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "performance_profile": {
+        "size": 6709,
+        "expected": 0.11273859023654974,
+        "absolute-tolerance": 1e-08,
+        "relative-tolerance": 1e-07
+      },
+      "lane": "c",
+      "correctness_result": 0.12246207375340833,
+      "performance_result": 0.11273859033211667,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.06695458199828863,
+        "peak_memory_bytes": 19640320,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 0.47804874400026165,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.47903340400080197,
+          "peak_memory_bytes": 425984,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.49794406699948013,
+          "peak_memory_bytes": 1044480,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.47725586100204964,
+          "peak_memory_bytes": 782336,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.4899012930000026,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.5184968549983751,
+          "peak_memory_bytes": 520192,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 0.514377493000211,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "gamma-survival-calibration",
+      "group": "scientific-stack",
+      "title": "Gamma survival-model calibration loss",
+      "dataset": "Generate deterministic gamma shapes, observations, and calibration targets; evaluate the regularized upper incomplete gamma survival probability for every observation; and return mean squared calibration error.",
+      "correctness_profile": {
+        "size": 64,
+        "expected": 0.11423642603119355,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 0.14715086979516895,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "lane": "terrane",
+      "correctness_result": 0.11423642603119359,
+      "performance_result": 0.14715086979582306,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 10.81636373800211,
+        "peak_memory_bytes": 446107648,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: loading package...\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: loading package (0.000s)\nBuilding [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-gamma-survival-calibration]: preparing declaration consumers...\n  Compiled [benchmark-gamma-survival-calibration]: preparing declaration consumers (0.000s)\n  Compiling [benchmark-gamma-survival-calibration]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: resolving dependency projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: resolving dependency projection (0.004s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: projecting dependency declarations and imports (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: resolving namespaces, declarations, and imports (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native capability proofs (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: inferring initial bindings (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: inferring projected call results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: native capability proofs (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: inferring source types (0.006s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: type inference (0.007s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: validating references and enum matches (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: ownership, provenance, and effects (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: final semantic validation (0.008s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-gamma-survival-calibration]: semantic analysis (0.023s)\n  Compiling [benchmark-gamma-survival-calibration]: lowering to Rust...\n  Compiling [benchmark-gamma-survival-calibration]: reconciling emission demand...\n  Compilation [19 omitted functions; 0 reused summaries]: reconciled emission demand\n  Compiled [benchmark-gamma-survival-calibration]: reconciling emission demand (0.001s)\n  Compiled [benchmark-gamma-survival-calibration]: lowering to Rust (0.011s)\n  Compiling [benchmark-gamma-survival-calibration]: rendering Rust...\n  Compiled [benchmark-gamma-survival-calibration]: rendering Rust (0.002s)\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: compiling Terrane sources (0.037s)\nBuilding [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: preparing native build...\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: compiling native artifact...\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml]: compiling native artifact (10.748s)\nBuild finished [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane/package.toml] (10.796s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 1.879480693001824,
+          "peak_memory_bytes": 704512,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.9787289319974661,
+          "peak_memory_bytes": 696320,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.9129365279986814,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.8832671780000965,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.0423995230012224,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.0085361009987537,
+          "peak_memory_bytes": 700416,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.051225750998128,
+          "peak_memory_bytes": 782336,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "gamma-survival-calibration",
+      "group": "scientific-stack",
+      "title": "Gamma survival-model calibration loss",
+      "dataset": "Generate deterministic gamma shapes, observations, and calibration targets; evaluate the regularized upper incomplete gamma survival probability for every observation; and return mean squared calibration error.",
+      "correctness_profile": {
+        "size": 64,
+        "expected": 0.11423642603119355,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 0.14715086979516895,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "lane": "python-scipy",
+      "correctness_result": 0.11423642603119355,
+      "performance_result": 0.14715086979516895,
+      "cold_prepare": null,
+      "incremental_prepare": null,
+      "runs": [
+        {
+          "wall_seconds": 2.6167819530019187,
+          "peak_memory_bytes": 1000468480,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.6568157879992214,
+          "peak_memory_bytes": 998150144,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.8041186959999322,
+          "peak_memory_bytes": 999804928,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.6314649550004106,
+          "peak_memory_bytes": 997683200,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.64018335399669,
+          "peak_memory_bytes": 999059456,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.7713011740015645,
+          "peak_memory_bytes": 998494208,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.816703697997582,
+          "peak_memory_bytes": 998875136,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "gamma-survival-calibration",
+      "group": "scientific-stack",
+      "title": "Gamma survival-model calibration loss",
+      "dataset": "Generate deterministic gamma shapes, observations, and calibration targets; evaluate the regularized upper incomplete gamma survival probability for every observation; and return mean squared calibration error.",
+      "correctness_profile": {
+        "size": 64,
+        "expected": 0.11423642603119355,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 0.14715086979516895,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "lane": "terrane-numr",
+      "correctness_result": 0.1142364260311935,
+      "performance_result": 0.14715086979581601,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 17.341338407000876,
+        "peak_memory_bytes": 1239969792,
+        "stderr": "Building [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: loading package...\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: loading package (0.000s)\nBuilding [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: compiling Terrane sources...\n  Compiling [benchmark-gamma-survival-calibration]: preparing declaration consumers...\n  Compiled [benchmark-gamma-survival-calibration]: preparing declaration consumers (0.065s)\n  Compiling [benchmark-gamma-survival-calibration]: semantic analysis...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/src/main.trn]: parsing authored source...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/src/main.trn]: parsing authored source (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving dependency projection...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: preparing dependency workspace...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: preparing dependency workspace (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving and fetching Rust dependencies...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving and fetching Rust dependencies (0.024s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: validating projection cache...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: validating projection cache (0.042s)\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projection cache miss; generating dependency surfaces\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: looking up published projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: looking up published projection (0.000s)\n  Compiling [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: checking dependency Rustdoc cache...\n  Compiled [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: checking dependency Rustdoc cache (0.000s)\n  Compiling [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: generating Rustdoc metadata...\n  Compiled [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: generating Rustdoc metadata (0.977s)\n  Compiling [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: loading Rustdoc metadata...\n  Compiled [registry+https://github.com/rust-lang/crates.io-index#numr@0.7.0]: loading Rustdoc metadata (0.034s)\n  Compiling [numr]: projecting Rust dependency surface...\n  Compiled [numr]: projecting Rust dependency surface (0.143s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving external reexport owners...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving external reexport owners (0.587s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: reconciling projected owners and dependencies...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: reconciling projected owners and dependencies (1.515s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: proving Rust Send and Sync bounds...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: proving Rust Send and Sync bounds (1.769s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: finalizing and caching Rust projection...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: finalizing and caching Rust projection (0.249s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving dependency projection (5.652s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projecting dependency declarations and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projecting dependency declarations and imports (0.038s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving namespaces, declarations, and imports...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: resolving namespaces, declarations, and imports (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: type inference...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native capability proofs (0.000s)\n  Compilation [2 cache hits]: reused native semantic queries\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: preparing file mutation sites...\n  Compilation [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/src/main.trn]: collected file mutation sites\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: preparing file mutation sites (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: preparing type declarations...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: preparing type declarations (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: inferring source types...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: inferring initial bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: inferring initial bindings (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: inferring projected call results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: inferring projected call results (0.003s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: refreshing inferred bindings...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: refreshing inferred bindings (0.002s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: normalizing native type contracts...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native selection gathering...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native selection gathering (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native bound validation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native bound validation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projected signature reconciliation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: projected signature reconciliation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native contract propagation...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native contract propagation (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: applied native signatures...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: applied native signatures (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native capability proofs...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: native capability proofs (0.000s)\n  Compilation [3 cache hits]: reused native semantic queries\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: normalizing native type contracts (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: specializing projected results...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: specializing projected results (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: validating source type contracts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: validating source type contracts (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: inferring source types (0.008s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: type inference (0.010s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: validating references and enum matches...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: validating references and enum matches (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: ownership, provenance, and effects...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: ownership, provenance, and effects (0.001s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: reconciling binding mutability (0.000s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: final semantic validation...\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: reconciling binding mutability...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: reconciling binding mutability (0.000s)\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: final semantic validation (0.007s)\n  Compiling [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: indexing final mutation facts...\n  Compiled [/home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr]: indexing final mutation facts (0.000s)\n  Compiled [benchmark-gamma-survival-calibration]: semantic analysis (5.754s)\n  Compiling [benchmark-gamma-survival-calibration]: lowering to Rust...\n  Compilation [benchmark-gamma-survival-calibration]: emission demand skipped: opaque Rust\n  Compiled [benchmark-gamma-survival-calibration]: lowering to Rust (0.008s)\n  Compiling [benchmark-gamma-survival-calibration]: rendering Rust...\n  Compiled [benchmark-gamma-survival-calibration]: rendering Rust (0.003s)\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: compiling Terrane sources (5.909s)\nBuilding [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: preparing native build...\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: preparing native build (0.011s)\nBuilding [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: compiling native artifact...\nCompleted [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml]: compiling native artifact (11.381s)\nBuild finished [benchmark-gamma-survival-calibration at /home/streaky/projects/terrane/benchmarks/sci-maths/problems/gamma-survival-calibration/terrane-numr/package.toml] (17.301s total)\n",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 1.7916764670007979,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.77508112200303,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.916484635003144,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.7748665649996838,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.943828609000775,
+          "peak_memory_bytes": 696320,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.932511605999025,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.9101827049998974,
+          "peak_memory_bytes": 462848,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    },
+    {
+      "problem": "gamma-survival-calibration",
+      "group": "scientific-stack",
+      "title": "Gamma survival-model calibration loss",
+      "dataset": "Generate deterministic gamma shapes, observations, and calibration targets; evaluate the regularized upper incomplete gamma survival probability for every observation; and return mean squared calibration error.",
+      "correctness_profile": {
+        "size": 64,
+        "expected": 0.11423642603119355,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "performance_profile": {
+        "size": 20000000,
+        "expected": 0.14715086979516895,
+        "absolute-tolerance": 1e-12,
+        "relative-tolerance": 1e-10
+      },
+      "lane": "c",
+      "correctness_result": 0.11423642603119359,
+      "performance_result": 0.14715086979582306,
+      "cold_prepare": null,
+      "incremental_prepare": {
+        "wall_seconds": 0.07671701000072062,
+        "peak_memory_bytes": 20234240,
+        "stderr": "",
+        "warning_lines": []
+      },
+      "runs": [
+        {
+          "wall_seconds": 2.0170162320027885,
+          "peak_memory_bytes": 786432,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.920191221001005,
+          "peak_memory_bytes": 692224,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.9632660960014618,
+          "peak_memory_bytes": 659456,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 1.9691288709982473,
+          "peak_memory_bytes": 524288,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.0174737779998395,
+          "peak_memory_bytes": 430080,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.0666295570008515,
+          "peak_memory_bytes": 663552,
+          "stderr": "",
+          "warning_lines": []
+        },
+        {
+          "wall_seconds": 2.012809792002372,
+          "peak_memory_bytes": 782336,
+          "stderr": "",
+          "warning_lines": []
+        }
+      ]
+    }
+  ]
+}
