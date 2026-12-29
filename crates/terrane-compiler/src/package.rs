@@ -18,16 +18,17 @@ pub const IMPLICIT_PACKAGE_ID: &str = "single-file";
 #[must_use]
 pub fn dependency_identity_parts(identity: &str) -> Option<(&str, &str)> {
     let (owner, package) = identity.split_once('/')?;
-    let valid = |part: &str| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-            && !part.starts_with('-')
-            && !part.ends_with('-')
-            && !part.contains("--")
-    };
-    (valid(owner) && valid(package) && !package.contains('/')).then_some((owner, package))
+    (is_kebab_segment(owner) && is_kebab_segment(package)).then_some((owner, package))
+}
+
+pub(crate) fn is_kebab_segment(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !part.starts_with('-')
+        && !part.ends_with('-')
+        && !part.contains("--")
 }
 
 pub(crate) fn dependency_mount_path(identity: &str) -> PathBuf {
@@ -94,10 +95,10 @@ pub enum BuildToolchain {
     System,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum BuildTarget {
     Host,
-    Esp32c6,
+    Firmware(crate::firmware::Board),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
@@ -709,10 +710,11 @@ fn compose_package_dependencies(
         &mut identities,
         &mut stack,
     )?;
-    if package.target == BuildTarget::Esp32c6 && !package.rust_dependencies.is_empty() {
+    if package.target != BuildTarget::Host && !package.rust_dependencies.is_empty() {
         return Err(vec![PackageLoadError::unreadable(
             manifest_path.to_path_buf(),
-            "the esp32c6 target does not support projected Rust dependencies, including those from libraries".to_owned(),
+            "firmware does not support projected Rust dependencies, including those from libraries"
+                .to_owned(),
         )]);
     }
     if let Some(lease) = lease {
@@ -746,13 +748,13 @@ fn validate_manifest_semantics(
     text: &str,
     manifest: &ParsedManifest,
 ) -> Result<(), Vec<PackageLoadError>> {
-    if manifest.target == BuildTarget::Esp32c6 {
+    if manifest.target != BuildTarget::Host {
         let error = if manifest.artifact != ArtifactKind::Executable {
-            Some("the esp32c6 target requires an executable package")
+            Some("firmware requires an executable package")
         } else if manifest.profile.panic != PanicProfile::Abort {
-            Some("the esp32c6 target requires `panic = \"abort\"` in [profile]")
+            Some("firmware requires `panic = \"abort\"` in [profile]")
         } else if !manifest.profile.allows("build") {
-            Some("the esp32c6 hardware support requires the `build` capability")
+            Some("firmware hardware support requires the `build` capability")
         } else {
             None
         };
@@ -1539,12 +1541,23 @@ fn parse_manifest(
     let target = match table.get("target") {
         None => BuildTarget::Host,
         Some(toml::Value::String(value)) if value == "host" => BuildTarget::Host,
-        Some(toml::Value::String(value)) if value == "esp32c6" => BuildTarget::Esp32c6,
+        Some(toml::Value::String(value)) => match crate::firmware::Board::named(value) {
+            Ok(board) => BuildTarget::Firmware(board),
+            Err(error) => {
+                errors.push(manifest_error(
+                    manifest_path,
+                    text,
+                    format!("invalid `target`: {error} or host"),
+                    Some("target"),
+                ));
+                BuildTarget::Host
+            }
+        },
         Some(_) => {
             errors.push(manifest_error(
                 manifest_path,
                 text,
-                "`target` must be either `host` or `esp32c6`",
+                "`target` must be `host` or a firmware chip or board name",
                 Some("target"),
             ));
             BuildTarget::Host

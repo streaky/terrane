@@ -395,9 +395,14 @@ fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
     };
     reject(
         &["build", "--flash", "/dev/null"],
-        "requires an esp32c6 package",
+        "requires a firmware package",
     );
     reject(&["build", "--flash", "--release"], "absolute serial device");
+    reject(
+        &["build", "--board", "esp32c3"],
+        "requires a firmware package",
+    );
+    reject(&["build", "--board", "--flash"], "requires a board name");
     fs::write(
         package.0.join("package.toml"),
         "package = \"probe\"\ntarget = \"esp32c6\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
@@ -405,6 +410,11 @@ fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
     for command in ["run", "debug"] {
         reject(&[command], "cannot execute on the host");
     }
+    reject(&["run", "--board", "esp32h2"], "usage:");
+    reject(
+        &["build", "--board", "esp32c3", "--board", "esp32h2"],
+        "usage:",
+    );
     let check = Command::new(executable)
         .arg("check")
         .arg(&package.0)
@@ -415,6 +425,48 @@ fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
         "{check:?}"
     );
     assert!(!check.status.success());
+}
+
+#[test]
+fn firmware_board_overrides_are_scoped_and_reloaded() {
+    let package = TempPackage::new();
+    fs::write(
+        package.0.join("package.toml"),
+        "package = \"probe\"\ntarget = \"waveshare-esp32-c6-dev-kit-n8\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
+    ).unwrap();
+    fs::write(
+        package.0.join("app/main.trn"),
+        "namespace cli/app\nfunction main;\n",
+    )
+    .unwrap();
+    let inspect = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .current_dir(&package.0)
+            .args(["rust", "--require-canonical-rust"])
+            .args(args)
+            .arg(".")
+            .output()
+            .unwrap()
+    };
+    let target = |args: &[&str]| {
+        let output = inspect(args);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let original = target(&[]);
+    assert!(original.contains("esp32c6 (riscv32imac-unknown-none-elf)"));
+    let local = ["--board", "device.toml"];
+    let file = package.0.join("device.toml");
+    fs::write(&file, "chip = 'esp32c3'\n[pins]\nrgb = 8\n").unwrap();
+    let c3 = target(&local);
+    assert!(c3.contains("esp32c3 (riscv32imc-unknown-none-elf)"));
+    fs::write(&file, "chip = 'esp32c3'\n[pins]\nrgb = 9\n").unwrap();
+    assert_ne!(target(&local), c3);
+    fs::write(&file, "chip = 'esp32h2'\n[pins]\nrgb = 18\n").unwrap();
+    let invalid = inspect(&local);
+    assert_eq!(invalid.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("GPIO18"));
+    assert_eq!(target(&[]), original);
 }
 
 #[test]

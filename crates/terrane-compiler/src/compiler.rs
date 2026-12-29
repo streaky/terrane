@@ -1056,7 +1056,7 @@ pub(crate) fn compile_analyzed_package(
     }
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
     let program = crate::checked_program::CheckedProgram::new(semantic);
-    if package.target == crate::BuildTarget::Esp32c6
+    if package.target != crate::BuildTarget::Host
         && let Some(span) = program.requirements.standard_output
     {
         let origin = sources
@@ -1066,7 +1066,7 @@ pub(crate) fn compile_analyzed_package(
         return Err(CompilationFailure::new(
             origin.clone(),
             vec![
-                Diagnostic::error("S2064", "standard output is unavailable on esp32c6", span)
+                Diagnostic::error("S2064", "standard output is unavailable in firmware", span)
                     .with_help(
                         "use a board-specific output device such as a UART instead of `print`",
                     ),
@@ -1080,7 +1080,7 @@ pub(crate) fn compile_analyzed_package(
     lowering.finish();
     let rendering = crate::compilation_progress::start("rendering Rust", &package.identity);
     let mut rendered_rust = rust_ir.rendered();
-    if package.target == crate::BuildTarget::Esp32c6 {
+    if let crate::BuildTarget::Firmware(board) = &package.target {
         if rendered_rust.uses_vendored_support()
             || !rust_ir.runtime.is_empty()
             || rust_ir.requires_platform_support
@@ -1093,14 +1093,12 @@ pub(crate) fn compile_analyzed_package(
                 source.clone(),
                 vec![Diagnostic::error(
                     "S2064",
-                    "this program requires hosted runtime support unavailable on esp32c6",
+                    "this program requires hosted runtime support unavailable in firmware",
                     entry_span,
                 ).with_help("use synchronous, allocation-free code and fixed-width integers; arbitrary-precision arithmetic, checked failures, standard streams and async require the host runtime")],
             ));
         }
-        rendered_rust
-            .header
-            .push_str(include_str!("runtime/esp32c6.rs"));
+        board.append_startup(&mut rendered_rust.header);
     }
     let standalone_file = rendered_rust.standalone_file("<stdout>");
     rendering.finish();

@@ -50,7 +50,7 @@ impl UnsafeCodePolicy {
 #[derive(Clone, Copy)]
 pub enum GeneratedCrateRole {
     Application,
-    Esp32c6,
+    Firmware(crate::firmware::EspChip),
     Inspection,
     UnitTest,
     IntegrationTest,
@@ -63,7 +63,7 @@ impl GeneratedCrateRole {
     pub const fn directory(self) -> &'static str {
         match self {
             Self::Application => "application",
-            Self::Esp32c6 => "esp32c6",
+            Self::Firmware(chip) => chip.name(),
             Self::Inspection => "application-debug",
             Self::UnitTest => "test-unit",
             Self::IntegrationTest => "test-integration",
@@ -97,7 +97,11 @@ impl GeneratedCrateRole {
     pub const fn cargo_name(self) -> &'static str {
         match self {
             Self::Application => "terrane_program_application",
-            Self::Esp32c6 => "terrane_firmware_esp32c6",
+            Self::Firmware(chip) => match chip {
+                crate::firmware::EspChip::Esp32c3 => "terrane_firmware_esp32c3",
+                crate::firmware::EspChip::Esp32c6 => "terrane_firmware_esp32c6",
+                crate::firmware::EspChip::Esp32h2 => "terrane_firmware_esp32h2",
+            },
             Self::Inspection => "terrane_program_application_debug",
             Self::UnitTest => "terrane_program_test_unit",
             Self::IntegrationTest => "terrane_program_test_integration",
@@ -128,31 +132,36 @@ pub struct GeneratedCrateOptions {
 }
 
 fn base_generated_manifest(unsafe_code: UnsafeCodePolicy, role: GeneratedCrateRole) -> String {
-    let dependencies = match role {
-        GeneratedCrateRole::Esp32c6 => {
-            "esp-hal = { version = \"=1.3.0\", features = [\"esp32c6\", \"unstable\"] }\n\
-             esp-bootloader-esp-idf = { version = \"=0.7.0\", features = [\"esp32c6\"] }\n\
-             critical-section = \"=1.2.0\"\n"
-        }
-        _ => {
+    let mut manifest = format!(
+        "[package]\nname = {:?}\nversion = \"0.0.0\"\nedition = \"2024\"\nrust-version = {:?}\n\n\
+         [package.metadata.terrane]\nunicode-data-version = {:?}\n\n\
+         [lints.rust]\nunsafe_code = {:?}\n\n\
+         [dependencies]\n",
+        role.cargo_name(),
+        crate::BUILD_TOOLCHAIN,
+        crate::UNICODE_DATA_VERSION,
+        unsafe_code.lint_level()
+    );
+    if let GeneratedCrateRole::Firmware(chip) = role {
+        let feature = chip.name();
+        writeln!(
+            manifest,
+            "esp-hal = {{ version = \"=1.3.0\", features = [\"{feature}\", \"unstable\"] }}\n\
+             esp-bootloader-esp-idf = {{ version = \"=0.7.0\", features = [\"{feature}\"] }}\n\
+             critical-section = \"=1.2.0\""
+        )
+        .expect("writing to a string cannot fail");
+    } else {
+        manifest.push_str(
             "terrane-int-support = { path = \"support/terrane-int-support\" }\n\
              terrane-collection-support = { path = \"support/terrane-collection-support\" }\n\
              terrane-scalar-support = { path = \"support/terrane-scalar-support\" }\n\
              terrane-string-support = { path = \"support/terrane-string-support\" }\n\
              terrane-document-support = { path = \"support/terrane-document-support\" }\n\
-             terrane-stream-abi = { path = \"support/terrane-stream-abi\" }\n"
-        }
-    };
-    format!(
-        "[package]\nname = {:?}\nversion = \"0.0.0\"\nedition = \"2024\"\nrust-version = {:?}\n\n\
-         [package.metadata.terrane]\nunicode-data-version = {:?}\n\n\
-         [lints.rust]\nunsafe_code = {:?}\n\n\
-         [dependencies]\n{dependencies}",
-        role.cargo_name(),
-        crate::BUILD_TOOLCHAIN,
-        crate::UNICODE_DATA_VERSION,
-        unsafe_code.lint_level()
-    )
+             terrane-stream-abi = { path = \"support/terrane-stream-abi\" }\n",
+        );
+    }
+    manifest
 }
 
 // Distinguish only the root crate: salting RUSTFLAGS would also invalidate
@@ -282,7 +291,7 @@ pub fn write_generated_crate(
         manifest.push_str("\n[lib]\ncrate-type = [\"cdylib\"]\n");
     }
     append_workspace_feature(&mut manifest, directory)?;
-    if matches!(options.role, GeneratedCrateRole::Esp32c6) {
+    if matches!(options.role, GeneratedCrateRole::Firmware(_)) {
         manifest.push_str(
             "\n[profile.release]\npanic = \"abort\"\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\n",
         );
@@ -307,7 +316,7 @@ pub fn write_generated_crate(
             NativeBuildError::backend(format!("cannot remove generated toolchain pin: {error}"))
         })?;
     }
-    if !matches!(options.role, GeneratedCrateRole::Esp32c6) {
+    if !matches!(options.role, GeneratedCrateRole::Firmware(_)) {
         write_generated_support(directory, options).map_err(|error| {
             NativeBuildError::backend(format!("cannot write generated runtime support: {error}"))
         })?;

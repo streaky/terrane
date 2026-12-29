@@ -13,6 +13,7 @@ mod consumers;
 pub mod debugging;
 pub mod diagnostic;
 mod execution;
+pub mod firmware;
 pub mod highlight;
 mod invocation;
 pub mod lexer;

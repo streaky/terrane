@@ -1210,7 +1210,7 @@ build_scripts: declarative metadata preferred; arbitrary scripts capability-gate
 package = "example.tools" # required non-empty identity
 prelude = true            # optional; defaults true
 artifact = "executable"   # executable | dynamic-library | library
-target = "host"           # host (default) | esp32c6
+target = "host"           # host (default) | bundled board | esp32c3 | esp32c6 | esp32h2
 
 [namespaces]               # required non-empty mapping table
 "example/tools" = "src"
@@ -1229,7 +1229,7 @@ hash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 archive = "https://github.com/example/release-library/releases/download/v1.2.3/library-source.tar.gz"
 hash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 ```
-- Experimental `target = "esp32c6"`: executable only, `build` capability and `[profile] panic = "abort"` required. `check` and `build` use `riscv32imac-unknown-none-elf` in release mode. Use synchronous, allocation-free code, fixed-width integers and compatible authored Rust, not projected Rust dependencies or the hosted runtime (S2064). `build --flash <absolute-serial-device> <package>` explicitly deploys the ELF; host execution and host test runners cannot run firmware.
+- Experimental firmware: select a bundled board such as `target = "waveshare-esp32-c6-dev-kit-n8"` or a bare chip without pin aliases. Requires an executable, `build` capability and `[profile] panic = "abort"`. Use synchronous, allocation-free code, fixed-width integers and compatible authored Rust, not projected Rust dependencies or the hosted runtime (S2064). `check`, `rust` and `build` accept `--board <name-or-file.toml>` for that invocation. `build --flash <absolute-serial-device> <package>` explicitly deploys the release ELF; host execution and test runners cannot run firmware. See [board definitions](../README.md#contribute-an-esp-board).
 - Optional `[profile]`: `name` defaults to `default`; `capabilities` is an effect allowlist drawn from `build | entropy | filesystem | networking | process | threads | tls`; `panic` is `unwind` (default) or `abort`. Rust dependency effects and gated bundled core imports must be allowed. Missing capability is source diagnostic S2032 naming profile, capability, imported namespace, and importer. Gates: `/core/streams` + `/core/process` -> `process`; `/core/filesystem` -> `filesystem`; `/core/random` + `/core/random/uuid` -> `entropy`; `/core/networking` -> `networking`; `/core/networking/tls` -> `networking` + `tls`; `/core/concurrency` -> `threads`.
 - Optional `[testing]`: `unit`, `integration`, and `end-to-end` override the conventional relative roots. `[testing.profile]` selects a named test profile with the same `capabilities` and `panic` fields as `[profile]`; omitted fields inherit the ordinary profile, so test compilation cannot acquire an undeclared capability implicitly.
 - Alternatively, `[testing] suite = "tests/suite/package.toml"` selects a nested package for testing only. Ordinary package loads validate the setting's syntax without resolving its target. Test loading selects the suite from the outer manifest before loading sources or dependencies. The suite owns the test roots, profile, consumers, fixture base, and end-to-end artifact; it cannot select another suite.

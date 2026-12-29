@@ -1,0 +1,10 @@
+package = "firmware-probe"
+target = "waveshare-esp32-c6-dev-kit-n8"
+prelude = false
+
+[namespaces]
+firmware-probe = "src"
+
+[profile]
+capabilities = ["build"]
+panic = "abort"

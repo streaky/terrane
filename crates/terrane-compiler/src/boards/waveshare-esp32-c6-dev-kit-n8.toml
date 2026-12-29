@@ -1,0 +1,8 @@
+# Waveshare ESP32-C6-DEV-KIT-N8: CH343 on UART0, one addressable GRB pixel.
+# https://files.waveshare.com/wiki/ESP32-C6-DEV-KIT-N8/ESP32-C6-DEV-KIT-N8-Schematic.pdf
+chip = "esp32c6"
+
+[pins]
+uart-tx = 16
+uart-rx = 17
+rgb = 8

@@ -269,6 +269,7 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
                 path
             },
             output_path: None,
+            board: None,
             flash_port: None,
             require_canonical_rust: false,
             lint_name_style: false,
@@ -317,6 +318,7 @@ fn run_package_command(
     let ParsedInput {
         input_path,
         output_path,
+        board,
         flash_port,
         require_canonical_rust,
         lint_name_style,
@@ -330,7 +332,7 @@ fn run_package_command(
         (command == CliCommand::Build).then(|| build_progress::BuildProgress::new(&input_path));
     let view_build =
         command == CliCommand::Debug && arguments.get(1).is_some_and(|arg| arg == "--view-build");
-    let package = if let Some(package) = view_package {
+    let mut package = if let Some(package) = view_package {
         package
     } else {
         load_package(&input_path)?
@@ -338,20 +340,20 @@ fn run_package_command(
     if let Some(progress) = &mut progress {
         progress.identify(&package.identity);
     }
-    let firmware = package.target == terrane_compiler::BuildTarget::Esp32c6;
-    if firmware
+    let firmware = firmware::select(&mut package.target, board.as_deref())?;
+    if firmware.is_some()
         && !matches!(
             command,
             CliCommand::Check | CliCommand::Rust | CliCommand::Build
         )
     {
         return Err(CliFailure::usage_with(
-            "esp32c6 firmware cannot execute on the host; use `terrane build --flash <port> <package>` to deploy",
+            "firmware cannot execute on the host; use `terrane build --flash <port> <package>` to deploy",
         ));
     }
-    if !firmware && flash_port.is_some() {
+    if firmware.is_none() && flash_port.is_some() {
         return Err(CliFailure::usage_with(
-            "`--flash` requires an esp32c6 package",
+            "`--flash` requires a firmware package",
         ));
     }
     if package.artifact == terrane_compiler::ArtifactKind::DynamicLibrary
@@ -412,7 +414,7 @@ fn run_package_command(
     };
     emit_warnings(&compilation);
     if command == CliCommand::Rust && output_path.is_none() {
-        print_rust(&compilation, package.target);
+        print_rust(&compilation, &package.target);
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(progress) = &mut progress {
@@ -437,8 +439,8 @@ fn run_package_command(
     let uses_async_runtime = compilation.requires_async_runtime;
     let uses_tokio_blocking = compilation.requires_blocking_runtime;
     let uses_tokio_sync = compilation.requires_runtime_sync;
-    let role = if firmware {
-        GeneratedCrateRole::Esp32c6
+    let role = if let Some(chip) = firmware {
+        GeneratedCrateRole::Firmware(chip)
     } else if matches!(command, CliCommand::Debug | CliCommand::Profile) {
         GeneratedCrateRole::Inspection
     } else {
@@ -498,7 +500,7 @@ fn run_package_command(
         match command {
             CliCommand::Profile => CargoProfile::Profiling,
             CliCommand::Debug => CargoProfile::Debugger,
-            _ if release || firmware => CargoProfile::Release,
+            _ if release || firmware.is_some() => CargoProfile::Release,
             _ => CargoProfile::Debug,
         },
     )?;
@@ -507,11 +509,11 @@ fn run_package_command(
     }
     let artifact = artifact.expect("build, run, debug, and profile prepare a native artifact");
     if command == CliCommand::Build {
-        if let Some(port) = flash_port {
+        if let (Some(chip), Some(port)) = (firmware, flash_port) {
             if let Some(progress) = &mut progress {
-                progress.advance("flashing esp32c6");
+                progress.advance("flashing firmware");
             }
-            firmware::flash(&artifact, &port)?;
+            firmware::flash(chip, &artifact, &port)?;
         }
         if let Some(progress) = progress {
             progress.finish();
@@ -670,6 +672,7 @@ fn rust_build_identity(
 struct ParsedInput {
     input_path: PathBuf,
     output_path: Option<PathBuf>,
+    board: Option<String>,
     flash_port: Option<PathBuf>,
     require_canonical_rust: bool,
     lint_name_style: bool,
@@ -683,6 +686,7 @@ struct ParsedInput {
 fn parse_input(arguments: &[OsString], command: CliCommand) -> Result<ParsedInput, CliFailure> {
     let mut input_index = 1;
     let mut output_path = None;
+    let mut board = None;
     let mut flash_port = None;
     let mut require_canonical_rust = false;
     let mut lint_name_style = false;
@@ -697,6 +701,23 @@ fn parse_input(arguments: &[OsString], command: CliCommand) -> Result<ParsedInpu
             "--lint-name-style" => lint_name_style = true,
             "--lint-unused-functions" => lint_unused_functions = true,
             "--release" => release = true,
+            "--board"
+                if board.is_none()
+                    && matches!(
+                        command,
+                        CliCommand::Check | CliCommand::Rust | CliCommand::Build
+                    ) =>
+            {
+                input_index += 1;
+                let name = arguments
+                    .get(input_index)
+                    .and_then(|value| value.to_str())
+                    .filter(|value| !value.is_empty() && !value.starts_with('-'))
+                    .ok_or_else(|| {
+                        CliFailure::usage_with("`--board` requires a board name or .toml path")
+                    })?;
+                board = Some(name.to_owned());
+            }
             "--flash" if command == CliCommand::Build && flash_port.is_none() => {
                 input_index += 1;
                 let port = arguments
@@ -763,6 +784,7 @@ fn parse_input(arguments: &[OsString], command: CliCommand) -> Result<ParsedInpu
     Ok(ParsedInput {
         input_path,
         output_path,
+        board,
         flash_port,
         require_canonical_rust,
         lint_name_style,
@@ -1000,8 +1022,8 @@ fn prepare_artifact(
             compilation,
             profile,
         )?;
-        let output = if matches!(role, GeneratedCrateRole::Esp32c6) {
-            target_dir.join(firmware::TARGET).join(profile_directory)
+        let output = if let GeneratedCrateRole::Firmware(chip) = role {
+            target_dir.join(chip.rust_target()).join(profile_directory)
         } else {
             target_dir.join(profile_directory)
         };
@@ -1022,7 +1044,7 @@ fn prepare_artifact(
         )?;
     }
     if artifact_kind == terrane_compiler::ArtifactKind::Executable
-        && !matches!(role, GeneratedCrateRole::Esp32c6)
+        && !matches!(role, GeneratedCrateRole::Firmware(_))
         && profile != CargoProfile::Debugger
         && let Some(directory) = coverage_directory()
     {
@@ -1130,15 +1152,19 @@ fn cache_import_library(built: &Path, cached: &Path) -> Result<(), CliFailure> {
     Ok(())
 }
 
-fn print_rust(compilation: &terrane_compiler::Compilation, target: terrane_compiler::BuildTarget) {
+fn print_rust(compilation: &terrane_compiler::Compilation, target: &terrane_compiler::BuildTarget) {
     print!("{}", compilation.rust);
     println!("// Generated Rust form: standalone");
     match target {
         terrane_compiler::BuildTarget::Host => println!(
             "// Vendored support crates: terrane-int-support, terrane-scalar-support, terrane-string-support, terrane-stream-abi"
         ),
-        terrane_compiler::BuildTarget::Esp32c6 => {
-            println!("// Firmware target: esp32c6 ({})", firmware::TARGET);
+        terrane_compiler::BuildTarget::Firmware(board) => {
+            println!(
+                "// Firmware target: {} ({})",
+                board.chip.name(),
+                board.chip.rust_target()
+            );
         }
     }
 }
@@ -1220,8 +1246,8 @@ fn run_cargo(
         // synthesizing calls or changing code generation for dependencies.
         cargo.args(["--lib", "--", "-C", "link-dead-code=yes"]);
     }
-    if matches!(role, GeneratedCrateRole::Esp32c6) {
-        firmware::configure_cargo(&mut cargo);
+    if let GeneratedCrateRole::Firmware(chip) = role {
+        firmware::configure_cargo(&mut cargo, chip);
     } else {
         let flags = coverage_rustflags(
             rustflags,
@@ -2051,7 +2077,8 @@ fn run_cache(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
 fn usage() -> String {
     "usage: terrane <check|rust|build|run> [--require-canonical-rust] [--lint-name-style] \
      [--lint-unused-functions] [--release] <file-or-manifest> [-- program arguments]\n\
-     terrane build --flash <serial-device> <package-or-manifest>\n\
+     terrane <check|rust|build> --board <name-or-file.toml> <package-or-manifest>\n\
+     terrane build [--board <name-or-file.toml>] --flash <serial-device> <package-or-manifest>\n\
      terrane debug [--build-only] [--embed-sources] [--embed-generated-sources] <file-or-manifest> \
      [-- program arguments]\n\
      terrane debug --view-json <executable> <provenance> <source> <line> \
@@ -2091,7 +2118,8 @@ fn usage() -> String {
      --lint-name-style  warn when authored declarations are not kebab-case\n  \
      --lint-unused-functions  report authored top-level functions with no resolved references\n  \
      --release  use Cargo's optimized release profile for build or run\n  \
-     --flash <serial-device>  write esp32c6 firmware to an explicit serial port after building\n  \
+     --board <name-or-file.toml>  select a firmware board for check, rust or build\n  \
+     --flash <serial-device>  write firmware to an explicit serial port after building\n  \
      --embed-sources  include authored source snapshots in debug provenance or profile artifacts\n  \
      --embed-generated-sources  include generated Rust sources in debug provenance\n  \
      --build-only  build debug artifacts and print their paths as JSON without launching\n  \
@@ -2400,6 +2428,7 @@ mod tests {
             ParsedInput {
                 input_path: PathBuf::from("package.toml"),
                 output_path: None,
+                board: None,
                 flash_port: None,
                 require_canonical_rust: false,
                 lint_name_style: false,
