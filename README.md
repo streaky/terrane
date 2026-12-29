@@ -99,7 +99,7 @@ To ship the same source for several boards, build once per board without editing
 
 For a board using a supported chip, the PR can be **one TOML file**. Start with the [Waveshare ESP32-C6 definition](crates/terrane-compiler/src/boards/waveshare-esp32-c6-dev-kit-n8.toml). Copy it to `my-board.toml` outside the compiler sources and edit `chip` and `[pins]` from the board schematic. Use GPIO numbers, not header positions. Check reserved, flash and boot-strapping pins yourself. Give each pin a unique lowercase kebab-case name and number. The [UART probe](tests/fixtures/firmware/) needs `uart-tx` and `uart-rx`; omit `rgb` if there is no addressable pixel.
 
-From the checkout, use a current `terrane` on `PATH`. Install `riscv32imc-unknown-none-elf` for `esp32c3`, or `riscv32imac-unknown-none-elf` for `esp32c6` and `esp32h2`. Test the file directly before rebuilding the compiler:
+Install `riscv32imc-unknown-none-elf` for `esp32c3`, or `riscv32imac-unknown-none-elf` for `esp32c6` and `esp32h2`. From the repository root, test the board file directly with the UART probe:
 
 ```sh
 rustup target add riscv32imac-unknown-none-elf
@@ -109,16 +109,13 @@ terrane build --board ./my-board.toml tests/fixtures/firmware
 
 These commands don't open a serial port. To test on hardware, back up the board, install `espflash` 4.x, then explicitly add `--flash /dev/serial/by-id/…` before the package path. The probe prints `Terrane <chip> ready` once a second on UART0 at 115200 8N1. A successful build alone cannot verify wiring.
 
-Save the file as `crates/terrane-compiler/src/boards/<vendor-model>.toml` using a lowercase kebab-case filename. Include a schematic link or revision in a comment. There's no registry to edit. Run the board tests, rebuild the CLI, and check the name without the extension:
+To contribute the board, save the file as `crates/terrane-compiler/src/boards/<vendor-model>.toml` using a lowercase kebab-case filename. Include a schematic link or revision in a comment. There's no registry to edit. Run the board tests to verify that Terrane can load the definition by name:
 
 ```sh
 cargo test -p terrane-compiler --lib firmware::tests
-cargo build --release -p terrane-cli --bin terrane
-export PATH="$PWD/target/release:$PATH"
-terrane build --board vendor-model tests/fixtures/firmware
 ```
 
-Report the commands and any hardware observations in the PR. New chip families and new peripheral drivers are separate work, not board settings.
+Report the commands and any hardware observations in the PR. Once the installed `terrane` includes the definition, use `--board vendor-model` instead of `--board ./my-board.toml`. New chip families and new peripheral drivers are separate work, not board settings.
 
 ## Where next?
 
