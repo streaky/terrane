@@ -340,17 +340,20 @@ fn run_package_command(
     if let Some(progress) = &mut progress {
         progress.identify(&package.identity);
     }
-    let firmware = firmware::select(&mut package.target, board.as_deref())?;
-    if firmware.is_some()
+    if package.target != terrane_compiler::BuildTarget::Host
         && !matches!(
             command,
             CliCommand::Check | CliCommand::Rust | CliCommand::Build
         )
     {
         return Err(CliFailure::usage_with(
-            "firmware cannot execute on the host; use `terrane build --flash <port> <package>` to deploy",
+            "firmware cannot execute on the host; use `terrane build --board <board> --flash <port> <package>` to deploy",
         ));
     }
+    if let Some(name) = board {
+        firmware::select(&mut package.target, &name)?;
+    }
+    let firmware = package.target.board().map_err(CliFailure::usage_with)?;
     if firmware.is_none() && flash_port.is_some() {
         return Err(CliFailure::usage_with(
             "`--flash` requires a firmware package",
@@ -414,7 +417,7 @@ fn run_package_command(
     };
     emit_warnings(&compilation);
     if command == CliCommand::Rust && output_path.is_none() {
-        print_rust(&compilation, &package.target);
+        print_rust(&compilation, firmware);
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(progress) = &mut progress {
@@ -439,14 +442,18 @@ fn run_package_command(
     let uses_async_runtime = compilation.requires_async_runtime;
     let uses_tokio_blocking = compilation.requires_blocking_runtime;
     let uses_tokio_sync = compilation.requires_runtime_sync;
-    let role = if let Some(chip) = firmware {
-        GeneratedCrateRole::Firmware(chip)
+    let role = if let Some(board) = firmware {
+        GeneratedCrateRole::Firmware(board.chip)
     } else if matches!(command, CliCommand::Debug | CliCommand::Profile) {
         GeneratedCrateRole::Inspection
     } else {
         GeneratedCrateRole::Application
     };
-    let (crate_dir, build_lock) = generated_crate_path(&package.root, role)?;
+    let (mut crate_dir, build_lock) = generated_crate_path(&package.root, role)?;
+    if let Some(board) = firmware {
+        // Keep the chip lock: these workspaces still share Cargo's output name.
+        crate_dir.push(board.workspace_key());
+    }
     let artifact_profile = match command {
         CliCommand::Debug => Some(profile_with_panic(
             terrane_compiler::debugging::DEBUG_ARTIFACT_PROFILE,
@@ -509,11 +516,11 @@ fn run_package_command(
     }
     let artifact = artifact.expect("build, run, debug, and profile prepare a native artifact");
     if command == CliCommand::Build {
-        if let (Some(chip), Some(port)) = (firmware, flash_port) {
+        if let (Some(board), Some(port)) = (firmware, flash_port) {
             if let Some(progress) = &mut progress {
                 progress.advance("flashing firmware");
             }
-            firmware::flash(chip, &artifact, &port)?;
+            firmware::flash(board.chip, &artifact, &port)?;
         }
         if let Some(progress) = progress {
             progress.finish();
@@ -1152,14 +1159,17 @@ fn cache_import_library(built: &Path, cached: &Path) -> Result<(), CliFailure> {
     Ok(())
 }
 
-fn print_rust(compilation: &terrane_compiler::Compilation, target: &terrane_compiler::BuildTarget) {
+fn print_rust(
+    compilation: &terrane_compiler::Compilation,
+    board: Option<&terrane_compiler::firmware::Board>,
+) {
     print!("{}", compilation.rust);
     println!("// Generated Rust form: standalone");
-    match target {
-        terrane_compiler::BuildTarget::Host => println!(
+    match board {
+        None => println!(
             "// Vendored support crates: terrane-int-support, terrane-scalar-support, terrane-string-support, terrane-stream-abi"
         ),
-        terrane_compiler::BuildTarget::Firmware(board) => {
+        Some(board) => {
             println!(
                 "// Firmware target: {} ({})",
                 board.chip.name(),
@@ -2078,7 +2088,7 @@ fn usage() -> String {
     "usage: terrane <check|rust|build|run> [--require-canonical-rust] [--lint-name-style] \
      [--lint-unused-functions] [--release] <file-or-manifest> [-- program arguments]\n\
      terrane <check|rust|build> --board <name-or-file.toml> <package-or-manifest>\n\
-     terrane build [--board <name-or-file.toml>] --flash <serial-device> <package-or-manifest>\n\
+     terrane build --board <name-or-file.toml> --flash <serial-device> <package-or-manifest>\n\
      terrane debug [--build-only] [--embed-sources] [--embed-generated-sources] <file-or-manifest> \
      [-- program arguments]\n\
      terrane debug --view-json <executable> <provenance> <source> <line> \
@@ -2118,7 +2128,7 @@ fn usage() -> String {
      --lint-name-style  warn when authored declarations are not kebab-case\n  \
      --lint-unused-functions  report authored top-level functions with no resolved references\n  \
      --release  use Cargo's optimized release profile for build or run\n  \
-     --board <name-or-file.toml>  select a firmware board for check, rust or build\n  \
+     --board <name-or-file.toml>  required for firmware check, rust and build; select a board, chip or file\n  \
      --flash <serial-device>  write firmware to an explicit serial port after building\n  \
      --embed-sources  include authored source snapshots in debug provenance or profile artifacts\n  \
      --embed-generated-sources  include generated Rust sources in debug provenance\n  \

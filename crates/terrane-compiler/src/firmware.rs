@@ -1,5 +1,5 @@
 //! Firmware targets are data, never Cargo fragments, commands or Rust source.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,60 @@ impl EspChip {
     }
 }
 
+/// Portable package requirements, bound to one board before code generation.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FirmwareTarget {
+    required_pins: BTreeSet<String>,
+    pub(crate) board: Option<Board>,
+}
+
+impl FirmwareTarget {
+    pub(crate) fn parse(pins: Option<&toml::Value>) -> Result<Self, String> {
+        let mut required_pins = BTreeSet::new();
+        if let Some(pins) = pins {
+            let values = pins
+                .as_array()
+                .ok_or("`required-pins` must be an array of pin names")?;
+            for value in values {
+                let name = value
+                    .as_str()
+                    .ok_or("`required-pins` must contain only strings")?;
+                if !crate::package::is_kebab_segment(name) {
+                    return Err(format!(
+                        "invalid required pin `{name}`; use lowercase kebab-case"
+                    ));
+                }
+                if !required_pins.insert(name.to_owned()) {
+                    return Err(format!("duplicate required pin `{name}`"));
+                }
+            }
+        }
+        Ok(Self {
+            required_pins,
+            board: None,
+        })
+    }
+
+    /// Bind the board for this compilation, discarding any previous selection.
+    ///
+    /// # Errors
+    /// Reports all missing pin names and leaves the target unbound.
+    pub fn select_board(&mut self, board: Board) -> Result<(), String> {
+        self.board = None;
+        let missing = self
+            .required_pins
+            .iter()
+            .filter(|name| !board.pins.contains_key(*name))
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            return Err(format!("missing required pins: {}", missing.join(", ")));
+        }
+        self.board = Some(board);
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Board {
@@ -74,7 +128,7 @@ impl Board {
             .chain(BOARDS.iter().map(|(id, _)| *id))
             .collect::<Vec<_>>();
         Err(format!(
-            "unknown firmware target `{name}`; expected one of: {}",
+            "unknown firmware board or chip `{name}`; expected one of: {}",
             names.join(", ")
         ))
     }
@@ -104,6 +158,18 @@ impl Board {
             used |= 1 << pin;
         }
         Ok(board)
+    }
+
+    /// Use the resolved wiring, not a user-supplied path or TOML formatting.
+    #[must_use]
+    pub fn workspace_key(&self) -> String {
+        let mut hash = crate::cache_io::HashWriter::new();
+        hash.part(self.chip.name().as_bytes());
+        for (name, &pin) in &self.pins {
+            hash.part(name.as_bytes());
+            hash.part(&[pin]);
+        }
+        hash.finish_hex()
     }
 
     pub(crate) fn append_startup(&self, header: &mut String) {

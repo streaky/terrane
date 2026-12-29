@@ -93,6 +93,10 @@ The [language scoreboard](https://streaky.github.io/terrane/published/scoreboard
 
 ## Contribute an ESP board
 
+Firmware packages declare `target = "firmware"` and the logical pins they need, for example `required-pins = ["uart-tx", "uart-rx"]` in the [UART probe](tests/fixtures/firmware/package.toml). The person building the package chooses the wiring. Pass `--board` to every `check`, `rust` or `build`; there is no saved default or USB-based guess. Terrane rejects missing pins before compilation.
+
+To ship the same source for several boards, build once per board without editing the package. For example, `terrane build --board waveshare-esp32-c6-dev-kit-n8 tests/fixtures/firmware` prints the path of the release ELF. Distinct wiring maps keep separate outputs even on the same chip. For binary releases, copy each ELF to a filename labelled with its board and include the board file if it isn't bundled.
+
 For a board using a supported chip, the PR can be **one TOML file**. Start with the [Waveshare ESP32-C6 definition](crates/terrane-compiler/src/boards/waveshare-esp32-c6-dev-kit-n8.toml). Copy it to `my-board.toml` outside the compiler sources and edit `chip` and `[pins]` from the board schematic. Use GPIO numbers, not header positions. Check reserved, flash and boot-strapping pins yourself. Give each pin a unique lowercase kebab-case name and number. The [UART probe](tests/fixtures/firmware/) needs `uart-tx` and `uart-rx`; omit `rgb` if there is no addressable pixel.
 
 From the checkout, use a current `terrane` on `PATH`. Install `riscv32imc-unknown-none-elf` for `esp32c3`, or `riscv32imac-unknown-none-elf` for `esp32c6` and `esp32h2`. Test the file directly before rebuilding the compiler:
@@ -114,7 +118,7 @@ export PATH="$PWD/target/release:$PATH"
 terrane build --board vendor-model tests/fixtures/firmware
 ```
 
-Report the commands and any hardware observations in the PR. Firmware packages can set `target = "vendor-model"` in `package.toml`; `--board` overrides that choice for one `check`, `rust` or `build`. New chip families and new peripheral drivers are separate work, not board settings.
+Report the commands and any hardware observations in the PR. New chip families and new peripheral drivers are separate work, not board settings.
 
 ## Where next?
 

@@ -1049,6 +1049,12 @@ pub(crate) fn compile_analyzed_package(
 ) -> Result<Compilation, CompilationFailure> {
     let lowering = crate::compilation_progress::start("lowering to Rust", &package.identity);
     let (source, entry_span) = package_entry(semantic, package)?;
+    let board = package.target.board().map_err(|message| {
+        CompilationFailure::new(
+            source.clone(),
+            vec![Diagnostic::error("S2064", message, entry_span)],
+        )
+    })?;
     let sources = compilation_sources(semantic, package);
     let mut warnings = collect_warnings(package, semantic, options);
     if package.artifact == crate::package::ArtifactKind::Library {
@@ -1056,7 +1062,7 @@ pub(crate) fn compile_analyzed_package(
     }
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
     let program = crate::checked_program::CheckedProgram::new(semantic);
-    if package.target != crate::BuildTarget::Host
+    if board.is_some()
         && let Some(span) = program.requirements.standard_output
     {
         let origin = sources
@@ -1080,7 +1086,7 @@ pub(crate) fn compile_analyzed_package(
     lowering.finish();
     let rendering = crate::compilation_progress::start("rendering Rust", &package.identity);
     let mut rendered_rust = rust_ir.rendered();
-    if let crate::BuildTarget::Firmware(board) = &package.target {
+    if let Some(board) = board {
         if rendered_rust.uses_vendored_support()
             || !rust_ir.runtime.is_empty()
             || rust_ir.requires_platform_support

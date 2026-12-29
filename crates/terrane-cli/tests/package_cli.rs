@@ -405,18 +405,25 @@ fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
     reject(&["build", "--board", "--flash"], "requires a board name");
     fs::write(
         package.0.join("package.toml"),
-        "package = \"probe\"\ntarget = \"esp32c6\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
+        "package = \"probe\"\ntarget = \"firmware\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
     ).unwrap();
     for command in ["run", "debug"] {
         reject(&[command], "cannot execute on the host");
     }
     reject(&["run", "--board", "esp32h2"], "usage:");
+    for command in ["check", "rust", "build"] {
+        reject(&[command], "firmware requires `--board");
+    }
+    reject(
+        &["build", "--flash", "/dev/null"],
+        "firmware requires `--board",
+    );
     reject(
         &["build", "--board", "esp32c3", "--board", "esp32h2"],
         "usage:",
     );
     let check = Command::new(executable)
-        .arg("check")
+        .args(["check", "--board", "esp32c6"])
         .arg(&package.0)
         .output()
         .unwrap();
@@ -428,11 +435,11 @@ fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
 }
 
 #[test]
-fn firmware_board_overrides_are_scoped_and_reloaded() {
+fn firmware_board_selection_is_required_scoped_and_reloaded() {
     let package = TempPackage::new();
     fs::write(
         package.0.join("package.toml"),
-        "package = \"probe\"\ntarget = \"waveshare-esp32-c6-dev-kit-n8\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
+        "package = \"probe\"\ntarget = \"firmware\"\nrequired-pins = [\"rgb\"]\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
     ).unwrap();
     fs::write(
         package.0.join("app/main.trn"),
@@ -453,7 +460,8 @@ fn firmware_board_overrides_are_scoped_and_reloaded() {
         assert!(output.status.success(), "{output:?}");
         String::from_utf8(output.stdout).unwrap()
     };
-    let original = target(&[]);
+    let named = ["--board", "waveshare-esp32-c6-dev-kit-n8"];
+    let original = target(&named);
     assert!(original.contains("esp32c6 (riscv32imac-unknown-none-elf)"));
     let local = ["--board", "device.toml"];
     let file = package.0.join("device.toml");
@@ -466,7 +474,14 @@ fn firmware_board_overrides_are_scoped_and_reloaded() {
     let invalid = inspect(&local);
     assert_eq!(invalid.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("GPIO18"));
-    assert_eq!(target(&[]), original);
+    fs::write(&file, "chip = 'esp32c6'\n[pins]\nuart-tx = 16\n").unwrap();
+    for args in [&local, &["--board", "esp32c6"]] {
+        let missing = inspect(args);
+        assert_eq!(missing.status.code(), Some(3));
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("missing required pins: rgb"));
+    }
+    assert_eq!(inspect(&[]).status.code(), Some(2));
+    assert_eq!(target(&named), original);
 }
 
 #[test]

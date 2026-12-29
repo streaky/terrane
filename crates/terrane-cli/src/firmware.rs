@@ -6,30 +6,23 @@ use terrane_compiler::firmware::{Board, EspChip};
 
 use super::CliFailure;
 
-pub(super) fn select(
-    target: &mut BuildTarget,
-    selection: Option<&str>,
-) -> Result<Option<EspChip>, CliFailure> {
-    let BuildTarget::Firmware(board) = target else {
-        if selection.is_some() {
-            return Err(CliFailure::usage_with(
-                "`--board` requires a firmware package",
-            ));
-        }
-        return Ok(None);
+pub(super) fn select(target: &mut BuildTarget, name: &str) -> Result<(), CliFailure> {
+    let BuildTarget::Firmware(firmware) = target else {
+        return Err(CliFailure::usage_with(
+            "`--board` requires a firmware package",
+        ));
     };
-    if let Some(name) = selection {
-        *board = if name.ends_with(".toml") {
-            let text = std::fs::read_to_string(name).map_err(|error| {
-                CliFailure::package(format!("cannot read board {name}: {error}"))
-            })?;
-            Board::parse(&text)
-                .map_err(|error| CliFailure::package(format!("invalid board {name}: {error}")))?
-        } else {
-            Board::named(name).map_err(CliFailure::package)?
-        };
-    }
-    Ok(Some(board.chip))
+    let board = if name.ends_with(".toml") {
+        let text = std::fs::read_to_string(name)
+            .map_err(|error| CliFailure::package(format!("cannot read board {name}: {error}")))?;
+        Board::parse(&text)
+            .map_err(|error| CliFailure::package(format!("invalid board {name}: {error}")))?
+    } else {
+        Board::named(name).map_err(CliFailure::package)?
+    };
+    firmware
+        .select_board(board)
+        .map_err(|error| CliFailure::package(format!("board `{name}`: {error}")))
 }
 
 pub(super) fn configure_cargo(cargo: &mut Command, chip: EspChip) {

@@ -342,3 +342,13 @@ Namespace bindings that store callable values now report `T0012`; declare a name
 **Keep.** Two paths to the same declaration are valid, as are separate instance and static members. A replacement still has to respect any base-class field type.
 
 **Verify.** Check the using class and exercise the selected field or method on it and its subclasses. See [traits](../manual/reference/records/language/classes/traits.yaml) and `transitive_trait_conflicts_precede_subclass_checks`.
+
+### 2026-12-29 — Select firmware boards at build time
+
+**`select-firmware-board` · Required edit.** Look for `target` set to a board or chip in `package.toml`. Those values are now rejected. Check build scripts and CI as well as the manifest.
+
+**Change.** Replace, for example, `target = "waveshare-esp32-c6-dev-kit-n8"` with `target = "firmware"` and pass `--board waveshare-esp32-c6-dev-kit-n8` before the package path on each `check`, `rust` and `build`, including builds with `--flash`. Declare logical pin names such as `required-pins = ["uart-tx", "uart-rx"]` at the top level to reject incompatible boards early. Capture the ELF path printed by `build` rather than hardcoding a chip directory.
+
+**Keep.** Host packages need no changes. Keep GPIO numbers in the board file, not the package. A bare chip passed to `--board` has no named pins.
+
+**Verify.** Build the [UART probe](../tests/fixtures/firmware/package.toml) with a matching board and confirm that a missing board or a board without the UART pins is rejected. See the [CLI contract](../manual/reference/records/packages/command-line.yaml) and `firmware_board_selection_is_required_scoped_and_reloaded`.

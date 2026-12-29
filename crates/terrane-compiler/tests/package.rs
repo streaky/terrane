@@ -320,19 +320,49 @@ fn firmware_rejects_host_runtime_and_invalid_profiles() {
         Package::load(&package.0)
     };
     for (settings, message) in [
-        ("target = \"esp32\"", "`target`"),
-        ("target = \"esp32c6\"", "panic"),
-        ("target = \"esp32c6\"\nartifact = \"library\"", "executable"),
+        ("target = \"esp32c6\"", "--board"),
+        ("target = \"waveshare-esp32-c6-dev-kit-n8\"", "--board"),
+        ("target = \"firmware\"", "panic"),
         (
-            "target = \"esp32c6\"\n[profile]\npanic = \"abort\"\ncapabilities = []",
+            "target = \"firmware\"\nartifact = \"library\"",
+            "executable",
+        ),
+        ("required-pins = [\"rgb\"]", "requires `target"),
+        ("target = \"firmware\"\nrequired-pins = \"rgb\"", "array"),
+        ("target = \"firmware\"\nrequired-pins = [8]", "strings"),
+        (
+            "target = \"firmware\"\nrequired-pins = [\"BAD\"]",
+            "kebab-case",
+        ),
+        (
+            "target = \"firmware\"\nrequired-pins = [\"rgb\", \"rgb\"]",
+            "duplicate",
+        ),
+        (
+            "target = \"firmware\"\n[profile]\npanic = \"abort\"\ncapabilities = []",
             "build",
         ),
     ] {
         let errors = configure(settings).unwrap_err();
         assert!(errors[0].diagnostic.message.contains(message), "{errors:?}");
     }
-    let firmware = "target = \"esp32c6\"\n[profile]\npanic = \"abort\"";
-    let device = configure(firmware).unwrap();
+    let firmware = "target = \"firmware\"\n[profile]\npanic = \"abort\"";
+    let select = |mut package: Package| {
+        let terrane_compiler::BuildTarget::Firmware(target) = &mut package.target else {
+            panic!("expected a firmware package");
+        };
+        target
+            .select_board(terrane_compiler::firmware::Board::named("esp32c6").unwrap())
+            .unwrap();
+        package
+    };
+    let unbound = configure(firmware).unwrap();
+    assert!(
+        compile_package(&unbound).unwrap_err()[0]
+            .message
+            .contains("--board")
+    );
+    let device = select(unbound);
     let compiled = compile_package(&device).unwrap();
     syn::parse_file(&compiled.rust).unwrap();
     assert!(
@@ -347,7 +377,7 @@ fn firmware_rejects_host_runtime_and_invalid_profiles() {
         // 2^128 needs the adaptive runtime even when small `int` locals can use primitives.
         "namespace device\nfunction main;\n  value int = 340282366920938463463374607431768211456\n  rust\n    core::hint::black_box(value);\n",
     );
-    let failure = compile_package(&configure(firmware).unwrap()).unwrap_err();
+    let failure = compile_package(&select(configure(firmware).unwrap())).unwrap_err();
     assert_eq!(failure[0].code, "S2064");
     assert!(compile_package(&configure("target = \"host\"").unwrap()).is_ok());
 }

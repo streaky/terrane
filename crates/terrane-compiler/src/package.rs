@@ -98,7 +98,24 @@ pub enum BuildToolchain {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum BuildTarget {
     Host,
-    Firmware(crate::firmware::Board),
+    Firmware(crate::firmware::FirmwareTarget),
+}
+
+impl BuildTarget {
+    /// Host builds have no board; firmware must have a validated selection.
+    ///
+    /// # Errors
+    /// Returns a diagnostic if firmware is still unbound.
+    pub fn board(&self) -> Result<Option<&crate::firmware::Board>, &'static str> {
+        match self {
+            Self::Host => Ok(None),
+            Self::Firmware(target) => target
+                .board
+                .as_ref()
+                .map(Some)
+                .ok_or("firmware requires `--board <name-or-file.toml>`"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
@@ -1483,6 +1500,7 @@ fn parse_manifest(
                 | "executor"
                 | "rust-toolchain"
                 | "target"
+                | "required-pins"
                 | "profile"
                 | "testing"
                 | "namespaces"
@@ -1538,26 +1556,37 @@ fn parse_manifest(
             ArtifactKind::Executable
         }
     };
-    let target = match table.get("target") {
-        None => BuildTarget::Host,
-        Some(toml::Value::String(value)) if value == "host" => BuildTarget::Host,
-        Some(toml::Value::String(value)) => match crate::firmware::Board::named(value) {
-            Ok(board) => BuildTarget::Firmware(board),
-            Err(error) => {
+    let target = table
+        .get("target")
+        .map_or(Some("host"), toml::Value::as_str);
+    let target = match (target, table.get("required-pins")) {
+        (Some("host"), None) => BuildTarget::Host,
+        (Some("host"), Some(_)) => {
+            errors.push(manifest_error(
+                manifest_path,
+                text,
+                "`required-pins` requires `target = \"firmware\"`",
+                Some("required-pins"),
+            ));
+            BuildTarget::Host
+        }
+        (Some("firmware"), pins) => match crate::firmware::FirmwareTarget::parse(pins) {
+            Ok(target) => BuildTarget::Firmware(target),
+            Err(message) => {
                 errors.push(manifest_error(
                     manifest_path,
                     text,
-                    format!("invalid `target`: {error} or host"),
-                    Some("target"),
+                    message,
+                    Some("required-pins"),
                 ));
                 BuildTarget::Host
             }
         },
-        Some(_) => {
+        _ => {
             errors.push(manifest_error(
                 manifest_path,
                 text,
-                "`target` must be `host` or a firmware chip or board name",
+                "`target` must be `host` or `firmware`; select a board or chip with `--board`",
                 Some("target"),
             ));
             BuildTarget::Host

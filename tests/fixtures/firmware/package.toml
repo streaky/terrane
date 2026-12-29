@@ -1,5 +1,6 @@
 package = "firmware-probe"
-target = "waveshare-esp32-c6-dev-kit-n8"
+target = "firmware"
+required-pins = ["uart-tx", "uart-rx"]
 prelude = false
 
 [namespaces]
