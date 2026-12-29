@@ -333,11 +333,7 @@ impl Compilation {
             association.generated_start += declarations.len();
             association.generated_end += declarations.len();
         }
-        let header_end = entrypoint_file
-            .contents
-            .find('\n')
-            .expect("generated entrypoint has a metadata header")
-            + 1;
+        let header_end = self.rendered_rust.header.len();
         entrypoint_file
             .contents
             .insert_str(header_end, &declarations);
@@ -1060,13 +1056,52 @@ pub(crate) fn compile_analyzed_package(
     }
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
     let program = crate::checked_program::CheckedProgram::new(semantic);
+    if package.target == crate::BuildTarget::Esp32c6
+        && let Some(span) = program.requirements.standard_output
+    {
+        let origin = sources
+            .iter()
+            .find(|source| source.id() == span.file)
+            .expect("a resolved print call belongs to a compilation source");
+        return Err(CompilationFailure::new(
+            origin.clone(),
+            vec![
+                Diagnostic::error("S2064", "standard output is unavailable on esp32c6", span)
+                    .with_help(
+                        "use a board-specific output device such as a UART instead of `print`",
+                    ),
+            ],
+        ));
+    }
     let mut rust_ir = crate::lowering::lower(&program, options.debug_build.enabled())
         .map_err(|failure| lowering_failure(semantic, failure))?;
     bind_private_runtime_dependencies(&mut rust_ir, &mut rust_dependencies, false);
     emission_demand::select(package, semantic, options, &mut rust_ir);
     lowering.finish();
     let rendering = crate::compilation_progress::start("rendering Rust", &package.identity);
-    let rendered_rust = rust_ir.rendered();
+    let mut rendered_rust = rust_ir.rendered();
+    if package.target == crate::BuildTarget::Esp32c6 {
+        if rendered_rust.uses_vendored_support()
+            || !rust_ir.runtime.is_empty()
+            || rust_ir.requires_platform_support
+            || rust_ir.requires_async_runtime
+            || rust_ir.requires_blocking_runtime
+            || rust_ir.requires_runtime_sync
+            || !rust_dependencies.is_empty()
+        {
+            return Err(CompilationFailure::new(
+                source.clone(),
+                vec![Diagnostic::error(
+                    "S2064",
+                    "this program requires hosted runtime support unavailable on esp32c6",
+                    entry_span,
+                ).with_help("use synchronous, allocation-free code and fixed-width integers; arbitrary-precision arithmetic, checked failures, standard streams and async require the host runtime")],
+            ));
+        }
+        rendered_rust
+            .header
+            .push_str(include_str!("runtime/esp32c6.rs"));
+    }
     let standalone_file = rendered_rust.standalone_file("<stdout>");
     rendering.finish();
     if options.require_canonical_rust {

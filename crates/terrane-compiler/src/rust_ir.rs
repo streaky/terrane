@@ -178,7 +178,7 @@ pub struct RenderedFile {
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RenderedProgram {
-    version: std::borrow::Cow<'static, str>,
+    pub(crate) header: String,
     runtime_source_files: Vec<std::borrow::Cow<'static, str>>,
     support: RenderedFragment,
     standalone: RenderedFragment,
@@ -1138,15 +1138,16 @@ fn push_manifest_line<'a>(output: &mut String, label: &str, values: impl Iterato
 }
 
 impl RenderedProgram {
+    pub(crate) fn uses_vendored_support(&self) -> bool {
+        self.vendored_support != 0
+    }
+
     pub(crate) fn requires_regex_support(&self) -> bool {
         self.vendored_support & REGEX_SUPPORT_BIT != 0
     }
 
     pub(crate) fn standalone_file(&self, path: &str) -> RenderedFile {
-        let mut contents = format!(
-            "// Generated deterministically by Terrane {}.\n",
-            self.version
-        );
+        let mut contents = self.header.clone();
         let offset = contents.len();
         contents.push_str(&self.standalone.contents);
         RenderedFile {
@@ -1165,10 +1166,7 @@ impl RenderedProgram {
         }
     }
     pub(crate) fn review_file(&self) -> String {
-        let mut output = format!(
-            "// Generated deterministically by Terrane {}.\n",
-            self.version
-        );
+        let mut output = self.header.clone();
         push_manifest_line(&mut output, "Runtime support", self.runtime_source_files());
         self.push_vendored_support(&mut output);
         output.push_str(&self.review.contents);
@@ -1216,10 +1214,7 @@ impl RenderedProgram {
         support_name: &str,
     ) -> Vec<RenderedFile> {
         let support_is_empty = self.support.contents.is_empty();
-        let mut application = format!(
-            "// Generated deterministically by Terrane {}.\n",
-            self.version
-        );
+        let mut application = self.header.clone();
         if !support_is_empty {
             writeln!(application, "include!(\"{support_name}\");")
                 .expect("writing to a String cannot fail");
@@ -1379,7 +1374,10 @@ impl Program {
                 .map(std::borrow::Cow::Borrowed)
                 .collect(),
             vendored_support,
-            version: self.version.into(),
+            header: format!(
+                "// Generated deterministically by Terrane {}.\n",
+                self.version
+            ),
             standalone: RenderedFragment {
                 contents: standalone,
                 associations: standalone_associations,

@@ -21,6 +21,7 @@ fn package(prelude: bool, sources: &[(&str, &str)]) -> Package {
             CapabilityProfile::unrestricted(),
         ),
         build_toolchain: BuildToolchain::Pinned,
+        target: terrane_compiler::BuildTarget::Host,
         consumer_configs: Vec::new(),
         consumer_tools: std::collections::BTreeMap::new(),
         dependency_roots: std::collections::BTreeMap::new(),

@@ -95,6 +95,12 @@ pub enum BuildToolchain {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+pub enum BuildTarget {
+    Host,
+    Esp32c6,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum ArtifactKind {
     Executable,
     DynamicLibrary,
@@ -250,6 +256,7 @@ pub struct Package {
     pub purpose: PackagePurpose,
     pub testing: crate::testing::TestConfiguration,
     pub build_toolchain: BuildToolchain,
+    pub target: BuildTarget,
     pub units: Vec<SourceUnit>,
     pub rust_dependencies: Vec<RustDependency>,
     pub authored_rust_modules: Vec<AuthoredRustModule>,
@@ -351,6 +358,7 @@ impl Package {
                 CapabilityProfile::unrestricted(),
             ),
             build_toolchain: BuildToolchain::Pinned,
+            target: BuildTarget::Host,
             units: vec![SourceUnit {
                 relative_path,
                 source: SourceFile::new(0, path, text),
@@ -543,6 +551,7 @@ impl Package {
             purpose: PackagePurpose::Production,
             testing: manifest.testing,
             build_toolchain: manifest.build_toolchain,
+            target: manifest.target,
             units,
             rust_dependencies: manifest.rust_dependencies,
             authored_rust_modules,
@@ -662,6 +671,7 @@ fn load_package_unit_from_parsed(
         purpose: PackagePurpose::Production,
         testing: manifest.testing,
         build_toolchain: manifest.build_toolchain,
+        target: manifest.target,
         units,
         rust_dependencies: manifest.rust_dependencies,
         authored_rust_modules,
@@ -699,6 +709,12 @@ fn compose_package_dependencies(
         &mut identities,
         &mut stack,
     )?;
+    if package.target == BuildTarget::Esp32c6 && !package.rust_dependencies.is_empty() {
+        return Err(vec![PackageLoadError::unreadable(
+            manifest_path.to_path_buf(),
+            "the esp32c6 target does not support projected Rust dependencies, including those from libraries".to_owned(),
+        )]);
+    }
     if let Some(lease) = lease {
         // Share the graph's pins with its source snapshots, including overlays.
         for unit in &mut package.units {
@@ -730,6 +746,25 @@ fn validate_manifest_semantics(
     text: &str,
     manifest: &ParsedManifest,
 ) -> Result<(), Vec<PackageLoadError>> {
+    if manifest.target == BuildTarget::Esp32c6 {
+        let error = if manifest.artifact != ArtifactKind::Executable {
+            Some("the esp32c6 target requires an executable package")
+        } else if manifest.profile.panic != PanicProfile::Abort {
+            Some("the esp32c6 target requires `panic = \"abort\"` in [profile]")
+        } else if !manifest.profile.allows("build") {
+            Some("the esp32c6 hardware support requires the `build` capability")
+        } else {
+            None
+        };
+        if let Some(message) = error {
+            return Err(vec![manifest_error(
+                manifest_path,
+                text,
+                message,
+                Some("target"),
+            )]);
+        }
+    }
     if manifest.artifact == ArtifactKind::Library {
         let namespace_identity = format!("/{}", manifest.identity.trim_start_matches('/'));
         let prefix = format!("{namespace_identity}/");
@@ -1398,6 +1433,7 @@ struct ParsedManifest {
     artifact: ArtifactKind,
     reflection: ReflectionProfile,
     build_toolchain: BuildToolchain,
+    target: BuildTarget,
     executor: ExecutorProfile,
     profile: CapabilityProfile,
     testing: crate::testing::TestConfiguration,
@@ -1444,6 +1480,7 @@ fn parse_manifest(
                 | "reflection"
                 | "executor"
                 | "rust-toolchain"
+                | "target"
                 | "profile"
                 | "testing"
                 | "namespaces"
@@ -1497,6 +1534,20 @@ fn parse_manifest(
                 Some("artifact"),
             ));
             ArtifactKind::Executable
+        }
+    };
+    let target = match table.get("target") {
+        None => BuildTarget::Host,
+        Some(toml::Value::String(value)) if value == "host" => BuildTarget::Host,
+        Some(toml::Value::String(value)) if value == "esp32c6" => BuildTarget::Esp32c6,
+        Some(_) => {
+            errors.push(manifest_error(
+                manifest_path,
+                text,
+                "`target` must be either `host` or `esp32c6`",
+                Some("target"),
+            ));
+            BuildTarget::Host
         }
     };
     let prelude = match table.get("prelude") {
@@ -1603,6 +1654,7 @@ fn parse_manifest(
             reflection,
             artifact,
             build_toolchain,
+            target,
             executor,
             profile,
             namespace_roots,

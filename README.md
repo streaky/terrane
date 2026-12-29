@@ -6,7 +6,9 @@ Terrane is an experimental programming language for writing native software. You
 
 [Quick start](#quick-start) · [The Terrane Book](https://github.com/streaky/terrane-manual/tree/main/tutorial-book) · [Reference](https://github.com/streaky/terrane-manual/tree/main/reference) · [Language scoreboard](https://streaky.github.io/terrane/published/scoreboards/language.html)
 
-> **Experimental · Linux only · Build from source.** The language, CLI, and generated-code contracts are still evolving. There’s no finalized release distribution; Windows and macOS aren’t supported.
+> **Experimental · Linux host · Build from source.** The language, CLI, and generated-code contracts are still evolving. There’s no finalized release distribution; Windows and macOS aren’t supported.
+>
+> **ESP32-C6 experiment:** An executable package can opt into `target = "esp32c6"` for bare-metal RISC-V firmware. This is a synchronous, allocation-free subset, not the Linux runtime. `terrane build` only produces the ELF. `terrane build --flash <serial-device> <package>` **replaces firmware** using `espflash`; back up your board first. Ordinary Linux builds need no ESP tools or hardware.
 
 ## Quick start
 

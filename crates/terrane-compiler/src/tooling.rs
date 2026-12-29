@@ -2239,6 +2239,7 @@ fn snapshot_package(
         },
         testing: crate::testing::TestConfiguration::conventional(profile),
         build_toolchain: BuildToolchain::Pinned,
+        target: crate::BuildTarget::Host,
         units,
         rust_dependencies: Vec::new(),
         authored_rust_modules: Vec::new(),

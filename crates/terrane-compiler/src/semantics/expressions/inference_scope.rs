@@ -208,6 +208,7 @@ mod tests {
                 CapabilityProfile::unrestricted(),
             ),
             build_toolchain: BuildToolchain::Pinned,
+            target: crate::BuildTarget::Host,
             consumer_configs: Vec::new(),
             consumer_tools: BTreeMap::new(),
             dependency_roots: BTreeMap::new(),

@@ -378,6 +378,46 @@ fn check_reports_projected_native_macro_error_and_warning() {
 }
 
 #[test]
+fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
+    let package = TempPackage::new();
+    let executable = env!("CARGO_BIN_EXE_terrane");
+    let reject = |args: &[&str], message: &str| {
+        let output = Command::new(executable)
+            .args(args)
+            .arg(&package.0)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
+    };
+    reject(
+        &["build", "--flash", "/dev/null"],
+        "requires an esp32c6 package",
+    );
+    reject(&["build", "--flash", "--release"], "absolute serial device");
+    fs::write(
+        package.0.join("package.toml"),
+        "package = \"probe\"\ntarget = \"esp32c6\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
+    ).unwrap();
+    for command in ["run", "debug"] {
+        reject(&[command], "cannot execute on the host");
+    }
+    let check = Command::new(executable)
+        .arg("check")
+        .arg(&package.0)
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&check.stderr).contains("main.trn:4:3: error[S2064]"),
+        "{check:?}"
+    );
+    assert!(!check.status.success());
+}
+
+#[test]
 fn manifest_file_and_package_directory_use_the_shared_cli_pipeline() {
     let package = TempPackage::new();
     let executable = env!("CARGO_BIN_EXE_terrane");

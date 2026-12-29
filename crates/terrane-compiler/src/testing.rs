@@ -140,6 +140,13 @@ impl TestPackage {
     /// Returns package, manifest, containment, or source-read diagnostics.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, Vec<PackageLoadError>> {
         let package = Package::load_for_testing(path.as_ref())?;
+        if package.target != crate::BuildTarget::Host {
+            return Err(vec![test_load_error(
+                package.root.join(crate::MANIFEST_FILE_NAME),
+                "firmware cannot run as a host test executable; select a host [testing] suite"
+                    .to_owned(),
+            )]);
+        }
         let tier_packages = test_units(&package, None, &mut BTreeMap::new())?
             .into_iter()
             .map(|(tier, units)| {

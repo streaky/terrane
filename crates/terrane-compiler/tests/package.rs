@@ -309,6 +309,50 @@ fn manifest_can_explicitly_use_the_system_rust_toolchain() {
 }
 
 #[test]
+fn firmware_rejects_host_runtime_and_invalid_profiles() {
+    let package = TempPackage::new();
+    package.write("src/main.trn", "namespace device\nfunction main;\n");
+    let configure = |settings: &str| {
+        package.write(
+            "package.toml",
+            &format!("package = \"probe\"\n{settings}\n[namespaces]\ndevice = \"src\"\n"),
+        );
+        Package::load(&package.0)
+    };
+    for (settings, message) in [
+        ("target = \"esp32\"", "`target`"),
+        ("target = \"esp32c6\"", "panic"),
+        ("target = \"esp32c6\"\nartifact = \"library\"", "executable"),
+        (
+            "target = \"esp32c6\"\n[profile]\npanic = \"abort\"\ncapabilities = []",
+            "build",
+        ),
+    ] {
+        let errors = configure(settings).unwrap_err();
+        assert!(errors[0].diagnostic.message.contains(message), "{errors:?}");
+    }
+    let firmware = "target = \"esp32c6\"\n[profile]\npanic = \"abort\"";
+    let device = configure(firmware).unwrap();
+    let compiled = compile_package(&device).unwrap();
+    syn::parse_file(&compiled.rust).unwrap();
+    assert!(
+        TestPackage::load(&package.0).unwrap_err()[0]
+            .diagnostic
+            .message
+            .contains("host test")
+    );
+
+    package.write(
+        "src/main.trn",
+        // 2^128 needs the adaptive runtime even when small `int` locals can use primitives.
+        "namespace device\nfunction main;\n  value int = 340282366920938463463374607431768211456\n  rust\n    core::hint::black_box(value);\n",
+    );
+    let failure = compile_package(&configure(firmware).unwrap()).unwrap_err();
+    assert_eq!(failure[0].code, "S2064");
+    assert!(compile_package(&configure("target = \"host\"").unwrap()).is_ok());
+}
+
+#[test]
 fn manifest_can_select_a_dynamic_library_artifact() {
     let package = TempPackage::new();
     package.write(
