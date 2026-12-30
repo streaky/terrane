@@ -4920,7 +4920,7 @@ records the line count before and after.
   output belongs in the body of the commit that regenerates the goldens.
 - Goldens are regenerated in the same commit as the lowering change that caused them, never in a
   separate refresh commit, and that commit's body states the cause. The scoreboard-refresh commit
-  described in `docs/MEMORY.md` records the summarizer output for the branch.
+  described in `docs/memory/memory.md` records the summarizer output for the branch.
 
 #### Evidence and boundaries
 
