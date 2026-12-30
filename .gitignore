@@ -3,9 +3,9 @@
 docs/dump/
 docs/diagrams/
 
-# Local agent bootstrap and living project memory.
+# Local agent bootstrap and standalone project memory repository.
 AGENTS.md
-docs/MEMORY.md
+/docs/memory/
 
 # Rust and Terrane build artifacts
 /target/
