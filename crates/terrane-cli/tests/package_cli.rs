@@ -378,6 +378,113 @@ fn check_reports_projected_native_macro_error_and_warning() {
 }
 
 #[test]
+fn firmware_never_runs_as_a_host_binary_or_flashes_implicitly() {
+    let package = TempPackage::new();
+    let executable = env!("CARGO_BIN_EXE_terrane");
+    let reject = |args: &[&str], message: &str| {
+        let output = Command::new(executable)
+            .args(args)
+            .arg(&package.0)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
+    };
+    reject(
+        &["build", "--flash", "/dev/null"],
+        "requires a firmware package",
+    );
+    reject(&["build", "--flash", "--release"], "absolute serial device");
+    reject(
+        &["build", "--board", "esp32c3"],
+        "requires a firmware package",
+    );
+    reject(&["build", "--board", "--flash"], "requires a board name");
+    fs::write(
+        package.0.join("package.toml"),
+        "package = \"probe\"\ntarget = \"firmware\"\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
+    ).unwrap();
+    for command in ["run", "debug"] {
+        reject(&[command], "cannot execute on the host");
+    }
+    reject(&["run", "--board", "esp32h2"], "usage:");
+    for command in ["check", "rust", "build"] {
+        reject(&[command], "firmware requires `--board");
+    }
+    reject(
+        &["build", "--flash", "/dev/null"],
+        "firmware requires `--board",
+    );
+    reject(
+        &["build", "--board", "esp32c3", "--board", "esp32h2"],
+        "usage:",
+    );
+    let check = Command::new(executable)
+        .args(["check", "--board", "esp32c6"])
+        .arg(&package.0)
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&check.stderr).contains("main.trn:4:3: error[S2064]"),
+        "{check:?}"
+    );
+    assert!(!check.status.success());
+}
+
+#[test]
+fn firmware_board_selection_is_required_scoped_and_reloaded() {
+    let package = TempPackage::new();
+    fs::write(
+        package.0.join("package.toml"),
+        "package = \"probe\"\ntarget = \"firmware\"\nrequired-pins = [\"rgb\"]\n[profile]\npanic = \"abort\"\n[namespaces]\n\"cli/app\" = \"app\"\n",
+    ).unwrap();
+    fs::write(
+        package.0.join("app/main.trn"),
+        "namespace cli/app\nfunction main;\n",
+    )
+    .unwrap();
+    let inspect = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .current_dir(&package.0)
+            .args(["rust", "--require-canonical-rust"])
+            .args(args)
+            .arg(".")
+            .output()
+            .unwrap()
+    };
+    let target = |args: &[&str]| {
+        let output = inspect(args);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let named = ["--board", "waveshare-esp32-c6-dev-kit-n8"];
+    let original = target(&named);
+    assert!(original.contains("esp32c6 (riscv32imac-unknown-none-elf)"));
+    let local = ["--board", "device.toml"];
+    let file = package.0.join("device.toml");
+    fs::write(&file, "chip = 'esp32c3'\n[pins]\nrgb = 8\n").unwrap();
+    let c3 = target(&local);
+    assert!(c3.contains("esp32c3 (riscv32imc-unknown-none-elf)"));
+    fs::write(&file, "chip = 'esp32c3'\n[pins]\nrgb = 9\n").unwrap();
+    assert_ne!(target(&local), c3);
+    fs::write(&file, "chip = 'esp32h2'\n[pins]\nrgb = 18\n").unwrap();
+    let invalid = inspect(&local);
+    assert_eq!(invalid.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("GPIO18"));
+    fs::write(&file, "chip = 'esp32c6'\n[pins]\nuart-tx = 16\n").unwrap();
+    for args in [&local, &["--board", "esp32c6"]] {
+        let missing = inspect(args);
+        assert_eq!(missing.status.code(), Some(3));
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("missing required pins: rgb"));
+    }
+    assert_eq!(inspect(&[]).status.code(), Some(2));
+    assert_eq!(target(&named), original);
+}
+
+#[test]
 fn manifest_file_and_package_directory_use_the_shared_cli_pipeline() {
     let package = TempPackage::new();
     let executable = env!("CARGO_BIN_EXE_terrane");

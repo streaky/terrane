@@ -50,6 +50,7 @@ impl UnsafeCodePolicy {
 #[derive(Clone, Copy)]
 pub enum GeneratedCrateRole {
     Application,
+    Firmware(crate::firmware::EspChip),
     Inspection,
     UnitTest,
     IntegrationTest,
@@ -62,6 +63,7 @@ impl GeneratedCrateRole {
     pub const fn directory(self) -> &'static str {
         match self {
             Self::Application => "application",
+            Self::Firmware(chip) => chip.name(),
             Self::Inspection => "application-debug",
             Self::UnitTest => "test-unit",
             Self::IntegrationTest => "test-integration",
@@ -95,6 +97,11 @@ impl GeneratedCrateRole {
     pub const fn cargo_name(self) -> &'static str {
         match self {
             Self::Application => "terrane_program_application",
+            Self::Firmware(chip) => match chip {
+                crate::firmware::EspChip::Esp32c3 => "terrane_firmware_esp32c3",
+                crate::firmware::EspChip::Esp32c6 => "terrane_firmware_esp32c6",
+                crate::firmware::EspChip::Esp32h2 => "terrane_firmware_esp32h2",
+            },
             Self::Inspection => "terrane_program_application_debug",
             Self::UnitTest => "terrane_program_test_unit",
             Self::IntegrationTest => "terrane_program_test_integration",
@@ -125,21 +132,36 @@ pub struct GeneratedCrateOptions {
 }
 
 fn base_generated_manifest(unsafe_code: UnsafeCodePolicy, role: GeneratedCrateRole) -> String {
-    format!(
+    let mut manifest = format!(
         "[package]\nname = {:?}\nversion = \"0.0.0\"\nedition = \"2024\"\nrust-version = {:?}\n\n\
          [package.metadata.terrane]\nunicode-data-version = {:?}\n\n\
          [lints.rust]\nunsafe_code = {:?}\n\n\
-         [dependencies]\nterrane-int-support = {{ path = \"support/terrane-int-support\" }}\n\
-         terrane-collection-support = {{ path = \"support/terrane-collection-support\" }}\n\
-         terrane-scalar-support = {{ path = \"support/terrane-scalar-support\" }}\n\
-         terrane-string-support = {{ path = \"support/terrane-string-support\" }}\n\
-         terrane-document-support = {{ path = \"support/terrane-document-support\" }}\n\
-         terrane-stream-abi = {{ path = \"support/terrane-stream-abi\" }}\n",
+         [dependencies]\n",
         role.cargo_name(),
         crate::BUILD_TOOLCHAIN,
         crate::UNICODE_DATA_VERSION,
         unsafe_code.lint_level()
-    )
+    );
+    if let GeneratedCrateRole::Firmware(chip) = role {
+        let feature = chip.name();
+        writeln!(
+            manifest,
+            "esp-hal = {{ version = \"=1.3.0\", features = [\"{feature}\", \"unstable\"] }}\n\
+             esp-bootloader-esp-idf = {{ version = \"=0.7.0\", features = [\"{feature}\"] }}\n\
+             critical-section = \"=1.2.0\""
+        )
+        .expect("writing to a string cannot fail");
+    } else {
+        manifest.push_str(
+            "terrane-int-support = { path = \"support/terrane-int-support\" }\n\
+             terrane-collection-support = { path = \"support/terrane-collection-support\" }\n\
+             terrane-scalar-support = { path = \"support/terrane-scalar-support\" }\n\
+             terrane-string-support = { path = \"support/terrane-string-support\" }\n\
+             terrane-document-support = { path = \"support/terrane-document-support\" }\n\
+             terrane-stream-abi = { path = \"support/terrane-stream-abi\" }\n",
+        );
+    }
+    manifest
 }
 
 // Distinguish only the root crate: salting RUSTFLAGS would also invalidate
@@ -269,7 +291,13 @@ pub fn write_generated_crate(
         manifest.push_str("\n[lib]\ncrate-type = [\"cdylib\"]\n");
     }
     append_workspace_feature(&mut manifest, directory)?;
-    append_build_profiles(&mut manifest, options.panic);
+    if matches!(options.role, GeneratedCrateRole::Firmware(_)) {
+        manifest.push_str(
+            "\n[profile.release]\npanic = \"abort\"\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\n",
+        );
+    } else {
+        append_build_profiles(&mut manifest, options.panic);
+    }
     manifest.push_str("\n[workspace]\n");
     write_if_changed(&directory.join("Cargo.toml"), manifest.as_bytes()).map_err(|error| {
         NativeBuildError::backend(format!("cannot write generated manifest: {error}"))
@@ -288,9 +316,11 @@ pub fn write_generated_crate(
             NativeBuildError::backend(format!("cannot remove generated toolchain pin: {error}"))
         })?;
     }
-    write_generated_support(directory, options).map_err(|error| {
-        NativeBuildError::backend(format!("cannot write generated runtime support: {error}"))
-    })?;
+    if !matches!(options.role, GeneratedCrateRole::Firmware(_)) {
+        write_generated_support(directory, options).map_err(|error| {
+            NativeBuildError::backend(format!("cannot write generated runtime support: {error}"))
+        })?;
+    }
     for rust_file in rust_files {
         let path = directory.join(&rust_file.path);
         if let Some(parent) = path.parent() {

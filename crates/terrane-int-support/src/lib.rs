@@ -488,29 +488,21 @@ impl Not for Int {
     }
 }
 
-/// The four explicit overflow policies shared by every fixed-width integer.
+/// Fixed-width arithmetic policies that require runtime support.
 pub trait FixedWidthArithmetic: Sized + Copy {
     fn checked_addition(self, rhs: Self) -> Option<Self>;
-    #[must_use]
-    fn wrapping_addition(self, rhs: Self) -> Self;
     #[must_use]
     fn saturating_addition(self, rhs: Self) -> Self;
     fn overflowing_addition(self, rhs: Self) -> (Self, bool);
     fn checked_subtraction(self, rhs: Self) -> Option<Self>;
     #[must_use]
-    fn wrapping_subtraction(self, rhs: Self) -> Self;
-    #[must_use]
     fn saturating_subtraction(self, rhs: Self) -> Self;
     fn overflowing_subtraction(self, rhs: Self) -> (Self, bool);
     fn checked_multiplication(self, rhs: Self) -> Option<Self>;
     #[must_use]
-    fn wrapping_multiplication(self, rhs: Self) -> Self;
-    #[must_use]
     fn saturating_multiplication(self, rhs: Self) -> Self;
     fn overflowing_multiplication(self, rhs: Self) -> (Self, bool);
     fn checked_negation(self) -> Option<Self>;
-    #[must_use]
-    fn wrapping_negation(self) -> Self;
     #[must_use]
     fn saturating_negation(self) -> Self;
     fn overflowing_negation(self) -> (Self, bool);
@@ -556,21 +548,17 @@ macro_rules! fixed_width_arithmetic {
         impl FixedWidthArithmetic for $type {
             #[inline]
             fn checked_addition(self, rhs: Self) -> Option<Self> { self.checked_add(rhs) }
-            fn wrapping_addition(self, rhs: Self) -> Self { self.wrapping_add(rhs) }
             fn saturating_addition(self, rhs: Self) -> Self { self.saturating_add(rhs) }
             fn overflowing_addition(self, rhs: Self) -> (Self, bool) { self.overflowing_add(rhs) }
             #[inline]
             fn checked_subtraction(self, rhs: Self) -> Option<Self> { self.checked_sub(rhs) }
-            fn wrapping_subtraction(self, rhs: Self) -> Self { self.wrapping_sub(rhs) }
             fn saturating_subtraction(self, rhs: Self) -> Self { self.saturating_sub(rhs) }
             fn overflowing_subtraction(self, rhs: Self) -> (Self, bool) { self.overflowing_sub(rhs) }
             #[inline]
             fn checked_multiplication(self, rhs: Self) -> Option<Self> { self.checked_mul(rhs) }
-            fn wrapping_multiplication(self, rhs: Self) -> Self { self.wrapping_mul(rhs) }
             fn saturating_multiplication(self, rhs: Self) -> Self { self.saturating_mul(rhs) }
             fn overflowing_multiplication(self, rhs: Self) -> (Self, bool) { self.overflowing_mul(rhs) }
             fn checked_negation(self) -> Option<Self> { self.checked_neg() }
-            fn wrapping_negation(self) -> Self { self.wrapping_neg() }
             fn saturating_negation(self) -> Self {
                 self.checked_neg().unwrap_or(if <$type>::MIN == 0 {
                     <$type>::MIN
@@ -737,14 +725,11 @@ pub fn fixed_shift_right<T: FixedWidthArithmetic>(
 }
 macro_rules! fixed_policy_helpers {
     (
-        $checked:ident, $wrap:ident, $saturate:ident, $overflowing:ident,
-        $checked_method:ident, $wrap_method:ident, $saturate_method:ident, $overflowing_method:ident
+        $checked:ident, $saturate:ident, $overflowing:ident,
+        $checked_method:ident, $saturate_method:ident, $overflowing_method:ident
     ) => {
         pub fn $checked<T: FixedWidthArithmetic>(left: T, right: T) -> Option<T> {
             left.$checked_method(right)
-        }
-        pub fn $wrap<T: FixedWidthArithmetic>(left: T, right: T) -> T {
-            left.$wrap_method(right)
         }
         pub fn $saturate<T: FixedWidthArithmetic>(left: T, right: T) -> T {
             left.$saturate_method(right)
@@ -758,31 +743,25 @@ macro_rules! fixed_policy_helpers {
 
 fixed_policy_helpers!(
     fixed_addition_checked,
-    fixed_addition_wrap,
     fixed_addition_saturate,
     fixed_addition_overflowing,
     checked_addition,
-    wrapping_addition,
     saturating_addition,
     overflowing_addition
 );
 fixed_policy_helpers!(
     fixed_subtraction_checked,
-    fixed_subtraction_wrap,
     fixed_subtraction_saturate,
     fixed_subtraction_overflowing,
     checked_subtraction,
-    wrapping_subtraction,
     saturating_subtraction,
     overflowing_subtraction
 );
 fixed_policy_helpers!(
     fixed_multiplication_checked,
-    fixed_multiplication_wrap,
     fixed_multiplication_saturate,
     fixed_multiplication_overflowing,
     checked_multiplication,
-    wrapping_multiplication,
     saturating_multiplication,
     overflowing_multiplication
 );
@@ -889,9 +868,6 @@ pub fn fixed_negation<T: FixedWidthArithmetic>(value: T) -> Result<T, Arithmetic
 }
 pub fn fixed_negation_checked<T: FixedWidthArithmetic>(value: T) -> Option<T> {
     value.checked_negation()
-}
-pub fn fixed_negation_wrap<T: FixedWidthArithmetic>(value: T) -> T {
-    value.wrapping_negation()
 }
 pub fn fixed_negation_saturate<T: FixedWidthArithmetic>(value: T) -> T {
     value.saturating_negation()

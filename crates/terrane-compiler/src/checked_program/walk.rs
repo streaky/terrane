@@ -23,6 +23,7 @@ pub(crate) struct TypedDocumentOperations {
 #[derive(Default)]
 pub(crate) struct RuntimeRequirements {
     pub(crate) process_signals: bool,
+    pub(crate) standard_output: Option<Span>,
     pub(crate) simple_standard_streams: bool,
     pub(crate) structured_errors: bool,
     pub(crate) builtin_error_types: bool,
@@ -215,6 +216,7 @@ impl DemandWalk<'_> {
         let check_advanced_streams = self.scan_advanced_names && !*self.needs_advanced_streams;
         let check_call = direct_callee
             && !(self.requirements.task_scope
+                && self.requirements.standard_output.is_some()
                 && self.requirements.structured_errors
                 && self.requirements.log_error
                 && self.requirements.typed_documents.decode
@@ -235,6 +237,12 @@ impl DemandWalk<'_> {
             *self.needs_advanced_streams = is_advanced_symbol(symbol.compiler_identity());
         }
         if check_call {
+            // Direct print calls lower to println! without a vendored runtime dependency.
+            if self.requirements.standard_output.is_none()
+                && symbol.compiler_identity() == "/core/output::print"
+            {
+                self.requirements.standard_output = Some(node.span);
+            }
             match symbol.identity.as_str() {
                 "/core/async::task-scope" | "/core/async::task-group" => {
                     self.requirements.task_scope = true;

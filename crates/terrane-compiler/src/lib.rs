@@ -13,6 +13,7 @@ mod consumers;
 pub mod debugging;
 pub mod diagnostic;
 mod execution;
+pub mod firmware;
 pub mod highlight;
 mod invocation;
 pub mod lexer;
@@ -52,8 +53,8 @@ pub use compiler::{
 pub use diagnostic::{Diagnostic, Severity};
 pub use invocation::InvocationMode;
 pub use package::{
-    ArtifactKind, AuthoredRustModule, BuildToolchain, CapabilityProfile, ConsumerConfig,
-    ConsumerExecutable, ConsumerSelection, ConsumerToolExport, ExecutorProfile,
+    ArtifactKind, AuthoredRustModule, BuildTarget, BuildToolchain, CapabilityProfile,
+    ConsumerConfig, ConsumerExecutable, ConsumerSelection, ConsumerToolExport, ExecutorProfile,
     IMPLICIT_PACKAGE_ID, MANIFEST_FILE_NAME, Package, PackageLoadError, PackagePurpose,
     PanicProfile, ReflectionProfile, RustDependency, SourceRole, SourceUnit, TerraneDependency,
     TerraneDependencySource, archive_library_metadata, archive_source_tree_hash,

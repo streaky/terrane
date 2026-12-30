@@ -33,6 +33,10 @@ fn collect_compiler_inputs(directory: &Path, paths: &mut Vec<PathBuf>) -> io::Re
             collect_compiler_inputs(&path, paths)?;
         } else if path.extension().is_some_and(|extension| extension == "rs")
             || path.file_name().is_some_and(|name| name == "Cargo.toml")
+            || (directory.ends_with("terrane-compiler/src/boards")
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "toml"))
         {
             paths.push(path);
         }
@@ -77,6 +81,16 @@ mod tests {
 
         let original = compiler_input_fingerprint(&root).unwrap();
         fs::write(root.join("docs/guide.md"), "second\n").unwrap();
+        assert_eq!(compiler_input_fingerprint(&root).unwrap(), original);
+        let boards = root.join("crates/terrane-compiler/src/boards");
+        fs::create_dir_all(&boards).unwrap();
+        let board = boards.join("example.toml");
+        fs::write(&board, "chip = 'esp32c6'\n[pins]\nrgb = 8\n").unwrap();
+        let added = compiler_input_fingerprint(&root).unwrap();
+        assert_ne!(added, original);
+        fs::write(&board, "chip = 'esp32c6'\n[pins]\nrgb = 9\n").unwrap();
+        assert_ne!(compiler_input_fingerprint(&root).unwrap(), added);
+        fs::remove_file(board).unwrap();
         assert_eq!(compiler_input_fingerprint(&root).unwrap(), original);
         fs::write(
             root.join("crates/example/src/lib.rs"),

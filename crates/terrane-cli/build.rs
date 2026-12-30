@@ -8,6 +8,8 @@ use std::process::Command;
 fn main() {
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.parent().and_then(|path| path.parent()).unwrap();
+    // The file list alone would miss a newly contributed board.
+    watch(&root.join("crates/terrane-compiler/src/boards"));
     if let Ok(paths) = compiler_input_paths(root) {
         for path in paths {
             println!("cargo:rerun-if-changed={}", path.display());

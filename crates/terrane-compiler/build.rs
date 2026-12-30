@@ -1,4 +1,5 @@
 use std::env;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -81,15 +82,30 @@ fn main() {
         }
     }
     files.sort();
+    // Use the same sorted, tracked inputs for discovery and compiler identity.
+    let boards = manifest.join("src/boards");
+    let mut index = String::from("&[\n");
     let mut hash = Sha256::new();
     for path in files {
         let name = path.strip_prefix(workspace).unwrap().to_string_lossy();
         let content = fs::read(&path).expect("compiler input file is readable");
+        if path.parent() == Some(&boards) && path.extension().is_some_and(|ext| ext == "toml") {
+            let id = path
+                .file_stem()
+                .unwrap()
+                .to_str()
+                .expect("UTF-8 board name");
+            let text = std::str::from_utf8(&content).expect("UTF-8 board description");
+            writeln!(index, "    ({id:?}, {text:?}),").unwrap();
+        }
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name.as_bytes());
         hash.update((content.len() as u64).to_le_bytes());
         hash.update(content);
     }
+    index.push_str("]\n");
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("boards.rs");
+    fs::write(output, index).expect("cannot embed board descriptions");
     for name in ["TARGET", "PROFILE", "CARGO_ENCODED_RUSTFLAGS"] {
         println!("cargo:rerun-if-env-changed={name}");
         hash.update(name.as_bytes());

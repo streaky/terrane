@@ -1045,8 +1045,10 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
     let minimum: i8;
     let div_overflow: terrane_int_support::OverflowResult<i8>;
     let rem_overflow: terrane_int_support::OverflowResult<i8>;
+    let maximum: i8;
+    let zero: u8;
     small = 120;
-    wrapped = terrane_int_support::fixed_addition_wrap(small, 10);
+    wrapped = i8::wrapping_add(small, 10);
     println!("{}", terrane_scalar_support::scalar_text(&wrapped));
     overflowed = terrane_int_support::fixed_addition_overflowing(small, 10);
     println!(
@@ -1116,9 +1118,7 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
         10))
     );
     println!(
-        "{}{}",
-        terrane_scalar_support::scalar_text(&terrane_int_support::fixed_subtraction_wrap(small,
-        - 20)),
+        "{}{}", terrane_scalar_support::scalar_text(&i8::wrapping_sub(small, - 20)),
         terrane_scalar_support::scalar_text(&terrane_int_support::fixed_subtraction_saturate(small,
         - 20))
     );
@@ -1130,9 +1130,7 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
         - 20).is_none())
     );
     println!(
-        "{}{}",
-        terrane_scalar_support::scalar_text(&terrane_int_support::fixed_multiplication_wrap(small,
-        2)),
+        "{}{}", terrane_scalar_support::scalar_text(&i8::wrapping_mul(small, 2)),
         terrane_scalar_support::scalar_text(&terrane_int_support::fixed_multiplication_checked(small,
         2).is_none())
     );
@@ -1203,6 +1201,20 @@ fn test_scenario_terrane_bounded_arithmetic_families() {
         .modulo(&terrane_int_support::Int::from(- 3_i128))
         .expect("proved infallible integer arithmetic"))
     );
+    maximum = 127;
+    zero = 0;
+    println!(
+        "{}{}{}", terrane_scalar_support::scalar_text(&i8::wrapping_add(maximum, 1)),
+        terrane_scalar_support::scalar_text(&i8::wrapping_neg(minimum)),
+        terrane_scalar_support::scalar_text(&u8::wrapping_sub(zero, 1))
+    );
+    {
+        let _ = i8::wrapping_add(maximum, marked_operand());
+    };
+}
+fn marked_operand() -> i8 {
+    println!("{}", String::from("operand evaluated"));
+    return 1;
 }
 // Source: tests/integration/bounded-class-field-capture/case.trn
 // Namespace: bounded-class-field-capture

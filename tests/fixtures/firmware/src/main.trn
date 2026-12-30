@@ -1,0 +1,16 @@
+namespace firmware-probe
+
+# Send a heartbeat on the board's UART0 pins at 115200 8N1.
+function main;
+    rust
+        use core::fmt::Write;
+        use esp_hal::uart::{Config, Uart};
+        let p = esp_hal::init(esp_hal::Config::default());
+        let mut uart = Uart::new(p.UART0, Config::default()).unwrap()
+            .with_tx(terrane_pin!(p, "uart-tx"))
+            .with_rx(terrane_pin!(p, "uart-rx"));
+        let delay = esp_hal::delay::Delay::new();
+        loop {
+            writeln!(uart, "Terrane {} ready\r", esp_hal::chip!()).unwrap();
+            delay.delay_millis(1000);
+        }

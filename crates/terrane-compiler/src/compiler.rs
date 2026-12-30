@@ -333,11 +333,7 @@ impl Compilation {
             association.generated_start += declarations.len();
             association.generated_end += declarations.len();
         }
-        let header_end = entrypoint_file
-            .contents
-            .find('\n')
-            .expect("generated entrypoint has a metadata header")
-            + 1;
+        let header_end = self.rendered_rust.header.len();
         entrypoint_file
             .contents
             .insert_str(header_end, &declarations);
@@ -1053,6 +1049,12 @@ pub(crate) fn compile_analyzed_package(
 ) -> Result<Compilation, CompilationFailure> {
     let lowering = crate::compilation_progress::start("lowering to Rust", &package.identity);
     let (source, entry_span) = package_entry(semantic, package)?;
+    let board = package.target.board().map_err(|message| {
+        CompilationFailure::new(
+            source.clone(),
+            vec![Diagnostic::error("S2064", message, entry_span)],
+        )
+    })?;
     let sources = compilation_sources(semantic, package);
     let mut warnings = collect_warnings(package, semantic, options);
     if package.artifact == crate::package::ArtifactKind::Library {
@@ -1060,13 +1062,50 @@ pub(crate) fn compile_analyzed_package(
     }
     let mut rust_dependencies = compilation_rust_dependencies(package, &semantic.projection);
     let program = crate::checked_program::CheckedProgram::new(semantic);
+    if board.is_some()
+        && let Some(span) = program.requirements.standard_output
+    {
+        let origin = sources
+            .iter()
+            .find(|source| source.id() == span.file)
+            .expect("a resolved print call belongs to a compilation source");
+        return Err(CompilationFailure::new(
+            origin.clone(),
+            vec![
+                Diagnostic::error("S2064", "standard output is unavailable in firmware", span)
+                    .with_help(
+                        "use a board-specific output device such as a UART instead of `print`",
+                    ),
+            ],
+        ));
+    }
     let mut rust_ir = crate::lowering::lower(&program, options.debug_build.enabled())
         .map_err(|failure| lowering_failure(semantic, failure))?;
     bind_private_runtime_dependencies(&mut rust_ir, &mut rust_dependencies, false);
     emission_demand::select(package, semantic, options, &mut rust_ir);
     lowering.finish();
     let rendering = crate::compilation_progress::start("rendering Rust", &package.identity);
-    let rendered_rust = rust_ir.rendered();
+    let mut rendered_rust = rust_ir.rendered();
+    if let Some(board) = board {
+        if rendered_rust.uses_vendored_support()
+            || !rust_ir.runtime.is_empty()
+            || rust_ir.requires_platform_support
+            || rust_ir.requires_async_runtime
+            || rust_ir.requires_blocking_runtime
+            || rust_ir.requires_runtime_sync
+            || !rust_dependencies.is_empty()
+        {
+            return Err(CompilationFailure::new(
+                source.clone(),
+                vec![Diagnostic::error(
+                    "S2064",
+                    "this program requires hosted runtime support unavailable in firmware",
+                    entry_span,
+                ).with_help("use synchronous, allocation-free code and fixed-width integers; arbitrary-precision arithmetic, checked failures, standard streams and async require the host runtime")],
+            ));
+        }
+        board.append_startup(&mut rendered_rust.header);
+    }
     let standalone_file = rendered_rust.standalone_file("<stdout>");
     rendering.finish();
     if options.require_canonical_rust {

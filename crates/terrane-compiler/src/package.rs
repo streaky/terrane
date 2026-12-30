@@ -18,16 +18,17 @@ pub const IMPLICIT_PACKAGE_ID: &str = "single-file";
 #[must_use]
 pub fn dependency_identity_parts(identity: &str) -> Option<(&str, &str)> {
     let (owner, package) = identity.split_once('/')?;
-    let valid = |part: &str| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-            && !part.starts_with('-')
-            && !part.ends_with('-')
-            && !part.contains("--")
-    };
-    (valid(owner) && valid(package) && !package.contains('/')).then_some((owner, package))
+    (is_kebab_segment(owner) && is_kebab_segment(package)).then_some((owner, package))
+}
+
+pub(crate) fn is_kebab_segment(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !part.starts_with('-')
+        && !part.ends_with('-')
+        && !part.contains("--")
 }
 
 pub(crate) fn dependency_mount_path(identity: &str) -> PathBuf {
@@ -92,6 +93,29 @@ pub enum PanicProfile {
 pub enum BuildToolchain {
     Pinned,
     System,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub enum BuildTarget {
+    Host,
+    Firmware(crate::firmware::FirmwareTarget),
+}
+
+impl BuildTarget {
+    /// Host builds have no board; firmware must have a validated selection.
+    ///
+    /// # Errors
+    /// Returns a diagnostic if firmware is still unbound.
+    pub fn board(&self) -> Result<Option<&crate::firmware::Board>, &'static str> {
+        match self {
+            Self::Host => Ok(None),
+            Self::Firmware(target) => target
+                .board
+                .as_ref()
+                .map(Some)
+                .ok_or("firmware requires `--board <name-or-file.toml>`"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
@@ -250,6 +274,7 @@ pub struct Package {
     pub purpose: PackagePurpose,
     pub testing: crate::testing::TestConfiguration,
     pub build_toolchain: BuildToolchain,
+    pub target: BuildTarget,
     pub units: Vec<SourceUnit>,
     pub rust_dependencies: Vec<RustDependency>,
     pub authored_rust_modules: Vec<AuthoredRustModule>,
@@ -351,6 +376,7 @@ impl Package {
                 CapabilityProfile::unrestricted(),
             ),
             build_toolchain: BuildToolchain::Pinned,
+            target: BuildTarget::Host,
             units: vec![SourceUnit {
                 relative_path,
                 source: SourceFile::new(0, path, text),
@@ -543,6 +569,7 @@ impl Package {
             purpose: PackagePurpose::Production,
             testing: manifest.testing,
             build_toolchain: manifest.build_toolchain,
+            target: manifest.target,
             units,
             rust_dependencies: manifest.rust_dependencies,
             authored_rust_modules,
@@ -662,6 +689,7 @@ fn load_package_unit_from_parsed(
         purpose: PackagePurpose::Production,
         testing: manifest.testing,
         build_toolchain: manifest.build_toolchain,
+        target: manifest.target,
         units,
         rust_dependencies: manifest.rust_dependencies,
         authored_rust_modules,
@@ -699,6 +727,13 @@ fn compose_package_dependencies(
         &mut identities,
         &mut stack,
     )?;
+    if package.target != BuildTarget::Host && !package.rust_dependencies.is_empty() {
+        return Err(vec![PackageLoadError::unreadable(
+            manifest_path.to_path_buf(),
+            "firmware does not support projected Rust dependencies, including those from libraries"
+                .to_owned(),
+        )]);
+    }
     if let Some(lease) = lease {
         // Share the graph's pins with its source snapshots, including overlays.
         for unit in &mut package.units {
@@ -730,6 +765,25 @@ fn validate_manifest_semantics(
     text: &str,
     manifest: &ParsedManifest,
 ) -> Result<(), Vec<PackageLoadError>> {
+    if manifest.target != BuildTarget::Host {
+        let error = if manifest.artifact != ArtifactKind::Executable {
+            Some("firmware requires an executable package")
+        } else if manifest.profile.panic != PanicProfile::Abort {
+            Some("firmware requires `panic = \"abort\"` in [profile]")
+        } else if !manifest.profile.allows("build") {
+            Some("firmware hardware support requires the `build` capability")
+        } else {
+            None
+        };
+        if let Some(message) = error {
+            return Err(vec![manifest_error(
+                manifest_path,
+                text,
+                message,
+                Some("target"),
+            )]);
+        }
+    }
     if manifest.artifact == ArtifactKind::Library {
         let namespace_identity = format!("/{}", manifest.identity.trim_start_matches('/'));
         let prefix = format!("{namespace_identity}/");
@@ -1398,6 +1452,7 @@ struct ParsedManifest {
     artifact: ArtifactKind,
     reflection: ReflectionProfile,
     build_toolchain: BuildToolchain,
+    target: BuildTarget,
     executor: ExecutorProfile,
     profile: CapabilityProfile,
     testing: crate::testing::TestConfiguration,
@@ -1444,6 +1499,8 @@ fn parse_manifest(
                 | "reflection"
                 | "executor"
                 | "rust-toolchain"
+                | "target"
+                | "required-pins"
                 | "profile"
                 | "testing"
                 | "namespaces"
@@ -1497,6 +1554,42 @@ fn parse_manifest(
                 Some("artifact"),
             ));
             ArtifactKind::Executable
+        }
+    };
+    let target = table
+        .get("target")
+        .map_or(Some("host"), toml::Value::as_str);
+    let target = match (target, table.get("required-pins")) {
+        (Some("host"), None) => BuildTarget::Host,
+        (Some("host"), Some(_)) => {
+            errors.push(manifest_error(
+                manifest_path,
+                text,
+                "`required-pins` requires `target = \"firmware\"`",
+                Some("required-pins"),
+            ));
+            BuildTarget::Host
+        }
+        (Some("firmware"), pins) => match crate::firmware::FirmwareTarget::parse(pins) {
+            Ok(target) => BuildTarget::Firmware(target),
+            Err(message) => {
+                errors.push(manifest_error(
+                    manifest_path,
+                    text,
+                    message,
+                    Some("required-pins"),
+                ));
+                BuildTarget::Host
+            }
+        },
+        _ => {
+            errors.push(manifest_error(
+                manifest_path,
+                text,
+                "`target` must be `host` or `firmware`; select a board or chip with `--board`",
+                Some("target"),
+            ));
+            BuildTarget::Host
         }
     };
     let prelude = match table.get("prelude") {
@@ -1603,6 +1696,7 @@ fn parse_manifest(
             reflection,
             artifact,
             build_toolchain,
+            target,
             executor,
             profile,
             namespace_roots,

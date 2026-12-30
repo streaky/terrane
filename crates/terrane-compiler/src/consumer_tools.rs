@@ -331,6 +331,12 @@ fn load_buildable_package(
             format!("consumer tool `{dependency}::{tool}` must be an executable package"),
         ));
     }
+    if package.target != crate::BuildTarget::Host {
+        return Err(failure(
+            owner,
+            format!("consumer tool `{dependency}::{tool}` must target the host"),
+        ));
+    }
     Ok(package)
 }
 

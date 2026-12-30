@@ -1,0 +1,11 @@
+package = "firmware-probe"
+target = "firmware"
+required-pins = ["uart-tx", "uart-rx"]
+prelude = false
+
+[namespaces]
+firmware-probe = "src"
+
+[profile]
+capabilities = ["build"]
+panic = "abort"
