@@ -9,6 +9,9 @@ pub(crate) struct DependencySnapshot {
     pub(crate) lock: String,
     pub(crate) local_manifests: BTreeSet<LocalManifest>,
     pub(crate) build_identity: String,
+    /// Base Cargo inputs when adding direct owner aliases left all dependencies intact.
+    /// Otherwise only the final, fully bound build is compatible.
+    pub(crate) shared_probe_inputs: Option<String>,
 }
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]

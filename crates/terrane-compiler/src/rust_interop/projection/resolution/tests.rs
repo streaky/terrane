@@ -632,6 +632,51 @@ fn filtered_publication_fixture(root: &Path) {
 }
 
 #[test]
+fn promoted_owner_reuse() {
+    use crate::rust_interop::{BoundQuestion, ProbeAnswer};
+    use crate::shared_cache::{Maintenance, maintain};
+
+    if crate::private_cache::run() {
+        return;
+    }
+    let root = std::env::home_dir().unwrap().join("promotion");
+    filtered_publication_fixture(&root);
+    let source = root.join("vendor/publication-facade-0.1.0/src/lib.rs");
+    // A concrete nominal forces producer proofs before the hidden owner's
+    // direct alias exists in the generated manifest.
+    fs::write(
+        &source,
+        fs::read_to_string(&source).unwrap() + "pub struct Visible;\n",
+    )
+    .unwrap();
+    let mut facade = dependency("publication-facade", "publication-facade", &[]);
+    facade.version = "=0.1.0".to_owned();
+    crate::with_compilation_cache(|| {
+        let projection = resolve(&root, &[facade], None).unwrap();
+        let workspace = root.join(".trn/dependencies");
+        assert!(workspace.join("oracle.json").is_file());
+        let owner = projection
+            .bound_dependencies
+            .iter()
+            .find(|edge| edge.package == "publication-owner")
+            .unwrap();
+        let entries = || maintain(Maintenance::Info).unwrap().usage["native"].0;
+        let before = entries();
+        let report = projection
+            .program_oracle(&workspace)
+            .prove_bounds(&[BoundQuestion {
+                rust_type: format!("{}::Value", owner.name.replace('-', "_")),
+                rust_bound: "Copy".to_owned(),
+                inferred_parameters: Vec::new(),
+            }])
+            .unwrap();
+        assert_eq!(report.evidence[0].answer, ProbeAnswer::No);
+        assert_eq!(report.compiled_probe_count, 1);
+        assert_eq!(entries(), before);
+    });
+}
+
+#[test]
 fn filtered_keeps_graph_and_history() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/projection-filtered-publication-regression")

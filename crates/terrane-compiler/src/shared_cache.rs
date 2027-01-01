@@ -132,10 +132,14 @@ fn package_idle(path: &Path) -> io::Result<bool> {
 #[derive(Debug)]
 pub struct Entry {
     path: PathBuf,
-    _guard: File,
+    guard: File,
 }
 
 impl Entry {
+    pub(crate) fn into_guard(self) -> File {
+        self.guard
+    }
+
     pub(crate) fn can_repair_package(&self) -> io::Result<bool> {
         package_idle(&self.path)
     }
@@ -323,9 +327,6 @@ fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
         {
             guard.set_modified(SystemTime::now())?;
         }
-        return Ok(Entry {
-            path,
-            _guard: guard,
-        });
+        return Ok(Entry { path, guard });
     }
 }

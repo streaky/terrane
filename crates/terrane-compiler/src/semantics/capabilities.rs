@@ -2,7 +2,7 @@ use super::model::{
     NativeTypeCapabilities, ObjectIdentity, SemanticFailure, SemanticPackage, ValueType,
 };
 use super::prelude::*;
-use crate::rust_interop::{BoundQuestion, ProbeAnswer, ProjectionOracle};
+use crate::rust_interop::{BoundQuestion, ProbeAnswer};
 
 /// Supertrait obligations carried by the emitted interface protocol.
 pub(crate) fn protocol_transfer_capabilities(
@@ -65,6 +65,9 @@ impl SemanticPackage {
                 },
                 |capability| capability.copyable,
             ),
+            ValueType::InvocationScopedNative {
+                concrete: false, ..
+            } => false,
             ValueType::InvocationScopedNative {
                 rust_type, family, ..
             } => self.native_capabilities.get(rust_type).map_or_else(
@@ -281,6 +284,22 @@ fn quantified_native_type(rust_type: &str) -> (String, Vec<String>) {
     (quantified, replacements.into_values().collect::<Vec<_>>())
 }
 
+fn capability_questions(rust_type: &str) -> impl Iterator<Item = BoundQuestion> {
+    let (proof_type, lifetime_parameters) = quantified_native_type(rust_type);
+    [
+        "core::clone::Clone",
+        "core::marker::Copy",
+        "core::marker::Send",
+        "core::marker::Sync",
+    ]
+    .into_iter()
+    .map(move |rust_bound| BoundQuestion {
+        rust_type: proof_type.clone(),
+        rust_bound: rust_bound.to_owned(),
+        inferred_parameters: lifetime_parameters.clone(),
+    })
+}
+
 fn prove_native_capabilities(
     package: &mut SemanticPackage,
     native_types: &BTreeMap<String, (usize, Span)>,
@@ -290,19 +309,9 @@ fn prove_native_capabilities(
     }
     let mut questions = BTreeMap::<BoundQuestion, BTreeSet<String>>::new();
     for rust_type in native_types.keys() {
-        let (proof_type, lifetime_parameters) = quantified_native_type(rust_type);
-        for rust_bound in [
-            "core::clone::Clone",
-            "core::marker::Copy",
-            "core::marker::Send",
-            "core::marker::Sync",
-        ] {
+        for question in capability_questions(rust_type) {
             questions
-                .entry(BoundQuestion {
-                    rust_type: proof_type.clone(),
-                    rust_bound: rust_bound.to_owned(),
-                    inferred_parameters: lifetime_parameters.clone(),
-                })
+                .entry(question)
                 .or_default()
                 .insert(rust_type.clone());
         }
@@ -339,27 +348,25 @@ fn prove_native_capabilities(
         })
         .collect::<Vec<_>>();
     let workspace = package.root.join(".trn/dependencies");
-    let report = ProjectionOracle::for_program(
-        &workspace,
-        &package.projection.native_proof_identity(),
-        package.projection.containment,
-    )
-    .prove_bounds(&questions)
-    .map_err(|error| {
-        let &(unit_index, span) = native_types
-            .values()
-            .min_by_key(|(unit_index, span)| (*unit_index, span.start))
-            .expect("nonempty capability questions retain their source sites");
-        super::diagnostics::failure(
-            &package.units[unit_index].source,
-            "T0119",
-            format!(
-                "cannot prove selected native type capabilities: {}",
-                error.message
-            ),
-            span,
-        )
-    })?;
+    let report = package
+        .projection
+        .program_oracle(&workspace)
+        .prove_bounds(&questions)
+        .map_err(|error| {
+            let &(unit_index, span) = native_types
+                .values()
+                .min_by_key(|(unit_index, span)| (*unit_index, span.start))
+                .expect("nonempty capability questions retain their source sites");
+            super::diagnostics::failure(
+                &package.units[unit_index].source,
+                "T0119",
+                format!(
+                    "cannot prove selected native type capabilities: {}",
+                    error.message
+                ),
+                span,
+            )
+        })?;
     for evidence in report.evidence {
         let Some(rust_types) = question_types.get(&evidence.question) else {
             continue;
@@ -515,4 +522,148 @@ fn is_closed(value_type: &ValueType) -> bool {
         }
     });
     closed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rust_interop::projection::ProjectedType;
+
+    #[test]
+    fn scoped_view_proofs() {
+        if crate::private_cache::run() {
+            return;
+        }
+        let generic = ProjectedType::Generic("T".to_owned());
+        let shapes = [
+            (
+                "core::option::Option<&T>",
+                ProjectedType::Optional(Box::new(generic.clone())),
+            ),
+            (
+                "http::header::GetAll<'_, T>",
+                foreign("http::header::GetAll", generic.clone()),
+            ),
+            (
+                "http::header::Iter<'_, T>",
+                foreign("http::header::Iter", generic.clone()),
+            ),
+            (
+                "http::header::ValueIter<'_, T>",
+                foreign("http::header::ValueIter", generic),
+            ),
+        ];
+        let mut questions = Vec::new();
+        for (rust_type, owned) in shapes {
+            let optional = matches!(owned, ProjectedType::Optional(_));
+            let template = ProjectedType::InvocationScoped {
+                rust_type: rust_type.to_owned(),
+                name: "view".to_owned(),
+                lifetimes: if optional {
+                    Vec::new()
+                } else {
+                    vec!["'_".to_owned()]
+                },
+                expression_scoped: optional,
+                owned: Box::new(owned),
+                variants: Vec::new(),
+            };
+            assert!(template.contains_open_generic());
+            let unresolved = super::super::objects::substitute_projected_generic(
+                &template,
+                "Other",
+                &ProjectedType::Bool,
+            );
+            assert!(unresolved.contains_open_generic());
+            let mut collected = BTreeMap::new();
+            let selected = |ty| {
+                super::super::objects::scoped_call_value(
+                    ty,
+                    ObjectIdentity::new("/test", "view"),
+                    None,
+                )
+            };
+            let open = selected(&unresolved);
+            collect_native_types(&open, Span::new(0, 0, 0), 0, &mut collected);
+            assert!(collected.is_empty(), "open type {rust_type}");
+
+            let closed = super::super::objects::substitute_projected_generic(
+                &template,
+                "T",
+                &ProjectedType::Bool,
+            );
+            assert!(!closed.contains_open_generic());
+            let closed_type = closed.rust_type();
+            assert_eq!(
+                closed_type.replace(' ', ""),
+                rust_type.replace('T', "bool").replace(' ', "")
+            );
+            let closed_value = selected(&closed);
+            collect_native_types(&closed_value, Span::new(0, 0, 0), 0, &mut collected);
+            assert!(collected.contains_key(&closed_type));
+            questions.extend(collected.keys().flat_map(|key| capability_questions(key)));
+        }
+        check_view_bounds(questions);
+    }
+
+    fn check_view_bounds(mut questions: Vec<BoundQuestion>) {
+        use std::{fs, process::Command};
+        use terrane_rust_analysis::{Containment, ProjectionOracle, RUSTDOC_TOOLCHAIN};
+
+        let root = std::env::home_dir().unwrap().join("views");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("Cargo.toml"), "[package]\nname='views'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nhttp='=1.5.0'\n[workspace]\n").unwrap();
+        fs::write(root.join("src/lib.rs"), "").unwrap();
+        assert!(
+            Command::new("cargo")
+                .arg(format!("+{RUSTDOC_TOOLCHAIN}"))
+                .args(["generate-lockfile", "--offline"])
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let oracle = ProjectionOracle::for_program(&root, "views", Containment::Unavailable);
+        let cold = oracle.prove_bounds(&questions).unwrap();
+        assert_eq!(cold.compiled_probe_count, 16);
+        for item in &cold.evidence {
+            let ty = item.question.rust_type.replace(' ', "");
+            assert!(
+                matches!(item.answer, ProbeAnswer::Yes | ProbeAnswer::No),
+                "{item:?}"
+            );
+            if ty.starts_with("core::option") || item.question.rust_bound.ends_with("Sync") {
+                assert_eq!(item.answer, ProbeAnswer::Yes, "{item:?}");
+            }
+            if ty.starts_with("http::header::Iter<") && item.question.rust_bound.ends_with("Copy") {
+                assert_eq!(item.answer, ProbeAnswer::No);
+            }
+        }
+        let warm = oracle.prove_bounds(&questions).unwrap();
+        assert_eq!(warm.compiled_probe_count, 0);
+        assert_eq!(warm.evidence, cold.evidence);
+        questions.push(BoundQuestion {
+            rust_type: "core::option::Option<&core::cell::Cell<bool>>".to_owned(),
+            rust_bound: "core::marker::Send".to_owned(),
+            inferred_parameters: Vec::new(),
+        });
+        let edited = oracle.prove_bounds(&questions).unwrap();
+        assert_eq!(edited.compiled_probe_count, 1);
+        assert!(
+            edited
+                .evidence
+                .iter()
+                .any(|item| item.question == *questions.last().unwrap()
+                    && item.answer == ProbeAnswer::No)
+        );
+    }
+
+    fn foreign(path: &str, argument: ProjectedType) -> ProjectedType {
+        ProjectedType::Foreign {
+            rust_path: format!("{path}<T>"),
+            name: "view".to_owned(),
+            base_rust_path: path.to_owned(),
+            arguments: vec![argument],
+        }
+    }
 }

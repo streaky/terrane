@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "../../../tests/support/fixture.rs"]
+mod fixture;
 #[path = "../../../tests/support/private_cache.rs"]
 mod private_cache;
 
@@ -33,7 +35,7 @@ impl Package {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        copy_fixture(&workspace.join("tests/conformance/run").join(case), &root);
+        fixture::copy_project(&workspace.join("tests/conformance/run").join(case), &root);
         Self(root.canonicalize().unwrap())
     }
     fn build(&self) -> Output {
@@ -264,22 +266,6 @@ fn changed_imported_contract_rechecks_unchanged_caller() {
     assert_eq!(package.output(), "fixed\n");
 }
 
-fn copy_fixture(source: &std::path::Path, destination: &std::path::Path) {
-    fs::create_dir_all(destination).unwrap();
-    for entry in fs::read_dir(source).unwrap() {
-        let entry = entry.unwrap();
-        if matches!(entry.file_name().to_str(), Some(".trn" | "target")) {
-            continue;
-        }
-        let target = destination.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_fixture(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 #[test]
 fn native_generic_contracts_survive_projection_cache_reloads() {
     if private_cache::run() {
@@ -383,7 +369,15 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
         if projection.exists() {
             fs::remove_file(projection).unwrap();
         }
-        for _ in 0..2 {
+        let workspace = package.0.join(".trn/dependencies");
+        let answers = workspace.join("program-oracle.json");
+        for pass in 0..2 {
+            if rejects && pass == 1 {
+                // Recover a rejected call from rustc, not the preceding accepted
+                // call's reused target name or a partially written answer map.
+                assert!(answers.is_file());
+                fs::write(&answers, b"{").unwrap();
+            }
             let snapshots = package.snapshots();
             if snapshots.exists() {
                 fs::remove_dir_all(snapshots).unwrap();
@@ -394,10 +388,20 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
                 .output()
                 .unwrap();
             let stderr = String::from_utf8(checked.stderr).unwrap();
+            assert!(!workspace.join("src/bin").exists(), "{stderr}");
             if rejects {
                 assert!(!checked.status.success(), "{stderr}");
                 assert!(stderr.contains("error[T0119]"), "{stderr}");
                 assert!(stderr.contains("borrowed = ref value"), "{stderr}");
+                let recovered: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&answers).unwrap()).unwrap();
+                assert!(
+                    recovered["calls"]
+                        .as_object()
+                        .unwrap()
+                        .values()
+                        .any(|call| call["answer"] == "No")
+                );
             } else {
                 assert!(checked.status.success(), "{stderr}");
             }

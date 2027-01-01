@@ -94,8 +94,14 @@ pub(crate) fn resolve_observing(
     workspace_lock
         .lock()
         .map_err(super::io_error("lock dependency workspace"))?;
-    let (mut projection, mut local_inputs, base_metadata, prepared, publication) =
-        resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
+    let ResolvedDependencies {
+        mut projection,
+        mut local_inputs,
+        metadata: base_metadata,
+        native_inputs,
+        prepared,
+        publication,
+    } = resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
     // Only a complete inventory can establish removed members and bound-owner edges.
     if demands.is_none() {
         let inventory = prepared.as_ref().map(|entry| Rc::clone(&entry.inventory));
@@ -132,6 +138,9 @@ pub(crate) fn resolve_observing(
             lock,
             local_manifests,
             build_identity: fingerprint.finish_hex(),
+            shared_probe_inputs: (projection.bound_dependencies.is_empty()
+                || dependency_nodes(&base_metadata).eq(dependency_nodes(metadata)))
+            .then_some(native_inputs),
         }));
         // Never promote a project file, or a generation rejected by history or finalization.
         if let Some((entry, bytes)) = publication {
@@ -147,13 +156,27 @@ pub(crate) fn resolve_observing(
     Ok(projection)
 }
 
-type ResolvedDependencies = (
-    Projection,
-    LocalRustInputs,
-    Metadata,
-    Option<Rc<PreparedProjection>>,
-    Option<(shared_cache::Entry, Rc<Vec<u8>>)>,
-);
+// Promoting a transitive owner to a direct alias can change both generated
+// Cargo files without changing a single dependency unit. Ignore only the
+// disposable root. New packages, features or edges require the final key.
+fn dependency_nodes(
+    metadata: &Metadata,
+) -> impl Iterator<Item = &terrane_rust_analysis::cargo_graph::MetadataNode> {
+    metadata
+        .resolve
+        .nodes
+        .iter()
+        .filter(|node| Some(node.id.as_str()) != metadata.resolve.root.as_deref())
+}
+
+struct ResolvedDependencies {
+    projection: Projection,
+    local_inputs: LocalRustInputs,
+    metadata: Metadata,
+    native_inputs: String,
+    prepared: Option<Rc<PreparedProjection>>,
+    publication: Option<(shared_cache::Entry, Rc<Vec<u8>>)>,
+}
 
 fn write_local_identity(workspace: &Path, local_sources: &str) -> Result<(), ProjectionError> {
     let path = workspace.join("local-source-identity");
@@ -251,7 +274,14 @@ fn resolve_dependencies(
         let mut projection = prepared.projection.clone();
         projection.containment = sandbox;
         projection.resolution = exact_cache_resolution(&identity, install);
-        return Ok((projection, local_inputs, metadata, Some(prepared), None));
+        return Ok(ResolvedDependencies {
+            projection,
+            local_inputs,
+            metadata,
+            native_inputs,
+            prepared: Some(prepared),
+            publication: None,
+        });
     }
     // The graph has been resolved and locked in this workspace. A contender
     // waits for the producer and checks the artifact only after acquiring its lock.
@@ -321,7 +351,14 @@ fn resolve_dependencies(
             let prepared = in_batch
                 .then(|| PreparedProjection::new(&cached, Rc::new(bytes), installed))
                 .flatten();
-            return Ok((cached, local_inputs, metadata, prepared, None));
+            return Ok(ResolvedDependencies {
+                projection: cached,
+                local_inputs,
+                metadata,
+                native_inputs,
+                prepared,
+                publication: None,
+            });
         }
     }
     cache_check.finish();
@@ -366,7 +403,14 @@ fn resolve_dependencies(
                 .probes
                 .sort_by(|left, right| left.question.cmp(&right.question));
             artifact.finish();
-            return Ok((*projection, local_inputs, metadata, None, None));
+            return Ok(ResolvedDependencies {
+                projection: *projection,
+                local_inputs,
+                metadata,
+                native_inputs,
+                prepared: None,
+                publication: None,
+            });
         }
         PublishedProjection::Event(event) => resolution_events.push(event),
     }
@@ -459,10 +503,13 @@ fn resolve_dependencies(
     let package_id = rustdoc_inputs.graph.root.ok_or_else(|| ProjectionError {
         message: "Rust dependency workspace has no resolved root package".to_owned(),
     })?;
+    let oracle = || {
+        crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
+            .with_build_lease(&native_inputs, super::cargo_workspace::probe_build)
+    };
     let mut future_probes = FutureProbes::new(
         &packages,
-        crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
-            .with_package_id(package_id),
+        oracle().with_package_id(package_id),
         &rustdocs,
         demands,
         &overlays,
@@ -662,13 +709,7 @@ fn resolve_dependencies(
         Some(&future_probes),
         &packages,
     );
-    super::deref::project_deref_receivers(
-        &mut projected,
-        &rustdocs,
-        workspace,
-        &proof_identity,
-        sandbox,
-    )?;
+    super::deref::project_deref_receivers(&mut projected, &rustdocs, &oracle())?;
     normalize_projected_round(
         &mut projected,
         dependencies,
@@ -684,10 +725,29 @@ fn resolve_dependencies(
         .iter()
         .flat_map(|dependency| &dependency.items)
         .filter(|item| {
-            matches!(
-                item.kind,
-                ProjectedKind::ForeignType { .. } | ProjectedKind::Enum { .. }
-            )
+            let (ProjectedKind::ForeignType {
+                generic_parameters, ..
+            }
+            | ProjectedKind::Enum {
+                generic_parameters, ..
+            }) = &item.kind
+            else {
+                return false;
+            };
+            // A generated Terrane owner name need not be valid Rust syntax.
+            // A bare alias can use defaults, and closed specializations can
+            // still carry the original declaration's parameter list.
+            let Ok(ty) = syn::parse_str::<syn::Type>(&item.rust_path) else {
+                return false;
+            };
+            if generic_parameters.is_empty() {
+                return true;
+            }
+            if !item.rust_path.contains('<') {
+                return generic_parameters.iter().all(|p| p.default.is_some());
+            }
+            let names = crate::rust_ir::parsed_type_parameter_names(ty);
+            !generic_parameters.iter().any(|p| names.contains(&p.name))
         })
         .flat_map(|item| {
             ["core::marker::Send", "core::marker::Sync"]
@@ -702,9 +762,7 @@ fn resolve_dependencies(
     if !auto_trait_questions.is_empty() {
         let progress =
             crate::compilation_progress::start("proving Rust Send and Sync bounds", root.display());
-        let report =
-            crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
-                .prove_bounds(&auto_trait_questions)?;
+        let report = oracle().prove_bounds(&auto_trait_questions)?;
         let answers: std::collections::HashMap<_, _> = report
             .evidence
             .iter()
@@ -751,9 +809,7 @@ fn resolve_dependencies(
             "proving Rust interface implementations",
             root.display(),
         );
-        let report =
-            crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
-                .prove_impls(&impl_questions)?;
+        let report = oracle().prove_impls(&impl_questions)?;
         decline_unproven_projected_interfaces(&mut projected, &report.evidence);
         progress.finish();
     }
@@ -864,7 +920,14 @@ fn resolve_dependencies(
     } else {
         (None, None)
     };
-    Ok((projection, local_inputs, metadata, prepared, publication))
+    Ok(ResolvedDependencies {
+        projection,
+        local_inputs,
+        metadata,
+        native_inputs,
+        prepared,
+        publication,
+    })
 }
 type ProjectionDocument<'a> = (
     &'a RustDependency,

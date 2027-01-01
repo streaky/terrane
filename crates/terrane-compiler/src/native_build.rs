@@ -827,6 +827,7 @@ mod tests {
                 manifest_path: root.join(projected).join("Cargo.toml"),
             }]),
             build_identity: "fixture".to_owned(),
+            shared_probe_inputs: None,
         };
         let assert_locked = |lock: &str, name: &str, version: &str| {
             let lock: toml::Value = lock.parse().unwrap();

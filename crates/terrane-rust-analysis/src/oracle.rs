@@ -1,8 +1,11 @@
+mod build;
+
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -283,6 +286,7 @@ impl FutureProbeTarget {
     }
 }
 
+const BOUND_PROBE_PREFIX: &str = "terrane_probe_";
 const CALL_PROBE_PREFIX: &str = "terrane_call_probe_";
 const TYPE_PROBE_PREFIX: &str = "terrane_type_probe_";
 
@@ -396,13 +400,19 @@ impl OracleCache {
     }
 }
 
+/// Acquires a private, exclusive Cargo build directory for a batch of misses.
+/// The returned file keeps the directory leased until evidence has been consumed
+/// and the generated package has been removed. `None` selects workspace-local storage.
+pub type ProbeBuildLease = fn(&str, Containment) -> std::io::Result<Option<(fs::File, PathBuf)>>;
+
 #[derive(Debug)]
 pub struct ProjectionOracle<'a> {
     workspace: &'a Path,
-    cache_identity: &'a str,
+    cache_identity: Cow<'a, str>,
     cache_file: &'static str,
     containment: Containment,
     package_id: Option<&'a str>,
+    lease: Option<(Cow<'a, str>, ProbeBuildLease)>,
 }
 
 #[cfg(feature = "work-observation")]
@@ -419,13 +429,18 @@ pub fn compiled_probes() -> usize {
 
 impl<'a> ProjectionOracle<'a> {
     #[must_use]
-    pub fn new(workspace: &'a Path, cache_identity: &'a str, containment: Containment) -> Self {
+    pub fn new(
+        workspace: &'a Path,
+        cache_identity: impl Into<Cow<'a, str>>,
+        containment: Containment,
+    ) -> Self {
         Self {
             workspace,
-            cache_identity,
+            cache_identity: cache_identity.into(),
             cache_file: "oracle.json",
             containment,
             package_id: None,
+            lease: None,
         }
     }
 
@@ -433,13 +448,25 @@ impl<'a> ProjectionOracle<'a> {
     #[must_use]
     pub fn for_program(
         workspace: &'a Path,
-        cache_identity: &'a str,
+        cache_identity: impl Into<Cow<'a, str>>,
         containment: Containment,
     ) -> Self {
         Self {
             cache_file: "program-oracle.json",
             ..Self::new(workspace, cache_identity, containment)
         }
+    }
+
+    /// Supplies the compiler's build-directory policy without opening the cache on a hit.
+    /// `graph` identifies reusable dependencies, not the answers or generated binaries.
+    #[must_use]
+    pub fn with_build_lease(
+        mut self,
+        graph: impl Into<Cow<'a, str>>,
+        lease: ProbeBuildLease,
+    ) -> Self {
+        self.lease = Some((graph.into(), lease));
+        self
     }
 
     /// Sets the Cargo package ID of the workspace package hosting the probes.
@@ -464,7 +491,7 @@ impl<'a> ProjectionOracle<'a> {
         Ok(file)
     }
 
-    /// Proves a batch of concrete Rust trait-bound questions.
+    /// Proves Rust trait bounds in the declared generic scope.
     ///
     /// # Errors
     ///
@@ -481,11 +508,11 @@ impl<'a> ProjectionOracle<'a> {
         }
         let _workspace_lock = self.lock_workspace()?;
         let cache_path = self.workspace.join(self.cache_file);
-        let mut cache = load_cache(&cache_path, self.cache_identity)?;
+        let mut cache = load_cache(&cache_path, &self.cache_identity)?;
         let (mut evidence, missing) = split_questions(
             questions,
             &cache.bounds,
-            "bound-exact-target-v5",
+            "bound-scoped-target-v6",
             self.package_id,
         )?;
         if missing.is_empty() {
@@ -497,36 +524,22 @@ impl<'a> ProjectionOracle<'a> {
         }
 
         let started = Instant::now();
-        let bin_directory = self.workspace.join("src/bin");
-        if bin_directory.exists() {
-            fs::remove_dir_all(&bin_directory)
-                .map_err(io_error("clear projection probe directory"))?;
-        }
-        fs::create_dir_all(&bin_directory)
-            .map_err(io_error("create projection probe directory"))?;
+        let bin_directory = build::sources(self.workspace)?;
         let mut names = BTreeMap::new();
         for (index, (_, question)) in missing.iter().enumerate() {
-            let name = format!("terrane_probe_{index}");
-            names.insert(name.clone(), Target::call(index));
-            let source = bound_probe_source(question);
-            write_if_changed(&bin_directory.join(format!("{name}.rs")), source.as_bytes())?;
+            let name = format!("{BOUND_PROBE_PREFIX}{index}");
+            let (source, assertion) = bound_probe_source(question);
+            names.insert(
+                name.clone(),
+                Target {
+                    bound_assertion: Some(assertion),
+                    ..Target::call(index)
+                },
+            );
+            build::write_source(&bin_directory, &name, &source)?;
         }
 
-        #[cfg(feature = "work-observation")]
-        COMPILED_PROBES.set(COMPILED_PROBES.get() + names.len());
-        let output = cargo_output(
-            self.workspace,
-            &[
-                "check",
-                "--bins",
-                "--keep-going",
-                "--offline",
-                "--frozen",
-                "--message-format=json",
-            ],
-            self.containment,
-        )?;
-        let answers = classify_probe_answers(&output, self.workspace, self.package_id, &names)?;
+        let answers = self.check_probes(self.package_id, &names)?;
         let mut changed = false;
         evidence.extend(
             missing
@@ -579,7 +592,7 @@ impl<'a> ProjectionOracle<'a> {
         }
         let _workspace_lock = self.lock_workspace()?;
         let cache_path = self.workspace.join(self.cache_file);
-        let mut cache = load_cache(&cache_path, self.cache_identity)?;
+        let mut cache = load_cache(&cache_path, &self.cache_identity)?;
         let (mut evidence, missing) = split_questions(
             questions,
             &cache.calls,
@@ -595,13 +608,7 @@ impl<'a> ProjectionOracle<'a> {
         }
 
         let started = Instant::now();
-        let bin_directory = self.workspace.join("src/bin");
-        if bin_directory.exists() {
-            fs::remove_dir_all(&bin_directory)
-                .map_err(io_error("clear projection probe directory"))?;
-        }
-        fs::create_dir_all(&bin_directory)
-            .map_err(io_error("create projection probe directory"))?;
+        let bin_directory = build::sources(self.workspace)?;
         let mut names = BTreeMap::new();
         let mut controls = BTreeMap::new();
         for (index, (_, question)) in missing.iter().enumerate() {
@@ -620,14 +627,11 @@ impl<'a> ProjectionOracle<'a> {
                 });
             }
             names.insert(name.clone(), target);
-            write_if_changed(
-                &bin_directory.join(format!("{name}.rs")),
-                question.source.as_bytes(),
-            )?;
+            build::write_source(&bin_directory, &name, &question.source)?;
         }
         for (source, (index, spans)) in &controls {
             let name = format!("{TYPE_PROBE_PREFIX}{index}");
-            write_if_changed(&bin_directory.join(format!("{name}.rs")), source.as_bytes())?;
+            build::write_source(&bin_directory, &name, source)?;
             let mut target = Target::type_check(*index);
             target.alias_spans = Some(*spans);
             names.insert(name, target);
@@ -645,22 +649,8 @@ impl<'a> ProjectionOracle<'a> {
         } else {
             None
         };
-        #[cfg(feature = "work-observation")]
-        COMPILED_PROBES.set(COMPILED_PROBES.get() + names.len());
-        let output = cargo_output(
-            self.workspace,
-            &[
-                "check",
-                "--bins",
-                "--keep-going",
-                "--offline",
-                "--frozen",
-                "--message-format=json",
-            ],
-            self.containment,
-        )?;
         let package_id = self.package_id.or(package_id.as_deref());
-        let answers = classify_probe_answers(&output, self.workspace, package_id, &names)?;
+        let answers = self.check_probes(package_id, &names)?;
 
         if record_call_evidence(&mut cache.calls, &mut evidence, missing, answers) {
             save_cache(&cache_path, &cache)?;
@@ -762,99 +752,62 @@ impl<'a> ProjectionOracle<'a> {
     }
 }
 
-fn bound_probe_source(question: &BoundQuestion) -> String {
-    if !question.inferred_parameters.is_empty()
-        && question
-            .inferred_parameters
-            .iter()
-            .all(|parameter| parameter.trim_start().starts_with('\''))
-    {
-        // Tie the helper's lifetimes to the outer proof scope through an input.
-        // Explicit lifetime turbofish fails when unused parameters are late-bound.
-        let lifetime_marker = question
-            .inferred_parameters
-            .iter()
-            .map(|declaration| {
-                format!(
-                    "&{} ()",
-                    declaration
-                        .split(':')
-                        .next()
-                        .expect("lifetime declaration")
-                        .trim()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        return format!(
-            "fn assert_bound<{}, Value: {}>(_: std::marker::PhantomData<({lifetime_marker},)>) {{}}\nfn assert_lifetimes<{}>() {{ assert_bound::<{}>(std::marker::PhantomData::<({lifetime_marker},)>); }}\nfn main() {{}}\n",
-            question.inferred_parameters.join(", "),
-            question.rust_bound,
-            question.inferred_parameters.join(", "),
-            question.rust_type,
-        );
+fn bound_probe_source(question: &BoundQuestion) -> (String, (u64, u64)) {
+    // Check the assertion *inside* the declared scope. A where-clause on an
+    // uncalled generic function would assume the very trait we want to prove.
+    // Type arguments appearing only in the bound (e.g. an associated database)
+    // must still be inferred at the call, rather than universally quantified.
+    let mut lifetime_marker = String::new();
+    let mut arguments = String::new();
+    for declaration in &question.inferred_parameters {
+        let name = declaration
+            .split(':')
+            .next()
+            .expect("parameter name")
+            .trim();
+        if name.starts_with('\'') {
+            // Tie late-bound helper lifetimes to the outer proof via an input.
+            write!(lifetime_marker, "&{name} (),").unwrap();
+        } else if question
+            .rust_type
+            .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+            .any(|token| token == name)
+        {
+            write!(arguments, "{name}, ").unwrap();
+        } else {
+            arguments.push_str("_, ");
+        }
     }
-    if question.inferred_parameters.is_empty() {
+    let parameters = question.inferred_parameters.join(", ");
+    let mut source = if parameters.is_empty() {
         format!(
-            "fn assert_bound<Value>() where Value: {} {{}}\nfn main() {{ assert_bound::<{}>(); }}\n",
-            question.rust_bound, question.rust_type
+            "fn assert_bound<Value: {}>() {{}}\nfn main() {{ ",
+            question.rust_bound
         )
     } else {
-        // A concrete reference in a where-clause needs a named lifetime,
-        // unlike the same type used as a turbofish argument above.
-        let (lifetime, reference, rust_type) =
-            if let Some(inner) = question.rust_type.strip_prefix("&mut ") {
-                ("'__terrane_bound, ", "&'__terrane_bound mut ", inner)
-            } else if let Some(inner) = question.rust_type.strip_prefix('&')
-                && !inner.starts_with('\'')
-            {
-                ("'__terrane_bound, ", "&'__terrane_bound ", inner)
-            } else {
-                ("", "", question.rust_type.as_str())
-            };
-        let parameters = || {
-            question
-                .inferred_parameters
-                .iter()
-                .filter_map(|declaration| {
-                    let name = declaration.split(':').next()?.trim();
-                    (!name.starts_with('\'')).then_some(name)
-                })
-        };
-        let concrete = !parameters().any(|name| {
-            question
-                .rust_type
-                .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-                .any(|token| token == name)
-        });
-        let mut source = format!(
-            "fn assert_bound<{lifetime}{}>() where {reference}{}: {} {{}}\nfn main() {{",
-            question.inferred_parameters.join(", "),
-            rust_type,
-            question.rust_bound
-        );
-        if concrete {
-            source.push_str(" assert_bound");
-            let count = parameters().count();
-            if count != 0 {
-                source.push_str("::<");
-                for index in 0..count {
-                    if index != 0 {
-                        source.push_str(", ");
-                    }
-                    source.push('_');
-                }
-                source.push('>');
-            }
-            source.push_str("();");
-        }
-        source.push_str(" }\n");
-        source
+        format!(
+            "fn assert_bound<{parameters}, __TerraneValue: {}>(_: core::marker::PhantomData<({lifetime_marker})>) {{}}\nfn main() {{}}\nfn assert_scope<{parameters}>() {{ ",
+            question.rust_bound,
+        )
+    };
+    // An ill-formed type can itself emit E0277. Check it separately, in the
+    // same scope and compilation, before attributing errors to the assertion.
+    let ty = &question.rust_type;
+    write!(source, "let _: core::marker::PhantomData<{ty}>; ").unwrap();
+    let start = source.len() as u64;
+    write!(source, "assert_bound::<{arguments}{ty}>(").unwrap();
+    if !parameters.is_empty() {
+        write!(source, "core::marker::PhantomData::<({lifetime_marker})>").unwrap();
     }
+    source.push(')');
+    let end = source.len() as u64;
+    source.push_str("; }\n");
+    (source, (start, end))
 }
 
 struct Target {
     index: usize,
+    bound_assertion: Option<(u64, u64)>,
     future: Option<FutureTarget>,
     type_check: bool,
     alias_spans: Option<AliasSpans>,
@@ -869,6 +822,7 @@ impl Target {
     fn call(index: usize) -> Self {
         Self {
             index,
+            bound_assertion: None,
             future: None,
             type_check: false,
             alias_spans: None,
@@ -1077,7 +1031,9 @@ fn classify_probe_answers(
             file: format!("src/bin/{name}.rs"),
         };
         let answer = &mut answers[probe.index];
-        if message["reason"] == "compiler-artifact" {
+        // A probe is always newly generated. Never accept a fingerprint hit
+        // for a recycled bin name as evidence about its current contents.
+        if message["reason"] == "compiler-artifact" && message["fresh"] != true {
             *answer = Some(if probe.type_check || probe.future.is_some() {
                 Observation::Compiled(provenance())
             } else {
@@ -1185,6 +1141,11 @@ fn record_probe_error(
                 assertion: provenance(),
                 primary_argument: range,
             })
+    } else if let Some((start, end)) = probe.bound_assertion {
+        local_spans
+            .filter_map(primary_ranges)
+            .find(|(lo, hi)| *lo >= start && *hi <= end)
+            .map(|_| Observation::Ordinary(ProbeAnswer::No))
     } else {
         local_spans
             .next()
@@ -1272,6 +1233,17 @@ pub(crate) fn cargo_output(
     arguments: &[&str],
     containment: Containment,
 ) -> Result<std::process::Output, ProjectionError> {
+    cargo_command(directory, containment, None)?
+        .args(arguments)
+        .output()
+        .map_err(io_error("cannot run projection probe"))
+}
+
+fn cargo_command(
+    directory: &Path,
+    containment: Containment,
+    build: Option<&Path>,
+) -> Result<Command, ProjectionError> {
     let sandboxed = containment == Containment::Enforced;
     let canonical = sandboxed
         .then(|| directory.canonicalize())
@@ -1294,11 +1266,11 @@ pub(crate) fn cargo_output(
             "/tmp",
             "--bind",
         ]);
-        command
-            .arg(working_directory)
-            .arg(working_directory)
-            .arg("--")
-            .arg("cargo");
+        command.arg(working_directory).arg(working_directory);
+        if let Some(directory) = build {
+            command.arg("--bind").arg(directory).arg(directory);
+        }
+        command.args(["--", "cargo"]);
         command
     } else {
         Command::new("cargo")
@@ -1306,12 +1278,8 @@ pub(crate) fn cargo_output(
     crate::configure_projection_cargo_command(&mut command);
     command
         .arg(format!("+{}", crate::RUSTDOC_TOOLCHAIN))
-        .args(arguments)
-        .current_dir(working_directory)
-        .output()
-        .map_err(|error| ProjectionError {
-            message: format!("cannot run projection probe: {error}"),
-        })
+        .current_dir(working_directory);
+    Ok(command)
 }
 
 fn load_cache(path: &Path, identity: &str) -> Result<OracleCache, ProjectionError> {
@@ -1779,17 +1747,12 @@ mod tests {
         let public = CallQuestion::future("::core::future::Ready<i64>", Some("i64"));
         let questions = [hidden.clone(), public.clone()];
 
-        // Cargo itself cannot run the targets while its output directory is
-        // blocked. Fix only that directory, not the graph or the questions.
+        // A blocked target must not publish an answer. Repair only the
+        // directory, leaving the graph and both questions unchanged.
         let target = workspace.join("target");
         fs::write(&target, "").unwrap();
-        let failure = oracle.prove_calls(&questions).unwrap_err();
-        assert!(
-            failure
-                .message
-                .contains("Cargo did not complete all projection probe targets"),
-            "{failure:?}"
-        );
+        assert!(oracle.prove_calls(&questions).is_err());
+        assert!(!workspace.join("src/bin").exists());
         assert!(!workspace.join("oracle.json").exists());
         fs::remove_file(target).unwrap();
 
@@ -2068,6 +2031,8 @@ mod tests {
             );
             *diagnostic.pointer_mut(pointer).unwrap() = original;
         }
+        control["fresh"] = json!(true);
+        assert!(classify(&diagnostic, &control).is_none());
         control["reason"] = json!("compiler-message");
         control["message"] = json!({"level": "error"});
         assert!(matches!(
@@ -2282,7 +2247,7 @@ mod tests {
             }])
             .unwrap();
         assert_eq!(second.evidence[0].answer, ProbeAnswer::Yes);
-        assert_eq!(fs::read_dir(workspace.join("src/bin")).unwrap().count(), 1);
+        assert!(!workspace.join("src/bin").exists());
         fs::remove_dir_all(workspace).unwrap();
     }
     #[test]
@@ -2377,6 +2342,53 @@ impl<'connection, 'borrow> Executor<'connection> for &'borrow mut Connection {
                 .find(|item| item.question.rust_bound.contains("OtherDatabase"))
                 .map(|item| &item.answer),
             Some(&ProbeAnswer::No)
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn declared_bounds_do_not_assume_the_query() {
+        let workspace = workspace("scoped-bounds");
+        fs::write(
+            workspace.join("src/lib.rs"),
+            "pub struct NeedsCopy<T: Copy>(pub T);",
+        )
+        .unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "scope", Containment::Unavailable);
+        let question = |parameter: &str| BoundQuestion {
+            rust_type: "Option<&'a T>".to_owned(),
+            rust_bound: "Send".to_owned(),
+            inferred_parameters: vec!["'a".to_owned(), parameter.to_owned()],
+        };
+        let questions = [
+            question("T: 'a"),
+            question("T: Sync + 'a"),
+            question("T: Missing + 'a"),
+            BoundQuestion {
+                rust_type: "terrane_dependency_projection::NeedsCopy<String>".to_owned(),
+                rust_bound: "Send".to_owned(),
+                inferred_parameters: Vec::new(),
+            },
+        ];
+        let report = oracle.prove_bounds(&questions).unwrap();
+        let answer = |question: &BoundQuestion| {
+            &report
+                .evidence
+                .iter()
+                .find(|e| &e.question == question)
+                .unwrap()
+                .answer
+        };
+        assert_eq!(answer(&questions[0]), &ProbeAnswer::No);
+        assert_eq!(answer(&questions[1]), &ProbeAnswer::Yes);
+        assert!(matches!(answer(&questions[2]), ProbeAnswer::Unknown { .. }));
+        assert!(matches!(answer(&questions[3]), ProbeAnswer::Unknown { .. }));
+        assert_eq!(
+            oracle
+                .prove_bounds(&questions)
+                .unwrap()
+                .compiled_probe_count,
+            2
         );
         fs::remove_dir_all(workspace).unwrap();
     }

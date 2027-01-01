@@ -103,12 +103,7 @@ pub(super) fn equality_bounds(
     existing: &[PendingProjectedBound],
 ) -> Result<Vec<PendingProjectedBound>, SemanticFailure> {
     let workspace = package.root.join(".trn/dependencies");
-    let proof_identity = package.projection.native_proof_identity();
-    let oracle = crate::rust_interop::ProjectionOracle::for_program(
-        &workspace,
-        &proof_identity,
-        package.projection.containment,
-    );
+    let oracle = package.projection.program_oracle(&workspace);
     package
         .projection
         .associated_equality_obligations(&operation.result, bindings, Some(&oracle))

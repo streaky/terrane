@@ -267,14 +267,24 @@ impl Projection {
         )
     }
 
-    pub(crate) fn native_proof_identity(&self) -> String {
+    pub(crate) fn program_oracle<'a>(
+        &'a self,
+        workspace: &'a Path,
+    ) -> crate::rust_interop::ProjectionOracle<'a> {
         // The runtime can add Cargo edges after projection. Those edges and
         // the probe toolchain affect caller proof, not the stored declaration.
-        proof_graph_identity(
+        let identity = proof_graph_identity(
             self.native_artifact_identity(),
             self.containment,
             &self.bound_dependencies,
-        )
+        );
+        let graph = self
+            .dependency_snapshot
+            .as_deref()
+            .and_then(|snapshot| snapshot.shared_probe_inputs.as_deref())
+            .unwrap_or_else(|| self.native_artifact_identity());
+        crate::rust_interop::ProjectionOracle::for_program(workspace, identity, self.containment)
+            .with_build_lease(graph, cargo_workspace::probe_build)
     }
 
     #[must_use]

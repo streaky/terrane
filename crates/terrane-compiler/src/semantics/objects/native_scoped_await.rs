@@ -21,7 +21,7 @@ use super::{
 use crate::rust_interop::projection::{
     ChainRole, NativeOperation, ProjectedParameter, ProjectedType,
 };
-use crate::rust_interop::{CallQuestion, ProbeAnswer, ProjectionOracle};
+use crate::rust_interop::{CallQuestion, ProbeAnswer};
 use crate::{
     Span,
     syntax::{SyntaxKind, SyntaxNode},
@@ -140,7 +140,6 @@ pub(super) fn prove<'a>(
         return Ok(BTreeMap::new());
     };
     let workspace = package.root.join(".trn/dependencies");
-    let identity = package.projection.native_proof_identity();
     let questions = sites
         .iter()
         .flat_map(|(_, _, question)| {
@@ -150,16 +149,17 @@ pub(super) fn prove<'a>(
                 .cloned()
         })
         .collect::<Vec<_>>();
-    let report =
-        ProjectionOracle::for_program(&workspace, &identity, package.projection.containment)
-            .prove_calls(&questions)
-            .map_err(|error| {
-                proof_failure(
-                    &package.units[first_unit],
-                    first_span,
-                    &oracle_diagnostic_summary(&error.message),
-                )
-            })?;
+    let report = package
+        .projection
+        .program_oracle(&workspace)
+        .prove_calls(&questions)
+        .map_err(|error| {
+            proof_failure(
+                &package.units[first_unit],
+                first_span,
+                &oracle_diagnostic_summary(&error.message),
+            )
+        })?;
     package
         .native_probe_telemetry
         .record_execution(report.compiled_probe_count, report.wall_time_ms);

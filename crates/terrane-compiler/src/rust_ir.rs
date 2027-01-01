@@ -207,27 +207,34 @@ pub(crate) fn rust_type_constructors_match(left: &str, right: &str) -> bool {
     }
 }
 
-pub(crate) fn rust_type_parameter_names(rust: &str) -> std::collections::BTreeSet<String> {
-    #[derive(Default)]
-    struct TypeNames(std::collections::BTreeSet<String>);
+#[derive(Default)]
+struct TypeNames(std::collections::BTreeSet<String>);
 
-    impl syn::fold::Fold for TypeNames {
-        fn fold_type_path(&mut self, path: syn::TypePath) -> syn::TypePath {
-            if path.qself.is_none()
-                && path.path.leading_colon.is_none()
-                && let Some(segment) = path.path.segments.first()
-                && matches!(segment.arguments, syn::PathArguments::None)
-            {
-                self.0.insert(segment.ident.to_string());
-            }
-            syn::fold::fold_type_path(self, path)
+impl syn::fold::Fold for TypeNames {
+    fn fold_type_path(&mut self, path: syn::TypePath) -> syn::TypePath {
+        if path.qself.is_none()
+            && path.path.leading_colon.is_none()
+            && let Some(segment) = path.path.segments.first()
+            && matches!(segment.arguments, syn::PathArguments::None)
+        {
+            self.0.insert(segment.ident.to_string());
         }
+        syn::fold::fold_type_path(self, path)
     }
+}
 
+pub(crate) fn parsed_type_parameter_names(ty: syn::Type) -> std::collections::BTreeSet<String> {
     let mut names = TypeNames::default();
+    names.fold_type(ty);
+    names.0
+}
+
+pub(crate) fn rust_type_parameter_names(rust: &str) -> std::collections::BTreeSet<String> {
     if let Ok(ty) = syn::parse_str::<syn::Type>(rust) {
-        names.fold_type(ty);
-    } else if let Ok(expression) = syn::parse_str::<syn::Expr>(rust) {
+        return parsed_type_parameter_names(ty);
+    }
+    let mut names = TypeNames::default();
+    if let Ok(expression) = syn::parse_str::<syn::Expr>(rust) {
         names.fold_expr(expression);
     }
     names.0

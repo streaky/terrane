@@ -159,6 +159,28 @@ pub(super) fn write_workspace(
     Ok(())
 }
 
+/// The compiler supplies the resolved build inputs, including the selected target,
+/// effective configuration and mutable source fingerprints. An explicit host
+/// target still needs a different Cargo layout from an implicit host build.
+pub(super) fn probe_build(
+    graph: &str,
+    containment: Containment,
+) -> std::io::Result<Option<(fs::File, std::path::PathBuf)>> {
+    if !crate::shared_cache::active() {
+        return Ok(None);
+    }
+    let mut hash = crate::cache_io::HashWriter::new();
+    hash.part(b"projection-probes-v1");
+    hash.part(RUSTDOC_TOOLCHAIN.as_bytes());
+    hash.part(&[u8::from(containment == Containment::Enforced)]);
+    let target = terrane_rust_analysis::cargo_target_override()
+        .or_else(|| std::env::var("CARGO_BUILD_TARGET").ok());
+    hash.part(target.as_deref().unwrap_or_default().as_bytes());
+    hash.part(graph.as_bytes());
+    let (entry, directory) = crate::shared_cache::native_build(hash.finish_hex())?;
+    Ok(Some((entry.into_guard(), directory)))
+}
+
 pub(super) fn run_cargo(
     directory: &Path,
     arguments: &[&str],
@@ -338,5 +360,7 @@ pub(super) fn containment() -> Containment {
     });
     *CONTAINMENT
 }
+#[cfg(test)]
+mod probe_tests;
 #[cfg(test)]
 mod tests;

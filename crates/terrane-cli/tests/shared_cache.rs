@@ -6,13 +6,19 @@ use std::time::SystemTime;
 
 #[path = "../../../tests/support/cache_command.rs"]
 mod cache_command;
+#[path = "../../../tests/support/fixture.rs"]
+mod fixture;
 
 struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
+        Self::under(&std::env::temp_dir())
+    }
+
+    fn under(parent: &Path) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = parent.join(format!(
             "terrane-shared-cache-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -291,6 +297,47 @@ fn applications_with_equal_role_names_cannot_swap_binaries() {
             .unwrap()
             .count(),
         1
+    );
+}
+
+#[test]
+fn known_proofs_survive_native_cache_collection() {
+    // Rustdoc masks host /tmp. Keep the isolated home and patch visible to it.
+    let exe = std::env::current_exe().unwrap();
+    let fixture = Fixture::under(exe.parent().unwrap());
+    let root = fixture.0.join("project");
+    let case = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance/run/projected-concrete-trait-operations");
+    fixture::copy_project(&case, &root);
+    let cache = |mode| success(fixture.command().args(["cache", mode]).output().unwrap());
+    let check = || {
+        success(
+            fixture
+                .command()
+                .env("CARGO_INCREMENTAL", "1")
+                .arg("check")
+                .arg(root.join("package.toml"))
+                .output()
+                .unwrap(),
+        );
+    };
+    check();
+    let workspace = root.join(".trn/dependencies");
+    let answers = workspace.join("program-oracle.json");
+    let known = fs::read(&answers).unwrap();
+    assert!(cache("info").contains("native:"));
+    assert!(
+        !workspace
+            .join("target/debug/build/terrane_dependency_projection")
+            .exists()
+    );
+    cache("clean");
+    assert!(!cache("info").contains("native:"));
+    check();
+    assert_eq!(fs::read(answers).unwrap(), known);
+    assert!(
+        !cache("info").contains("native:"),
+        "known answers should not recreate the collected builds"
     );
 }
 

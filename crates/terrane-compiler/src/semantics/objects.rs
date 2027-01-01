@@ -4928,16 +4928,21 @@ fn refine_projected_call_result(
                         .ok()
                         .flatten()?;
                     let projected = destination_projected_type(package, &value_type).ok()?;
-                    Some((name.clone(), projected.rust_type()))
+                    Some((name.clone(), projected))
                 })
                 .collect::<BTreeMap<_, _>>()
         });
+        let concrete = replacements.values().all(|ty| !ty.contains_open_generic());
+        let replacements = replacements
+            .into_iter()
+            .map(|(name, ty)| (name, ty.rust_type()))
+            .collect();
         additions.push((
             unit_index,
             (node.span.file, node.span.start, node.span.end),
             ValueType::InvocationScopedNative {
                 rust_type: crate::rust_ir::instantiate_rust_generics(&rust_type, &replacements),
-                concrete: true,
+                concrete,
                 family,
                 lifetimes,
                 expression_scoped,
@@ -4964,7 +4969,6 @@ fn refine_projected_call_result(
     }
     match &projected_result {
         crate::rust_interop::projection::ProjectedType::InvocationScoped {
-            rust_type,
             name,
             lifetimes,
             expression_scoped,
@@ -5153,14 +5157,7 @@ fn refine_projected_call_result(
             additions.push((
                 unit_index,
                 (node.span.file, node.span.start, node.span.end),
-                ValueType::InvocationScopedNative {
-                    rust_type: rust_type.clone(),
-                    concrete: true,
-                    family,
-                    lifetimes: lifetimes.clone(),
-                    expression_scoped: *expression_scoped && region.is_none(),
-                    region,
-                },
+                scoped_call_value(&projected_result, family, region),
             ));
         }
         _ => {
@@ -5176,6 +5173,32 @@ fn refine_projected_call_result(
         }
     }
     Ok(())
+}
+
+pub(super) fn scoped_call_value(
+    result: &crate::rust_interop::projection::ProjectedType,
+    family: ObjectIdentity,
+    region: Option<(u32, usize, usize)>,
+) -> ValueType {
+    let crate::rust_interop::projection::ProjectedType::InvocationScoped {
+        rust_type,
+        owned,
+        lifetimes,
+        expression_scoped,
+        ..
+    } = result
+    else {
+        unreachable!("scoped call result")
+    };
+    ValueType::InvocationScopedNative {
+        rust_type: rust_type.clone(),
+        // A known lender closes the lifetime, not a generic owner such as HeaderMap<T>.
+        concrete: !owned.contains_open_generic(),
+        family,
+        lifetimes: lifetimes.clone(),
+        expression_scoped: *expression_scoped,
+        region,
+    }
 }
 
 fn collect_projected_generic_names(
@@ -5697,8 +5720,6 @@ fn specialize_projected_result_batch(
                 })
         })
         .collect::<Vec<_>>();
-    let workspace = package.root.join(".trn/dependencies");
-    let proof_identity = package.projection.native_proof_identity();
     native_factories::prove_constructions(
         package,
         pending.iter().filter_map(|specialization| {
@@ -5715,13 +5736,9 @@ fn specialize_projected_result_batch(
             .iter()
             .filter_map(|site| Some((site.unit, site.span, site.scoped_await.as_ref()?))),
     )?;
-    let report = crate::rust_interop::ProjectionOracle::for_program(
-        &workspace,
-        &proof_identity,
-        package.projection.containment,
-    )
-    .prove_bounds(&questions)
-    .map_err(|error| {
+    let workspace = package.root.join(".trn/dependencies");
+    let oracle = package.projection.program_oracle(&workspace);
+    let report = oracle.prove_bounds(&questions).map_err(|error| {
         let first = pending
             .first()
             .expect("an oracle failure requires at least one destination-bound question");
@@ -5747,13 +5764,7 @@ fn specialize_projected_result_batch(
         .filter_map(|bound| bound.receiver_call.clone())
         .collect::<Vec<_>>();
     if !receiver_questions.is_empty() {
-        let report = crate::rust_interop::ProjectionOracle::for_program(
-            &workspace,
-            &proof_identity,
-            package.projection.containment,
-        )
-        .prove_calls(&receiver_questions)
-        .map_err(|error| {
+        let report = oracle.prove_calls(&receiver_questions).map_err(|error| {
             failure(
                 &package.units[first_pending_site.0].source,
                 "T0119",
@@ -5822,11 +5833,6 @@ fn specialize_projected_result_batch(
         }
     }
     if !macro_questions.is_empty() {
-        let oracle = crate::rust_interop::ProjectionOracle::for_program(
-            &workspace,
-            &proof_identity,
-            package.projection.containment,
-        );
         let report = oracle.prove_calls(&macro_questions).map_err(|error| {
             failure(
                 &package.units[macro_sites[0].0].source,
@@ -6215,10 +6221,11 @@ fn merge_projected_callback_value_shape(
             name,
             lifetimes,
             expression_scoped,
+            owned,
             ..
         }) => Some(ElementType::new(ValueType::InvocationScopedNative {
             rust_type: rust_type.clone(),
-            concrete: true,
+            concrete: !owned.contains_open_generic(),
             family: ObjectIdentity::new(namespace.to_owned(), name.clone()),
             lifetimes: lifetimes.clone(),
             expression_scoped: *expression_scoped,
@@ -6675,7 +6682,7 @@ fn contextual_results(
             }
             let value_type = ValueType::InvocationScopedNative {
                 rust_type: native.clone(),
-                concrete: true,
+                concrete: !owned.contains_open_generic(),
                 family: ObjectIdentity::new(unit.namespace.clone(), name.clone())
                     .with_native_projection(base),
                 lifetimes: lifetimes.clone(),
@@ -8408,12 +8415,7 @@ fn specialize_projected_destination(
             return Ok(());
         }
         let native_workspace = package.root.join(".trn/dependencies");
-        let proof_identity = package.projection.native_proof_identity();
-        let native_oracle = crate::rust_interop::ProjectionOracle::for_program(
-            &native_workspace,
-            &proof_identity,
-            package.projection.containment,
-        );
+        let native_oracle = package.projection.program_oracle(&native_workspace);
         let joint_result = function.chain_role
             == Some(crate::rust_interop::projection::ChainRole::Terminal)
             || native_associated::requires_joint_selection(&function, &projected_bindings);
@@ -9066,9 +9068,7 @@ fn specialize_projected_destination(
         };
         let value_type = match &projected_result {
             crate::rust_interop::projection::ProjectedType::InvocationScoped {
-                rust_type,
                 name,
-                lifetimes,
                 expression_scoped: true,
                 owned,
                 ..
@@ -9095,14 +9095,7 @@ fn specialize_projected_destination(
                             })
                     })
                     .unwrap_or_else(|| unit.namespace.clone());
-                ValueType::InvocationScopedNative {
-                    rust_type: rust_type.clone(),
-                    concrete: true,
-                    family: ObjectIdentity::new(namespace, name.clone()),
-                    lifetimes: lifetimes.clone(),
-                    expression_scoped: true,
-                    region: None,
-                }
+                scoped_call_value(&projected_result, ObjectIdentity::new(namespace, name.clone()), None)
             }
             _ => expected.value_type.cloned().or_else(|| closed_projected_value_type(package, &projected_result)).ok_or_else(|| {
                 failure(
@@ -10743,6 +10736,24 @@ pub(super) fn substitute_projected_generic(
             mutable: *mutable,
             lifetime: lifetime.clone(),
         },
+        ProjectedType::InvocationScoped {
+            rust_type,
+            name,
+            lifetimes,
+            expression_scoped,
+            owned,
+            variants,
+        } => {
+            let replacements = BTreeMap::from([(parameter.to_owned(), destination.rust_type())]);
+            ProjectedType::InvocationScoped {
+                rust_type: crate::rust_ir::instantiate_rust_generics(rust_type, &replacements),
+                name: name.clone(),
+                lifetimes: lifetimes.clone(),
+                expression_scoped: *expression_scoped,
+                owned: Box::new(substitute_projected_generic(owned, parameter, destination)),
+                variants: variants.clone(),
+            }
+        }
         ProjectedType::Foreign {
             name,
             base_rust_path,
