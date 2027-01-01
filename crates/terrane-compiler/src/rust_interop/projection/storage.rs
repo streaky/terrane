@@ -10,8 +10,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::resolution_batch::{PreparedProjection, local_match};
 use super::{
-    Containment, Projection, ProjectionError, ProjectionSource, ResolutionOutcome,
-    binding_build_identity, io_error, projection_content_hash, write_cache_atomically,
+    Containment, PROJECTION_SCHEMA, Projection, ProjectionError, ProjectionSource,
+    ResolutionOutcome, binding_build_identity, io_error, projection_content_hash,
+    write_cache_atomically,
 };
 use crate::cache_io::HashWriter;
 use crate::shared_cache::{self, Entry, Kind};
@@ -23,7 +24,7 @@ const PAYLOAD: &str = "projection.bin";
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Reference<'a> {
-    compiler: &'a str,
+    projection_schema: &'a str,
     cache_identity: &'a str,
     checksum: &'a str,
     private: bool,
@@ -31,15 +32,13 @@ struct Reference<'a> {
 
 fn key(workspace: &Path, identity: &str, private: bool) -> io::Result<Vec<u8>> {
     let workspace = private.then(|| workspace.canonicalize()).transpose()?;
-    Ok(slot_key(
-        crate::cache_identity::COMPILER,
-        identity,
-        workspace.as_deref(),
-    ))
+    Ok(slot_key(PROJECTION_SCHEMA, identity, workspace.as_deref()))
 }
 
-fn slot_key(compiler: &str, identity: &str, workspace: Option<&Path>) -> Vec<u8> {
-    let mut key = format!("{compiler}:{identity}").into_bytes();
+// A projection is a schema-versioned interface, not a compiler snapshot.
+// Unrelated compiler edits and debug/release builds can read the same bytes.
+fn slot_key(schema: &str, identity: &str, workspace: Option<&Path>) -> Vec<u8> {
+    let mut key = format!("{schema}:{identity}").into_bytes();
     if let Some(workspace) = workspace {
         key.push(0);
         key.extend_from_slice(workspace.as_os_str().as_encoded_bytes());
@@ -52,7 +51,7 @@ fn slot_key(compiler: &str, identity: &str, workspace: Option<&Path>) -> Vec<u8>
 pub(crate) fn recorded_key(workspace: &Path, bytes: &[u8]) -> Option<Vec<u8>> {
     let record: Reference<'_> = serde_json::from_slice(bytes).ok()?;
     Some(slot_key(
-        record.compiler,
+        record.projection_schema,
         record.cache_identity,
         record.private.then_some(workspace),
     ))
@@ -123,7 +122,7 @@ pub(crate) fn artifact_fingerprint(workspace: &Path) -> Option<String> {
     }
     let bytes = fs::read(workspace.join(REFERENCE)).ok()?;
     let reference: Reference<'_> = serde_json::from_slice(&bytes).ok()?;
-    if reference.compiler != crate::cache_identity::COMPILER
+    if reference.projection_schema != PROJECTION_SCHEMA
         || ![reference.cache_identity, reference.checksum]
             .into_iter()
             .all(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -164,7 +163,7 @@ impl Producer {
         let checksum = Sha256::digest(bytes);
         write_cache_atomically(&self.entry.path().join(PAYLOAD), &[bytes, &checksum])?;
         Reference {
-            compiler: crate::cache_identity::COMPILER,
+            projection_schema: PROJECTION_SCHEMA,
             cache_identity: identity,
             checksum: &format!("{checksum:x}"),
             private: self.private,
@@ -251,7 +250,7 @@ impl Request<'_> {
             // The resolved graph, not the reference, selected the slot. This
             // also repairs stale or interrupted references on a verified hit.
             Reference {
-                compiler: crate::cache_identity::COMPILER,
+                projection_schema: PROJECTION_SCHEMA,
                 cache_identity: self.identity,
                 checksum: &format!("{checksum:x}"),
                 private,

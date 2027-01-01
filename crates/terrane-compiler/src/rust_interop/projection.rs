@@ -202,7 +202,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "425";
+const PROJECTION_SCHEMA: &str = "427";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;

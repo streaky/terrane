@@ -288,6 +288,57 @@ fn member_cache_replays() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn versioned_signature_owners() {
+    let root = std::mem::DropGuard::new(batch_fixture_root("signature-owners"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance/run/projected-versioned-trait-defaults");
+    crate::fixture::copy_project(&fixture, &root);
+    let package = crate::Package::load(&*root).unwrap();
+    let project = || resolve(&root, &package.rust_dependencies, None).unwrap();
+    let projection = project();
+    let witness = "/deps/witness";
+    for (view, namespace, ty) in [
+        (
+            "VisibleDescriptor",
+            "/deps/terrane-versioned-trait",
+            ProjectedType::Int,
+        ),
+        ("Descriptor", "/deps/provider-v2", ProjectedType::Bool),
+    ] {
+        let owner = projection.item(namespace, "Hidden").unwrap();
+        let ProjectedKind::ForeignType { fields, .. } = &owner.kind else {
+            panic!("expected a native tuple struct");
+        };
+        assert_eq!(fields[0].ty, ty);
+        let path = projection.foreign_rust_path(witness, view).unwrap();
+        let (_, fields) = projection.borrowed_struct_view(path).unwrap();
+        let extra = fields.iter().find(|field| field.name == "extra").unwrap();
+        let ProjectedType::Optional(inner) = &extra.ty else {
+            panic!("expected an optional field");
+        };
+        assert_eq!(inner.rust_type(), owner.rust_path);
+    }
+    // A unique lookup alone would also return None for two conflicting
+    // entries. Inspect the inventory that is actually saved and replayed.
+    assert!(
+        !projection
+            .dependencies
+            .iter()
+            .flat_map(|dep| &dep.items)
+            .any(|item| item.namespace == witness && item.name == "Hidden")
+    );
+    fs::remove_file(root.join(".trn/dependencies/projection.json")).unwrap();
+    let rebuilt = project();
+    assert_eq!(rebuilt.content_hash, projection.content_hash);
+    assert_eq!(
+        rebuilt.native_owner_aliases,
+        projection.native_owner_aliases
+    );
+}
+
 fn write_versioned_factory_fixture(root: &Path) {
     fs::create_dir_all(root.join(".cargo")).unwrap();
     fs::write(
@@ -906,6 +957,15 @@ fn managed_publication_recovers() {
         let lock = fs::read(root.join(DEPENDENCY_LOCK_FILE)).unwrap();
         let expected = fs::read(&reference).unwrap();
         let path = referenced_payload(&workspace);
+        let mut obsolete: serde_json::Value = serde_json::from_slice(&expected).unwrap();
+        obsolete["projection_schema"] = json!("obsolete");
+        fs::write(&reference, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+        assert!(artifact_fingerprint(&workspace).is_none());
+        assert_eq!(
+            resolve().unwrap().resolution.outcome,
+            ResolutionOutcome::ExactCache
+        );
+        assert_eq!(fs::read(&reference).unwrap(), expected);
         let verified = artifact_fingerprint(&workspace).unwrap();
         fs::write(&reference, b"partial").unwrap();
         assert!(artifact_fingerprint(&workspace).is_none());

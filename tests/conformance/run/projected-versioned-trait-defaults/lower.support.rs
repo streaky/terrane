@@ -528,14 +528,14 @@ mod __terrane_trace {
         { Site { function: 0, file: 0, line: 17, column: 27, end_line: 17, end_column: 48 } },
         /* terrane-site-row: site 8: /app::main (src/main.trn:20:16-20:69) */
         { Site { function: 0, file: 0, line: 20, column: 16, end_line: 20, end_column: 69 } },
-        /* terrane-site-row: site 9: /app::main (src/main.trn:21:13-21:20) */
-        { Site { function: 0, file: 0, line: 21, column: 13, end_line: 21, end_column: 20 } },
-        /* terrane-site-row: site 10: /app::main (src/main.trn:22:16-22:84) */
-        { Site { function: 0, file: 0, line: 22, column: 16, end_line: 22, end_column: 84 } },
-        /* terrane-site-row: site 11: /app::main (src/main.trn:23:13-23:31) */
-        { Site { function: 0, file: 0, line: 23, column: 13, end_line: 23, end_column: 31 } },
-        /* terrane-site-row: site 12: /app::main (src/main.trn:24:13-24:31) */
-        { Site { function: 0, file: 0, line: 24, column: 13, end_line: 24, end_column: 31 } },
+        /* terrane-site-row: site 9: /app::main (src/main.trn:21:26-21:33) */
+        { Site { function: 0, file: 0, line: 21, column: 26, end_line: 21, end_column: 33 } },
+        /* terrane-site-row: site 10: /app::main (src/main.trn:27:16-27:84) */
+        { Site { function: 0, file: 0, line: 27, column: 16, end_line: 27, end_column: 84 } },
+        /* terrane-site-row: site 11: /app::main (src/main.trn:28:13-28:31) */
+        { Site { function: 0, file: 0, line: 28, column: 13, end_line: 28, end_column: 31 } },
+        /* terrane-site-row: site 12: /app::main (src/main.trn:29:13-29:31) */
+        { Site { function: 0, file: 0, line: 29, column: 13, end_line: 29, end_column: 31 } },
     ];
     #[cold]
     #[inline(never)]
@@ -552,9 +552,10 @@ mod __terrane_trace {
 // Source: <terrane>/projected/deps/provider-v2.trn
 // Namespace: deps/provider-v2
 pub use witness::Current;
-pub use terrane_versioned_trait::Hidden;
 pub use witness::Legacy;
+pub use provider_v2::Hidden as TerraneNsDepsProviderV2HiddenIdentity2F646570732F70726F76696465722D76320048696464656E;
 pub use provider_v2::Snapshot as TerraneNsDepsProviderV2SnapshotIdentity2F646570732F70726F76696465722D763200536E617073686F74;
+pub use terrane_versioned_trait::Hidden as TerraneNsDepsTerraneVersionedTraitHiddenIdentity2F646570732F74657272616E652D76657273696F6E65642D74726169740048696464656E;
 pub use terrane_versioned_trait::Snapshot as TerraneNsDepsTerraneVersionedTraitSnapshotIdentity2F646570732F74657272616E652D76657273696F6E65642D747261697400536E617073686F74;
 pub struct VisibleDescriptor {
     native_label: String,
@@ -592,7 +593,10 @@ pub fn read_snapshot_terrane_deps_provider_v2(
 }
 // Source: <terrane>/projected/deps/terrane-versioned-trait.trn
 // Namespace: deps/terrane-versioned-trait
-pub fn hidden() -> Result<Hidden, crate::TerraneForeignError> {
+pub fn hidden() -> Result<
+    TerraneNsDepsTerraneVersionedTraitHiddenIdentity2F646570732F74657272616E652D76657273696F6E65642D74726169740048696464656E,
+    crate::TerraneForeignError,
+> {
     match std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| terrane_versioned_trait::hidden()),
     ) {

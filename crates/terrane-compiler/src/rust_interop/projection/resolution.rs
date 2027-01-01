@@ -955,6 +955,7 @@ fn project_native_members(
             normalize_projected_items(&mut dependency.items, &mut dependency.declined);
         }
     }
+    super::descriptor_owners::add_backing_owners(projected);
     let native_owner_aliases = foreign_impls::project_foreign_owner_impls(
         projected,
         rustdocs,

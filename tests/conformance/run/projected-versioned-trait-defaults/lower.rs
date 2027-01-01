@@ -12,7 +12,10 @@ fn main() {
     let legacy_count: terrane_int_support::Int;
     let current_active: bool;
     let defaults: VisibleDescriptor;
-    let extra: Hidden;
+    let extra: TerraneNsDepsTerraneVersionedTraitHiddenIdentity2F646570732F74657272616E652D76657273696F6E65642D74726169740048696464656E;
+    let current_extra: TerraneNsDepsProviderV2HiddenIdentity2F646570732F70726F76696465722D76320048696464656E;
+    let legacy_field: terrane_int_support::Int;
+    let current_field: bool;
     let supplied: VisibleDescriptor;
     old = __terrane_raised(
         terrane_static_trn_4c6567616379_new(),
@@ -117,8 +120,13 @@ fn main() {
     );
     extra = __terrane_raised(
         hidden(),
-        9 /* terrane-site: src/main.trn:21:13-21:20 */,
+        9 /* terrane-site: src/main.trn:21:26-21:33 */,
     );
+    current_extra = provider_v2::Hidden { 0: true };
+    legacy_field = terrane_int_support::Int::from(i128::from(*&extra.0));
+    current_field = current_extra.0;
+    println!("{}", terrane_scalar_support::scalar_text(&legacy_field));
+    println!("{}", terrane_scalar_support::scalar_text(&current_field));
     supplied = {
         let __terrane_conversion_input_0 = String::from("supplied");
         let __terrane_conversion_input_1 = Some(extra);
@@ -127,17 +135,17 @@ fn main() {
                 __terrane_conversion_input_0,
                 __terrane_conversion_input_1,
             ),
-            10 /* terrane-site: src/main.trn:22:16-22:84 */,
+            10 /* terrane-site: src/main.trn:27:16-27:84 */,
         )
     };
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         defaults; __terrane_raised(describe(__terrane_conversion_input_0),
-        11 /* terrane-site: src/main.trn:23:13-23:31 */) })
+        11 /* terrane-site: src/main.trn:28:13-28:31 */) })
     );
     println!(
         "{}", terrane_scalar_support::scalar_text(&{ let __terrane_conversion_input_0 =
         supplied; __terrane_raised(describe(__terrane_conversion_input_0),
-        12 /* terrane-site: src/main.trn:24:13-24:31 */) })
+        12 /* terrane-site: src/main.trn:29:13-29:31 */) })
     );
 }

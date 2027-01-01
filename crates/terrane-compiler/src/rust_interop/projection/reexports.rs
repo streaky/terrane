@@ -1233,14 +1233,30 @@ pub(super) fn external_reexport_rustdocs(
     for (dependency_index, ((dependency, document, public_paths), projection)) in
         rustdocs.iter().zip(projected).enumerate()
     {
-        let summaries = document
+        let aliases = signature_foreign_aliases(dependency, &projection.items);
+        if aliases.is_empty() {
+            continue;
+        }
+        // The first signature pass has paths, not Rustdoc IDs. Two versions
+        // can spell a type identically. Never let HashMap iteration choose
+        // which owner's fields and methods an inferred facade name acquires.
+        // Explicit exports and exact per-ID rendering are handled separately.
+        let mut summaries = BTreeMap::new();
+        for summary in document
             .paths
             .values()
             .filter(|summary| summary.crate_id != 0 && is_value_nominal(summary.kind))
-            .map(|summary| (canonicalize_rust_path(&summary.path.join("::")), summary))
-            .collect::<BTreeMap<_, _>>();
-        for (rust_path, public_path) in signature_foreign_aliases(dependency, &projection.items) {
-            let Some(summary) = summaries.get(&rust_path) else {
+        {
+            let path = canonicalize_rust_path(&summary.path.join("::"));
+            if aliases.contains_key(&path) {
+                summaries
+                    .entry(path)
+                    .and_modify(|owner| *owner = None)
+                    .or_insert(Some(summary));
+            }
+        }
+        for (rust_path, public_path) in aliases {
+            let Some(Some(summary)) = summaries.get(&rust_path) else {
                 continue;
             };
             let Some(external) = document.external_crates.get(&summary.crate_id) else {
