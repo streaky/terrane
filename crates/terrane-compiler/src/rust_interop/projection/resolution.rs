@@ -11,13 +11,13 @@ use terrane_rust_analysis::cargo_graph::Metadata;
 
 use crate::cache_identity::LocalRustInputs;
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
-use crate::shared_cache::{self, Kind};
+use crate::shared_cache;
 
-use super::artifacts::{publish_shared_projection, read_shared_projection};
 use super::cache_identity::{selected_target, stable_rustc_verbose};
 use super::cargo_workspace::fetch_offline;
 use super::future_probes::FutureProbes;
-use super::resolution_batch::{PreparedProjection, can_share_generated, local_match};
+use super::resolution_batch::{PreparedProjection, can_share_generated};
+use super::storage;
 use super::{
     CargoExecution, CargoToolchain, DeclinedItem, ProjectedDependency, ProjectedKind, Projection,
     ProjectionError, ProjectionResolution, ProjectionSource, PublishedProjection, ResolutionEvent,
@@ -32,8 +32,8 @@ use super::{
     projection_cache_identity, projection_content_hash, proof_graph_identity,
     provider_fragment_public_paths, recursive_owner_dependencies, remove_legacy_projection_cache,
     resolve_cross_dependency_boundary_conversions, resolved_dependency_metadata,
-    rewrite_projected_owner_root, run_cargo, seed_dependency_lock, write_cache_atomically,
-    write_if_changed, write_workspace, write_workspace_with_bound_dependencies,
+    rewrite_projected_owner_root, run_cargo, seed_dependency_lock, write_if_changed,
+    write_workspace, write_workspace_with_bound_dependencies,
 };
 /// # Errors
 /// Returns a projection error when Cargo resolution, rustdoc generation, cache input reading, or
@@ -143,8 +143,8 @@ pub(crate) fn resolve_observing(
             .then_some(native_inputs),
         }));
         // Never promote a project file, or a generation rejected by history or finalization.
-        if let Some((entry, bytes)) = publication {
-            publish_shared_projection(&entry, &bytes);
+        if let Some((producer, bytes)) = publication {
+            producer.publish(&workspace, &projection.cache_identity, &bytes)?;
         }
         if let Some(prepared) = prepared {
             crate::check_batch::with_projection_cache(|batch| batch.remember(prepared));
@@ -175,7 +175,7 @@ struct ResolvedDependencies {
     metadata: Metadata,
     native_inputs: String,
     prepared: Option<Rc<PreparedProjection>>,
-    publication: Option<(shared_cache::Entry, Rc<Vec<u8>>)>,
+    publication: Option<(storage::Producer, Rc<Vec<u8>>)>,
 }
 
 fn write_local_identity(workspace: &Path, local_sources: &str) -> Result<(), ProjectionError> {
@@ -250,116 +250,43 @@ fn resolve_dependencies(
     let native_inputs = native_input_identity(workspace, local_sources, &target, &rustc_verbose)?;
     let identity = projection_cache_identity(&native_inputs, dependencies, demands, sandbox);
     write_local_identity(workspace, local_sources)?;
-    let cache_path = workspace.join("projection.json");
-    let on_disk = fs::read(&cache_path);
-    let (in_batch, reuse) = if demands.is_none() {
-        crate::check_batch::with_projection_cache(|batch| (true, batch.reuse(&identity, &on_disk)))
-            .unwrap_or_default()
-    } else {
-        (false, None)
-    };
-    if let Some((prepared, install)) = reuse {
+    let in_batch = demands.is_none()
+        && crate::check_batch::with_projection_cache(
+            super::resolution_batch::ProjectionBatch::begin_lookup,
+        )
+        .is_some();
+    let managed = demands.is_none() && shared_cache::active();
+    let portable = (in_batch || managed) && can_share_generated(&metadata, &local_inputs);
+    let (cached, producer) = storage::Request {
+        workspace,
+        identity: &identity,
+        native_inputs: &native_inputs,
+        sandbox,
+        in_batch,
+        portable,
+    }
+    .lookup(managed)?;
+    if let Some(hit) = cached {
+        let mut projection = hit.projection;
+        projection.containment = sandbox;
+        projection.resolution = exact_cache_resolution(&identity, hit.installed_from_batch);
         write_workspace_with_bound_dependencies(
             root,
             workspace,
             dependencies,
-            &prepared.projection.bound_dependencies,
+            &projection.bound_dependencies,
         )?;
-        if install {
-            write_cache_atomically(&cache_path, &[&prepared.bytes])?;
-        }
         remove_legacy_projection_cache(workspace)?;
         cache_check.finish();
-        crate::compilation_progress::note("using in-memory projection cache", root.display());
-        let mut projection = prepared.projection.clone();
-        projection.containment = sandbox;
-        projection.resolution = exact_cache_resolution(&identity, install);
+        crate::compilation_progress::note(hit.stage, root.display());
         return Ok(ResolvedDependencies {
             projection,
             local_inputs,
             metadata,
             native_inputs,
-            prepared: Some(prepared),
+            prepared: hit.prepared,
             publication: None,
         });
-    }
-    // The graph has been resolved and locked in this workspace. A contender
-    // waits for the producer and checks the artifact only after acquiring its lock.
-    let (candidate, shared) = match local_match(&identity, &on_disk) {
-        Some(true) => (on_disk.ok(), None),
-        Some(false)
-            if demands.is_none()
-                && shared_cache::active()
-                && can_share_generated(&metadata, &local_inputs) =>
-        {
-            drop(on_disk);
-            let key = format!("{}:{identity}", crate::cache_identity::COMPILER);
-            let entry = shared_cache::lock(Kind::Projection, key.as_bytes()).ok();
-            (entry.as_ref().and_then(read_shared_projection), entry)
-        }
-        _ => (None, None),
-    };
-    if let Some(bytes) = candidate {
-        let installed = shared.is_some();
-        if let Ok(mut cached) = serde_json::from_slice::<Projection>(&bytes)
-            && cached.cache_identity == identity
-            && (!installed
-                || (cached.source == ProjectionSource::Local
-                    && cached.resolution.outcome == ResolutionOutcome::LocalRustdoc
-                    && cached.containment == sandbox
-                    && cached.removed.is_empty()))
-        {
-            let actual_hash = projection_content_hash(&cached)?;
-            if cached.content_hash != actual_hash {
-                return Err(ProjectionError {
-                    message: format!(
-                        "cached dependency projection `{}` failed its content hash: expected `{}`, computed `{actual_hash}`",
-                        cache_path.display(),
-                        cached.content_hash
-                    ),
-                });
-            }
-            if cached.native_build_identity
-                != binding_build_identity(&native_inputs, &cached.bound_dependencies)
-            {
-                return Err(ProjectionError {
-                    message: format!(
-                        "cached dependency projection `{}` has a mismatched native build",
-                        cache_path.display()
-                    ),
-                });
-            }
-            cached.containment = sandbox;
-            cached.resolution = exact_cache_resolution(&identity, false);
-            write_workspace_with_bound_dependencies(
-                root,
-                workspace,
-                dependencies,
-                &cached.bound_dependencies,
-            )?;
-            if installed {
-                write_cache_atomically(&cache_path, &[&bytes])?;
-            }
-            remove_legacy_projection_cache(workspace)?;
-            cache_check.finish();
-            let stage = if installed {
-                "using shared projection cache"
-            } else {
-                "using exact projection cache"
-            };
-            crate::compilation_progress::note(stage, root.display());
-            let prepared = in_batch
-                .then(|| PreparedProjection::new(&cached, Rc::new(bytes), installed))
-                .flatten();
-            return Ok(ResolvedDependencies {
-                projection: cached,
-                local_inputs,
-                metadata,
-                native_inputs,
-                prepared,
-                publication: None,
-            });
-        }
     }
     cache_check.finish();
     crate::compilation_progress::note(
@@ -397,7 +324,7 @@ fn resolve_dependencies(
                 serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
                     message: format!("cannot serialize published dependency projection: {error}"),
                 })?;
-            write_cache_atomically(&cache_path, &[&bytes])?;
+            storage::write_local(workspace, &bytes)?;
             remove_legacy_projection_cache(workspace)?;
             projection
                 .probes
@@ -421,7 +348,7 @@ fn resolve_dependencies(
     // and projection schema change the questions, not their Cargo graph.
     let proof_identity = proof_graph_identity(&native_inputs, sandbox, &[]);
     let rustdoc_inputs = super::reexports::RustdocInputs::new(workspace, &metadata, &local_inputs);
-    let packages = super::package_identities::Packages::new(&rustdoc_inputs.graph, BTreeMap::new());
+    let packages = rustdoc_inputs.packages();
     let overlays = namespace_overlays_from_metadata(&packages, dependencies)?;
     let mut rustdocs = Vec::with_capacity(dependencies.len());
     let mut external_reexports = Vec::with_capacity(dependencies.len());
@@ -496,10 +423,6 @@ fn resolve_dependencies(
         }
     }
     let mut canonical_public_paths = vec![declared_public_paths.clone(); dependencies.len()];
-    let packages = super::package_identities::Packages::new(
-        &rustdoc_inputs.graph,
-        super::package_identities::read_artifacts(workspace)?,
-    );
     let package_id = rustdoc_inputs.graph.root.ok_or_else(|| ProjectionError {
         message: "Rust dependency workspace has no resolved root package".to_owned(),
     })?;
@@ -886,12 +809,12 @@ fn resolve_dependencies(
     projection.checked_calls = super::checked_calls::Handoff::produce(&projection);
     projection.interface_inventory = super::NativeInterfaceInventory::produce(&projection);
     projection.content_hash = projection_content_hash(&projection)?;
-    let bytes = serde_json::to_vec_pretty(&projection).map_err(|error| ProjectionError {
+    let bytes = serde_json::to_vec(&projection).map_err(|error| ProjectionError {
         message: format!("cannot serialize dependency projection: {error}"),
     })?;
     // The workspace lock does not freeze external path packages. Do not
     // publish under the old key if their bytes changed while producing it.
-    if shared.is_some() {
+    if producer.is_some() || (in_batch && portable) {
         let current = crate::cache_identity::local_rust_inputs_from_metadata(workspace, &metadata)
             .map_err(|message| ProjectionError { message })?;
         if current.identity != local_inputs.identity {
@@ -901,22 +824,20 @@ fn resolve_dependencies(
             });
         }
     }
-    write_cache_atomically(&cache_path, &[&bytes])?;
+    if producer.is_none() {
+        storage::write_local(workspace, &bytes)?;
+    }
     remove_legacy_projection_cache(workspace)?;
     // Only local resolution has a complete Rustdoc live set. Exact and
     // published projections do not consume these documents.
     rustdoc_inputs.prune_cache()?;
     finalization.finish();
-    let (prepared, publication) = if in_batch || shared.is_some() {
+    let (prepared, publication) = if in_batch || producer.is_some() {
         let bytes = Rc::new(bytes);
         let prepared = in_batch
-            .then(|| {
-                let share_on_miss =
-                    shared.is_some() || can_share_generated(&metadata, &local_inputs);
-                PreparedProjection::new(&projection, Rc::clone(&bytes), share_on_miss)
-            })
+            .then(|| PreparedProjection::new(&projection, Rc::clone(&bytes), portable))
             .flatten();
-        (prepared, shared.map(|entry| (entry, bytes)))
+        (prepared, producer.map(|entry| (entry, bytes)))
     } else {
         (None, None)
     };

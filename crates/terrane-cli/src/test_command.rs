@@ -545,12 +545,10 @@ fn build_native_compilation(
             artifact: terrane_compiler::ArtifactKind::Executable,
         },
     )?;
-    let target_dir = package.root.join(".trn/cache/target");
     prepare_artifact(
         CliCommand::Build,
         &crate_dir,
         role,
-        &target_dir,
         &rust_files,
         &package.units,
         compilation,

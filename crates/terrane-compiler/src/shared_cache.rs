@@ -150,6 +150,12 @@ impl Entry {
         path.canonicalize()
     }
 
+    pub(crate) fn target_directory(&self) -> io::Result<PathBuf> {
+        let path = self.path.join("build/terrane-target");
+        private_directory(&path)?;
+        path.canonicalize()
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path

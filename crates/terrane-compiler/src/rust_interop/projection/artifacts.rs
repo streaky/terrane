@@ -16,25 +16,6 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const ARTIFACT_URL_ENV: &str = "TERRANE_PROJECTION_ARTIFACT_URL";
 
-/// The semantic projection hash deliberately excludes telemetry and history.
-/// Cover the complete portable byte stream too, before installing a local copy.
-pub(super) fn read_shared_projection(entry: &crate::shared_cache::Entry) -> Option<Vec<u8>> {
-    let mut bytes = fs::read(entry.path().join("projection.bin")).ok()?;
-    let end = bytes.len().checked_sub(32)?;
-    let (payload, checksum) = bytes.split_at(end);
-    if Sha256::digest(payload)[..] != *checksum {
-        return None;
-    }
-    bytes.truncate(end);
-    Some(bytes)
-}
-
-pub(super) fn publish_shared_projection(entry: &crate::shared_cache::Entry, bytes: &[u8]) {
-    let checksum = Sha256::digest(bytes);
-    // An unavailable optional accelerator must not invalidate a successful local resolution.
-    let _ = write_cache_atomically(&entry.path().join("projection.bin"), &[bytes, &checksum]);
-}
-
 pub(super) fn fetch_remote_projection(
     identity: &str,
     native_inputs: &str,
@@ -376,18 +357,25 @@ pub(super) fn write_cache_atomically(
     let name = path.file_name().ok_or_else(|| ProjectionError {
         message: format!("cache path `{}` has no file name", path.display()),
     })?;
-    let sequence = TEMP_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temporary = parent.join(format!(
-        ".{}.{}.{}.tmp",
-        name.to_string_lossy(),
-        std::process::id(),
-        sequence
-    ));
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(io_error("create temporary dependency cache"))?;
+    let (temporary, file) = loop {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temporary = parent.join(format!(
+            ".{}.{}.{}.tmp",
+            name.to_string_lossy(),
+            std::process::id(),
+            sequence
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            // A previous writer may have been interrupted before rename.
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(io_error("create temporary dependency cache")(error)),
+        }
+    };
     let mut file = std::mem::DropGuard::new(file, |file| {
         drop(file);
         let _ = fs::remove_file(&temporary);

@@ -1103,15 +1103,13 @@ fn standalone_test_tier_preserves_authored_rust_at_runtime() {
         },
     )
     .unwrap();
-    let target = crate_dir.join("target");
-    let (mut cargo, _lease) =
-        prepare_cargo_command(&crate_dir, &target, &compilation, role).unwrap();
+    let (mut cargo, outputs) = prepare_cargo_command(&crate_dir, &compilation, role).unwrap();
     let built = cargo
         .args(["build", "--offline", "--quiet"])
         .output()
         .unwrap();
     assert!(built.status.success(), "{built:?}");
-    let output = Command::new(target.join("debug").join(role.cargo_name()))
+    let output = Command::new(outputs.target.join("debug").join(role.cargo_name()))
         .arg(tier.cases[0].selector.to_string())
         .output()
         .unwrap();

@@ -86,6 +86,7 @@ pub(super) fn fetch_offline(root: &Path, workspace: &Path) -> Result<(), Project
         CargoExecution::Host,
         Some(root),
     )
+    .map(drop)
 }
 
 fn offline_fetch_hint(root: &Path, stderr: &str) -> &'static str {
@@ -186,7 +187,7 @@ pub(super) fn run_cargo(
     arguments: &[&str],
     toolchain: CargoToolchain,
     execution: CargoExecution,
-) -> Result<(), ProjectionError> {
+) -> Result<Vec<u8>, ProjectionError> {
     run_cargo_with_fetch_root(directory, arguments, toolchain, execution, None)
 }
 
@@ -196,7 +197,7 @@ fn run_cargo_with_fetch_root(
     toolchain: CargoToolchain,
     execution: CargoExecution,
     fetch_root: Option<&Path>,
-) -> Result<(), ProjectionError> {
+) -> Result<Vec<u8>, ProjectionError> {
     let sandboxed = matches!(execution, CargoExecution::Contained);
     let canonical_directory = if sandboxed {
         Some(
@@ -208,7 +209,7 @@ fn run_cargo_with_fetch_root(
         None
     };
     let working_directory = canonical_directory.as_deref().unwrap_or(directory);
-    // Leave final JSON in the workspace, but share dependency compilation.
+    // Stage raw JSON in the workspace, but share dependency compilation.
     // Separate contained build scripts by graph and sandbox policy.
     let build = if crate::shared_cache::active() && arguments.first() == Some(&"rustdoc") {
         let mut hash = crate::cache_io::HashWriter::new();
@@ -274,10 +275,7 @@ fn run_cargo_with_fetch_root(
             message: format!("cannot run Cargo dependency projection: {error}{toolchain_hint}"),
         })?;
     if output.status.success() {
-        if arguments.first() == Some(&"rustdoc") {
-            super::package_identities::record_artifacts(working_directory, &output.stdout)?;
-        }
-        return Ok(());
+        return Ok(output.stdout);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let hint = fetch_root.map_or("", |root| offline_fetch_hint(root, &stderr));

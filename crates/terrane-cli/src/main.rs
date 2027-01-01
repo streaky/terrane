@@ -1,3 +1,4 @@
+mod artifact_publication;
 mod build_progress;
 mod census_command;
 mod debug_command;
@@ -461,7 +462,6 @@ fn run_package_command(
             artifact: package.artifact,
         },
     )?;
-    let target_dir = package.root.join(".trn/cache/target");
     if let Some(progress) = &mut progress {
         progress.advance("compiling native artifact");
     }
@@ -469,7 +469,6 @@ fn run_package_command(
         command,
         &crate_dir,
         role,
-        &target_dir,
         &rust_files,
         &package.units,
         &compilation,
@@ -874,9 +873,29 @@ fn artifact_identity(
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn record_artifact_identity(crate_dir: &Path, identity: &str) -> Result<(), CliFailure> {
-    fs::write(crate_dir.join(".artifact-identity"), identity)
+fn record_artifact_identity(path: &Path, identity: &str) -> Result<(), CliFailure> {
+    artifact_publication::write_identity(path, identity.as_bytes())
         .map_err(|error| CliFailure::backend(format!("cannot record artifact identity: {error}")))
+}
+
+fn artifact_identity_matches(path: &Path, identity: &str) -> Result<bool, CliFailure> {
+    match fs::read(path) {
+        Ok(recorded) => Ok(recorded == identity.as_bytes()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(CliFailure::backend(format!(
+            "cannot read artifact identity: {error}"
+        ))),
+    }
+}
+
+fn invalidate_artifact_identity(path: &Path) -> Result<(), CliFailure> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(CliFailure::backend(format!(
+            "cannot invalidate artifact identity: {error}"
+        ))),
+    }
 }
 
 #[expect(
@@ -887,7 +906,6 @@ fn prepare_artifact(
     command: CliCommand,
     crate_dir: &Path,
     role: GeneratedCrateRole,
-    target_dir: &Path,
     rust_files: &[terrane_compiler::rust_ir::RenderedFile],
     units: &[terrane_compiler::SourceUnit],
     compilation: &terrane_compiler::Compilation,
@@ -897,41 +915,24 @@ fn prepare_artifact(
     let containment = compilation.dependency_containment;
     let dependency_identity = compilation.native_dependency_identity();
     let identity = artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?;
-    if fs::read_to_string(crate_dir.join(".artifact-identity"))
-        .ok()
-        .as_deref()
-        != Some(&identity)
-    {
-        let artifacts = crate_dir.join("artifacts");
-        if artifacts.exists() {
-            fs::remove_dir_all(&artifacts).map_err(|error| {
-                CliFailure::backend(format!("cannot invalidate cached artifacts: {error}"))
-            })?;
-        }
-        record_artifact_identity(crate_dir, &identity)?;
-    }
     if command == CliCommand::Check {
         let stamp = crate_dir.join("artifacts/check-success");
-        if !stamp.is_file() {
+        if !artifact_identity_matches(&stamp, &identity)? {
+            invalidate_artifact_identity(&stamp)?;
             run_cargo(
                 "check",
                 (crate_dir, role),
-                target_dir,
                 rust_files,
                 units,
                 compilation,
                 CargoProfile::Debug,
             )?;
-            record_artifact_identity(
-                crate_dir,
-                &artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?,
-            )?;
+            let checked_identity =
+                artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?;
             fs::create_dir_all(stamp.parent().expect("artifact stamp has a parent")).map_err(
                 |error| CliFailure::backend(format!("cannot create artifact cache: {error}")),
             )?;
-            fs::write(&stamp, []).map_err(|error| {
-                CliFailure::backend(format!("cannot record checked artifact: {error}"))
-            })?;
+            record_artifact_identity(&stamp, &checked_identity)?;
         }
         return Ok(None);
     }
@@ -945,37 +946,55 @@ fn prepare_artifact(
             "terrane_program"
         },
     );
-    if !artifact.is_file() {
-        run_cargo(
+    let identity_path = artifact.with_extension("terrane-identity");
+    let current = artifact_identity_matches(&identity_path, &identity)?;
+    let complete = artifact.is_file()
+        && (!cfg!(all(target_os = "windows", target_env = "msvc"))
+            || artifact_kind != terrane_compiler::ArtifactKind::DynamicLibrary
+            || artifact.with_extension("dll.lib").is_file());
+    if !current || !complete {
+        let outputs = run_cargo(
             if artifact_kind == terrane_compiler::ArtifactKind::Library {
                 "rustc"
             } else {
                 "build"
             },
             (crate_dir, role),
-            target_dir,
             rust_files,
             units,
             compilation,
             profile,
         )?;
         let built = artifact_path(
-            &target_dir.join(profile_directory),
+            &outputs.target.join(profile_directory),
             artifact_kind,
             role.cargo_name(),
         );
-        fs::create_dir_all(artifact.parent().expect("cached artifact has a parent")).map_err(
-            |error| CliFailure::backend(format!("cannot create artifact cache: {error}")),
-        )?;
-        fs::copy(&built, &artifact).map_err(|error| {
-            CliFailure::backend(format!("cannot cache built artifact: {error}"))
-        })?;
+        invalidate_artifact_identity(&identity_path)?;
         #[cfg(all(target_os = "windows", target_env = "msvc"))]
         if artifact_kind == terrane_compiler::ArtifactKind::DynamicLibrary {
-            cache_import_library(&built, &artifact)?;
+            artifact_publication::publish(
+                &built.with_extension("dll.lib"),
+                &artifact.with_extension("dll.lib"),
+                &outputs.intermediates,
+                profile_directory,
+                role.cargo_name(),
+            )
+            .map_err(|error| {
+                CliFailure::backend(format!("cannot publish import library: {error}"))
+            })?;
         }
+        artifact_publication::publish(
+            &built,
+            &artifact,
+            &outputs.intermediates,
+            profile_directory,
+            role.cargo_name(),
+        )
+        .map_err(|error| CliFailure::backend(format!("cannot publish built artifact: {error}")))?;
+        drop(outputs);
         record_artifact_identity(
-            crate_dir,
+            &identity_path,
             &artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?,
         )?;
     }
@@ -1075,18 +1094,6 @@ fn preserve_coverage_object(directory: &Path, source: &Path) -> Result<(), CliFa
     Ok(())
 }
 
-#[cfg(any(test, all(target_os = "windows", target_env = "msvc")))]
-fn cache_import_library(built: &Path, cached: &Path) -> Result<(), CliFailure> {
-    let built = built.with_extension("dll.lib");
-    let cached = cached.with_extension("dll.lib");
-    fs::copy(&built, &cached).map_err(|error| {
-        CliFailure::backend(format!(
-            "cannot cache dynamic-library import library: {error}"
-        ))
-    })?;
-    Ok(())
-}
-
 fn print_rust(compilation: &terrane_compiler::Compilation) {
     print!("{}", compilation.rust);
     println!("// Generated Rust form: standalone");
@@ -1143,19 +1150,14 @@ fn write_rust(
 fn run_cargo(
     command: &str,
     (crate_dir, role): (&Path, GeneratedCrateRole),
-    target_dir: &Path,
     rust_files: &[terrane_compiler::rust_ir::RenderedFile],
     units: &[terrane_compiler::SourceUnit],
     compilation: &terrane_compiler::Compilation,
     profile: CargoProfile,
-) -> Result<(), CliFailure> {
+) -> Result<terrane_compiler::native_build::NativeOutputs, CliFailure> {
     let rustflags = std::env::var_os("RUSTFLAGS").unwrap_or_default();
-    let (mut cargo, _cache_lease) = terrane_compiler::native_build::prepare_cargo_command(
-        crate_dir,
-        target_dir,
-        compilation,
-        role,
-    )?;
+    let (mut cargo, outputs) =
+        terrane_compiler::native_build::prepare_cargo_command(crate_dir, compilation, role)?;
     cargo.args([
         command,
         "--quiet",
@@ -1184,7 +1186,7 @@ fn run_cargo(
         .output()
         .map_err(|error| CliFailure::backend(format!("failed to start Cargo: {error}")))?;
     if output.status.success() {
-        return Ok(());
+        return Ok(outputs);
     }
     let messages = String::from_utf8_lossy(&output.stdout);
     let mut messages = messages.lines().filter_map(|line| {
@@ -2442,7 +2444,6 @@ mod tests {
         let failure = run_cargo(
             "check",
             (&directory, GeneratedCrateRole::Application),
-            &directory.join("target"),
             &rust_files,
             &units,
             &terrane_compiler::compile(
@@ -2463,28 +2464,6 @@ mod tests {
         .render(&units[0].source);
         assert!(diagnostic.starts_with(&format!("{expected}note: raw rustc diagnostic:\n")));
         assert!(diagnostic.contains("missing_backend_name"));
-        fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn windows_import_library_cache_copies_the_dll_companion() {
-        let directory =
-            std::env::temp_dir().join(format!("terrane-import-library-{}", std::process::id()));
-        if directory.exists() {
-            fs::remove_dir_all(&directory).unwrap();
-        }
-        let built = directory.join("target/debug/terrane_program.dll");
-        let cached = directory.join("artifacts/debug/terrane_program.dll");
-        fs::create_dir_all(built.parent().unwrap()).unwrap();
-        fs::create_dir_all(cached.parent().unwrap()).unwrap();
-        fs::write(built.with_extension("dll.lib"), b"import-library").unwrap();
-
-        assert!(cache_import_library(&built, &cached).is_ok());
-
-        assert_eq!(
-            fs::read(cached.with_extension("dll.lib")).unwrap(),
-            b"import-library"
-        );
         fs::remove_dir_all(directory).unwrap();
     }
 }

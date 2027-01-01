@@ -23,6 +23,7 @@
 //! - `reexports.rs`: supplemental Rustdoc discovery for reexports.
 //! - `resolution.rs`: the resolution transaction and impl-witness/bound admission policy.
 //! - `rustdoc_support.rs`: Rustdoc path resolution, type inspection, and boundary capabilities.
+//! - `storage.rs`: leased exact projection payloads and local integrity references.
 //! - `source_rendering.rs`: Terrane declaration rendering and import closure.
 //! - `type_rendering.rs`: Rust type spelling and instantiated nominal names.
 //! - `associated_types.rs`: canonical associated-result normalization and equality obligations.
@@ -93,6 +94,7 @@ mod resolution_batch;
 mod rustdoc_support;
 mod scoped_await;
 mod source_rendering;
+mod storage;
 #[cfg(test)]
 mod test_support;
 mod type_rendering;
@@ -109,6 +111,9 @@ pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
 pub(crate) use resolution_batch::ProjectionBatch;
 pub(crate) use scoped_await::ProjectedScopedAwait;
+pub(crate) use storage::artifact_fingerprint;
+#[cfg(test)]
+pub(crate) use storage::referenced_payload;
 
 use artifacts::{
     PublishedProjection, fetch_remote_projection, projection_content_hash,

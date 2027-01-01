@@ -156,10 +156,11 @@ fn copies_do_not_conflict() {
         ],
     );
     let graph = metadata.graph();
-    let packages = super::super::package_identities::Packages::new(
-        &graph,
-        BTreeMap::from([(std::path::PathBuf::from("/owner.rlib"), "owner".to_owned())]),
-    );
+    let artifacts = std::cell::RefCell::new(BTreeMap::from([(
+        std::path::PathBuf::from("/owner.rlib"),
+        "owner".to_owned(),
+    )]));
+    let packages = super::super::package_identities::Packages::new(&graph, &artifacts);
     let imports = plan(
         "consumer",
         &target,

@@ -266,6 +266,22 @@ fn changed_imported_contract_rechecks_unchanged_caller() {
     assert_eq!(package.output(), "fixed\n");
 }
 
+// These tests run under private_cache::run. Evict the actual payload; removing
+// its project reference alone would simply repair that reference on an exact hit.
+fn evict_projections() {
+    let slots = std::env::home_dir()
+        .unwrap()
+        .join("cache/terrane-v1/projections");
+    if slots.exists() {
+        for slot in fs::read_dir(slots).unwrap() {
+            let path = slot.unwrap().path().join("projection.bin");
+            if path.is_file() {
+                fs::remove_file(path).unwrap();
+            }
+        }
+    }
+}
+
 #[test]
 fn native_generic_contracts_survive_projection_cache_reloads() {
     if private_cache::run() {
@@ -304,10 +320,8 @@ function main;
         (wrong_owner_executor, Some("T0119"), ""),
     ] {
         package.source(source);
-        let projection = package.0.join(".trn/dependencies/projection.json");
-        if projection.exists() {
-            fs::remove_file(&projection).unwrap();
-        }
+        evict_projections();
+        let workspace = package.0.join(".trn/dependencies");
         let mut cold_diagnostics = None;
         for _ in 0..2 {
             // Force semantic reanalysis while retaining the projection on the second pass.
@@ -336,7 +350,8 @@ function main;
             } else {
                 assert!(checked.status.success(), "{stderr}");
             }
-            assert!(projection.is_file(), "the warm pass must load a projection");
+            assert!(workspace.join("projection.ref").is_file());
+            assert!(!workspace.join("projection.json").exists());
             if let Some(cold) = &cold_diagnostics {
                 assert_eq!(&diagnostics, cold, "{stderr}");
             } else {
@@ -365,10 +380,7 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
         .unwrap();
     for (source, rejects) in [(accepted.as_str(), false), (rejected.as_str(), true)] {
         package.source(source);
-        let projection = package.0.join(".trn/dependencies/projection.json");
-        if projection.exists() {
-            fs::remove_file(projection).unwrap();
-        }
+        evict_projections();
         let workspace = package.0.join(".trn/dependencies");
         let answers = workspace.join("program-oracle.json");
         for pass in 0..2 {
@@ -389,6 +401,8 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
                 .unwrap();
             let stderr = String::from_utf8(checked.stderr).unwrap();
             assert!(!workspace.join("src/bin").exists(), "{stderr}");
+            assert!(workspace.join("projection.ref").is_file(), "{stderr}");
+            assert!(!workspace.join("projection.json").exists());
             if rejects {
                 assert!(!checked.status.success(), "{stderr}");
                 assert!(stderr.contains("error[T0119]"), "{stderr}");

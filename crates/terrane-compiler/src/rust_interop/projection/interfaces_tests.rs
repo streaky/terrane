@@ -439,7 +439,8 @@ fn recover(
         .into_iter()
         .map(|package| ("/traits.rmeta".into(), package.to_owned()))
         .collect();
-    let packages = super::package_identities::Packages::new(&graph, artifacts);
+    let artifacts = std::cell::RefCell::new(artifacts);
+    let packages = super::package_identities::Packages::new(&graph, &artifacts);
     project_external_provided_trait_methods(
         &mut projected,
         &rustdocs,

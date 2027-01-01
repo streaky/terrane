@@ -145,11 +145,13 @@ fn projection_inputs(
         ".trn/projection-cache.json",
         ".trn/dependencies/Cargo.toml",
         ".trn/dependencies/Cargo.lock",
-        ".trn/dependencies/projection.json",
     ] {
         hash.file(&root.join(name))?;
     }
     if !package.rust_dependencies.is_empty() {
+        let artifact =
+            crate::rust_interop::projection::artifact_fingerprint(&root.join(".trn/dependencies"))?;
+        hash.part(artifact.as_bytes());
         let current;
         let sources = if let Some(sources) = expected_sources {
             sources

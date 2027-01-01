@@ -379,6 +379,7 @@ fn check_reports_projected_native_macro_error_and_warning() {
 
 #[test]
 fn manifest_file_and_package_directory_use_the_shared_cli_pipeline() {
+    use std::os::unix::fs::MetadataExt as _;
     let package = TempPackage::new();
     let executable = env!("CARGO_BIN_EXE_terrane");
 
@@ -448,12 +449,17 @@ fn manifest_file_and_package_directory_use_the_shared_cli_pipeline() {
         )
         .unwrap()
     );
-    fs::remove_dir_all(build_root.join("cache/target")).unwrap();
+    assert!(!build_root.join("cache/target").exists());
+    let original = fs::File::open(&executable_path).unwrap();
     let cached_build = Command::new(executable)
         .args(["build", package.0.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(cached_build.status.success());
+    assert_eq!(
+        original.metadata().unwrap().ino(),
+        fs::metadata(&executable_path).unwrap().ino()
+    );
     assert_eq!(
         PathBuf::from(String::from_utf8(cached_build.stdout).unwrap().trim()),
         executable_path
@@ -653,7 +659,7 @@ fn cached_dynamic_library_links_and_loads_without_shared_build_outputs() {
     let artifact = PathBuf::from(String::from_utf8(build.stdout).unwrap().trim());
     let slot = artifact.parent().unwrap();
     // A host must load solely from the public slot, not accidentally from Cargo's outputs.
-    fs::remove_dir_all(package.0.join(".trn/cache/target")).unwrap();
+    assert!(!package.0.join(".trn/cache/target").exists());
     let source = package.0.join("host.rs");
     fs::write(
         &source,

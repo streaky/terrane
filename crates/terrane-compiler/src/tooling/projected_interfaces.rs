@@ -53,10 +53,8 @@ pub(super) fn projection_inputs(package: &Package, local: &str) -> Option<String
     ] {
         hash.part(input);
     }
-    // Stream the artifact last. Its embedded digest can outlive edited bindings;
-    // only identical bytes can reuse a checked snapshot without revalidation.
-    let mut artifact = fs::File::open(workspace.join("projection.json")).ok()?;
-    std::io::copy(&mut artifact, &mut hash).ok()?;
+    let artifact = crate::rust_interop::projection::artifact_fingerprint(&workspace)?;
+    hash.part(artifact.as_bytes());
     Some(hash.finish_hex())
 }
 

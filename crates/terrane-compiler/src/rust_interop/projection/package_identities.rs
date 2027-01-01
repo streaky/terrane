@@ -1,28 +1,16 @@
 //! Cargo package identities for document-local Rustdoc crate references.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rustdoc_types::ExternalCrate;
 use terrane_rust_analysis::cargo_graph::{Graph, MetadataPackage};
 
-use super::{ProjectionError, RustdocCrate};
+use super::RustdocCrate;
 
-const ARTIFACTS: &str = "target/rustdoc-57/package-artifacts.json";
-
-pub(super) fn read_artifacts(
-    workspace: &Path,
-) -> Result<BTreeMap<PathBuf, String>, ProjectionError> {
-    match std::fs::read(workspace.join(ARTIFACTS)) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(error) => Err(ProjectionError {
-            message: format!("cannot read Rustdoc package provenance: {error}"),
-        }),
-    }
-}
-
-pub(super) fn record_artifacts(workspace: &Path, stdout: &[u8]) -> Result<(), ProjectionError> {
+// Provenance comes from the very Cargo invocation that emitted the document.
+// Never merge a previous build's path map or trust one supplied by a project.
+pub(super) fn cargo_artifacts(stdout: &[u8]) -> BTreeMap<PathBuf, String> {
     #[derive(serde::Deserialize)]
     struct Artifact {
         reason: String,
@@ -30,7 +18,7 @@ pub(super) fn record_artifacts(workspace: &Path, stdout: &[u8]) -> Result<(), Pr
         filenames: Vec<PathBuf>,
     }
 
-    let mut artifacts = read_artifacts(workspace)?;
+    let mut current = BTreeMap::new();
     for line in stdout.split(|byte| *byte == b'\n') {
         let Ok(message) = serde_json::from_slice::<Artifact>(line) else {
             continue;
@@ -39,23 +27,23 @@ pub(super) fn record_artifacts(workspace: &Path, stdout: &[u8]) -> Result<(), Pr
             continue;
         }
         for file in message.filenames {
-            artifacts.insert(file, message.package_id.clone());
+            current.insert(file, message.package_id.clone());
         }
     }
-    let bytes = serde_json::to_vec(&artifacts).map_err(|error| ProjectionError {
-        message: format!("cannot encode Rustdoc package provenance: {error}"),
-    })?;
-    super::write_cache_atomically(&workspace.join(ARTIFACTS), &[&bytes])
+    current
 }
 
 pub(super) struct Packages<'a> {
     pub(super) graph: &'a Graph<'a>,
-    artifacts: BTreeMap<PathBuf, String>,
+    artifacts: &'a RefCell<BTreeMap<PathBuf, String>>,
     reachable: RefCell<BTreeMap<&'a str, BTreeSet<&'a str>>>,
 }
 
 impl<'a> Packages<'a> {
-    pub(super) fn new(graph: &'a Graph<'a>, artifacts: BTreeMap<PathBuf, String>) -> Self {
+    pub(super) fn new(
+        graph: &'a Graph<'a>,
+        artifacts: &'a RefCell<BTreeMap<PathBuf, String>>,
+    ) -> Self {
         Self {
             graph,
             artifacts,
@@ -138,7 +126,8 @@ impl<'a> Packages<'a> {
     }
 
     pub(super) fn artifact(&self, external: &ExternalCrate) -> Option<&'a str> {
-        let identity = self.artifacts.get(&external.path)?;
+        let artifacts = self.artifacts.borrow();
+        let identity = artifacts.get(&external.path)?;
         Some(&self.package(identity)?.id)
     }
 
@@ -196,6 +185,7 @@ impl<'a> Packages<'a> {
             html_root_url: None,
             path: self
                 .artifacts
+                .borrow()
                 .iter()
                 .find(|(_, identity)| identity.as_str() == package)
                 .map_or_default(|(path, _)| path.clone()),

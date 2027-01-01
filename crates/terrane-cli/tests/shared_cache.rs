@@ -61,6 +61,18 @@ impl Fixture {
             .map(|e| e.unwrap().path())
             .collect()
     }
+
+    fn projection(&self) -> PathBuf {
+        let slots = fs::read_dir(self.0.join("store/terrane-v1/projections"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|slot| slot.join("projection.bin").is_file())
+            .collect::<Vec<_>>();
+        let [slot] = slots.as_slice() else {
+            panic!("expected a single managed projection: {slots:?}");
+        };
+        slot.clone()
+    }
 }
 
 impl Drop for Fixture {
@@ -301,6 +313,110 @@ fn applications_with_equal_role_names_cannot_swap_binaries() {
 }
 
 #[test]
+fn rebuilding_preserves_running_images_and_other_profiles() {
+    use std::os::unix::fs::MetadataExt as _;
+    let fixture = Fixture::new();
+    let app = fixture.app("running", 42);
+    let source = app.join("src/main.trn");
+    let next = fs::read(&source).unwrap();
+    fs::write(&source, "namespace app\nfunction main;\n    rust\n        std::io::stdin().read_line(&mut String::new()).unwrap();\n    print; 17\n").unwrap();
+    let build = || PathBuf::from(fixture.invoke("build", &app).trim());
+    let path = build();
+    let old = File::open(&path).unwrap();
+    let mut process = Command::new(&path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    fs::write(&source, next).unwrap();
+    assert_eq!(build(), path);
+    let new = File::open(&path).unwrap();
+    assert_ne!(old.metadata().unwrap().ino(), new.metadata().unwrap().ino());
+    assert_eq!(new.metadata().unwrap().nlink(), 1);
+    let release = success(
+        fixture
+            .command()
+            .args(["build", "--release"])
+            .arg(&app)
+            .output()
+            .unwrap(),
+    );
+    assert_ne!(Path::new(release.trim()), path);
+    assert_eq!(
+        success(Command::new(release.trim()).output().unwrap()),
+        "42\n"
+    );
+    assert_eq!(build(), path);
+    assert_eq!(
+        fs::metadata(&path).unwrap().ino(),
+        new.metadata().unwrap().ino()
+    );
+    success(fixture.command().args(["cache", "clean"]).output().unwrap());
+    assert_eq!(success(Command::new(&path).output().unwrap()), "42\n");
+    drop(process.stdin.take());
+    assert_eq!(success(process.wait_with_output().unwrap()), "17\n");
+}
+
+#[test]
+fn portable_projection_replays_and_recovers_offline() {
+    use std::os::unix::fs::MetadataExt as _;
+    let exe = std::env::current_exe().unwrap();
+    let fixture = Fixture::under(exe.parent().unwrap());
+    let case = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance/run/projected-static-associated-owner");
+    let [a, b] = ["first", "second"].map(|name| {
+        let root = fixture.0.join(name);
+        fixture::copy_project(&case, &root);
+        root
+    });
+    let check = |root: &Path| {
+        success(
+            fixture
+                .command()
+                .env("CARGO_NET_OFFLINE", "true")
+                .arg("check")
+                .arg(root)
+                .output()
+                .unwrap(),
+        );
+        let workspace = root.join(".trn/dependencies");
+        assert!(!workspace.join("projection.json").exists());
+        fs::read(workspace.join("projection.ref")).unwrap()
+    };
+    let reference = check(&a);
+    let slot = fixture.projection();
+    let path = slot.join("projection.bin");
+    let payload = File::open(&path).unwrap();
+    let lock = fs::read(a.join("terrane-dependencies.lock")).unwrap();
+    assert_eq!(check(&b), reference);
+    assert_eq!(fixture.projection(), slot);
+    assert_eq!(check(&a), reference);
+    assert_eq!(
+        fs::metadata(&path).unwrap().ino(),
+        payload.metadata().unwrap().ino()
+    );
+    assert!(!b.join(".trn/dependencies/target/rustdoc-57").exists());
+    let b_ref = b.join(".trn/dependencies/projection.ref");
+    fs::remove_file(&b_ref).unwrap();
+    assert_eq!(check(&b), reference);
+    assert_eq!(
+        fs::metadata(&path).unwrap().ino(),
+        payload.metadata().unwrap().ino()
+    );
+    fs::write(&path, b"partial payload").unwrap();
+    assert_eq!(check(&a), reference);
+    assert_ne!(
+        fs::metadata(&path).unwrap().ino(),
+        payload.metadata().unwrap().ino()
+    );
+    success(fixture.command().args(["cache", "clean"]).output().unwrap());
+    assert!(!path.exists());
+    assert_eq!(check(&b), reference);
+    assert_eq!(fixture.projection(), slot);
+    assert_eq!(fs::read(b.join("terrane-dependencies.lock")).unwrap(), lock);
+}
+
+#[test]
 fn known_proofs_survive_native_cache_collection() {
     // Rustdoc masks host /tmp. Keep the isolated home and patch visible to it.
     let exe = std::env::current_exe().unwrap();
@@ -331,7 +447,12 @@ fn known_proofs_survive_native_cache_collection() {
             .join("target/debug/build/terrane_dependency_projection")
             .exists()
     );
+    // Evict only the native work, not the projection whose declarations
+    // would otherwise need a fresh Rustdoc build before caller proofs.
+    let reader = File::open(fixture.projection().join(".lock")).unwrap();
+    reader.lock_shared().unwrap();
     cache("clean");
+    drop(reader);
     assert!(!cache("info").contains("native:"));
     check();
     assert_eq!(fs::read(answers).unwrap(), known);

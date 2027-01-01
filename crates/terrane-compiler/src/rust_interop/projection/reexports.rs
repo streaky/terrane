@@ -295,6 +295,12 @@ fn rustdoc_output_path(workspace: &Path, target: Option<&str>, crate_name: &str)
     directory.join("doc").join(format!("{crate_name}.json"))
 }
 
+struct GeneratedRustdoc {
+    document: RustdocCrate,
+    bytes: Vec<u8>,
+    artifacts: BTreeMap<PathBuf, String>,
+}
+
 fn generate_rustdoc(
     workspace: &Path,
     package_spec: &str,
@@ -303,7 +309,7 @@ fn generate_rustdoc(
     target: Option<&str>,
     containment: Containment,
     retain_hidden_definitions: bool,
-) -> Result<(RustdocCrate, Vec<u8>), ProjectionError> {
+) -> Result<GeneratedRustdoc, ProjectionError> {
     #[cfg(test)]
     super::work::rustdoc_generation();
     let generation =
@@ -327,7 +333,7 @@ fn generate_rustdoc(
     if retain_hidden_definitions {
         rustdoc_args.push("--document-hidden-items");
     }
-    run_cargo(
+    let stdout = run_cargo(
         workspace,
         &rustdoc_args,
         CargoToolchain::RustdocNightly,
@@ -351,7 +357,17 @@ fn generate_rustdoc(
             message: error.message,
         })?;
     loading.finish();
-    Ok((document, bytes))
+    let mut current = super::package_identities::cargo_artifacts(&stdout);
+    let artifacts = document
+        .external_crates
+        .values()
+        .filter_map(|external| current.remove_entry(&external.path))
+        .collect();
+    Ok(GeneratedRustdoc {
+        document,
+        bytes,
+        artifacts,
+    })
 }
 
 pub(super) struct RustdocInputs<'a> {
@@ -361,6 +377,7 @@ pub(super) struct RustdocInputs<'a> {
     package_digests: RefCell<BTreeMap<&'a str, PackageDigest>>,
     local: &'a crate::cache_identity::LocalRustInputs,
     slots: RefCell<BTreeSet<PathBuf>>,
+    artifacts: RefCell<BTreeMap<PathBuf, String>>,
     portable: bool,
 }
 
@@ -382,13 +399,31 @@ impl<'a> RustdocInputs<'a> {
             package_digests: RefCell::new(BTreeMap::new()),
             local,
             slots: RefCell::new(BTreeSet::new()),
+            artifacts: RefCell::default(),
             portable: crate::shared_cache::active()
                 && super::resolution_batch::can_share_generated(metadata, local),
         }
     }
 
+    pub(super) fn packages(&self) -> super::package_identities::Packages<'_> {
+        super::package_identities::Packages::new(&self.graph, &self.artifacts)
+    }
+
+    // Consumers may discover more owner documents after constructing Packages.
+    // Keep one live map for this resolution only, on both cold and warm reads.
+    fn record_artifacts(&self, document: &RustdocCrate, mut saved: BTreeMap<PathBuf, String>) {
+        let mut artifacts = self.artifacts.borrow_mut();
+        for external in document.external_crates.values() {
+            if let Some((path, identity)) = saved.remove_entry(&external.path)
+                && self.graph.packages.contains_key(identity.as_str())
+            {
+                artifacts.insert(path, identity);
+            }
+        }
+    }
+
     pub(super) fn prune_cache(self) -> Result<(), ProjectionError> {
-        if self.portable {
+        if crate::shared_cache::active() {
             // One workspace's demand cannot evict another's documents.
             return Ok(());
         }
@@ -500,6 +535,18 @@ fn missing_rustdoc_package(identity: &str) -> ProjectionError {
     }
 }
 
+#[derive(Deserialize, serde::Serialize)]
+struct CacheHeader {
+    #[serde(rename = "terrane_cache_identity")]
+    identity: String,
+    #[serde(rename = "terrane_cache_package")]
+    package: String,
+    #[serde(rename = "terrane_cache_crate")]
+    library: String,
+    #[serde(rename = "terrane_cache_artifacts")]
+    artifacts: BTreeMap<PathBuf, String>,
+}
+
 pub(super) fn cached_rustdoc(
     inputs: &RustdocInputs<'_>,
     package_spec: &str,
@@ -509,11 +556,6 @@ pub(super) fn cached_rustdoc(
     containment: Containment,
     retain_hidden_definitions: bool,
 ) -> Result<RustdocCrate, ProjectionError> {
-    #[derive(Deserialize)]
-    struct CacheHeader<'a> {
-        #[serde(borrow)]
-        terrane_cache_identity: &'a str,
-    }
     #[cfg(test)]
     super::work::rustdoc_acquisition();
     let workspace = inputs.workspace;
@@ -537,31 +579,45 @@ pub(super) fn cached_rustdoc(
     } else {
         "checking dependency Rustdoc cache"
     };
-    let shared = inputs
-        .portable
-        .then(|| {
-            crate::shared_cache::lock(crate::shared_cache::Kind::Rustdoc, fingerprint.as_bytes())
-        })
-        .transpose()
-        .map_err(super::io_error("lock shared Rustdoc cache"))?;
-    let cache_root = shared.as_ref().map_or_else(
-        || workspace.join("target/terrane-rustdoc-cache"),
-        |slot| slot.path().to_path_buf(),
-    );
+    let shared = if crate::shared_cache::active() {
+        let key = managed_rustdoc_key(workspace, &fingerprint, inputs.portable)?;
+        Some(
+            crate::shared_cache::lock(crate::shared_cache::Kind::Rustdoc, key.as_bytes())
+                .map_err(super::io_error("lock Rustdoc cache"))?,
+        )
+    } else {
+        None
+    };
+    let output_root = workspace.join("target/terrane-rustdoc-cache");
+    let cache_root = shared
+        .as_ref()
+        .map_or(output_root.as_path(), crate::shared_cache::Entry::path);
     let cache_path = rustdoc_cache_path(
-        &cache_root,
+        cache_root,
         package_spec,
         crate_name,
         target,
         retain_hidden_definitions,
     );
+    // The workspace lock protects Cargo's raw output across cache keys.
+    // Always acquire it after the managed slot lock.
+    fs::create_dir_all(&output_root).map_err(super::io_error("create Rustdoc cache directory"))?;
+    let _lock = lock_rustdoc_cache(&output_root)?;
     let cache = crate::compilation_progress::start(stage, package_spec);
-    if let Ok(bytes) = fs::read(&cache_path)
-        && let Ok(header) = serde_json::from_slice::<CacheHeader<'_>>(&bytes)
-        && header.terrane_cache_identity == fingerprint
+    let cached = match fs::read(&cache_path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(super::io_error("read Rustdoc cache")(error)),
+    };
+    if let Some(bytes) = cached
+        && let Ok(header) = serde_json::from_slice::<CacheHeader>(&bytes)
+        && header.identity == fingerprint
+        && header.package == package_spec
+        && header.library == crate_name
         && let Ok(document) =
             terrane_rust_analysis::parse_rustdoc(package_name, &bytes, RUSTDOC_TOOLCHAIN)
     {
+        inputs.record_artifacts(&document, header.artifacts);
         cache.finish();
         crate::compilation_progress::note("using cached Rustdoc metadata", package_spec);
         if shared.is_none() {
@@ -572,10 +628,11 @@ pub(super) fn cached_rustdoc(
     cache.finish();
     // Cargo writes the raw JSON to a workspace-local path, independent of
     // the document's fingerprint and hidden-item mode.
-    let output_root = workspace.join("target/terrane-rustdoc-cache");
-    fs::create_dir_all(&output_root).map_err(super::io_error("create Rustdoc cache directory"))?;
-    let _lock = lock_rustdoc_cache(&output_root)?;
-    let (document, bytes) = generate_rustdoc(
+    let GeneratedRustdoc {
+        document,
+        bytes,
+        artifacts,
+    } = generate_rustdoc(
         workspace,
         package_spec,
         crate_name,
@@ -584,33 +641,92 @@ pub(super) fn cached_rustdoc(
         containment,
         retain_hidden_definitions,
     )?;
-    let mut prefix =
-        Vec::with_capacity(fingerprint.len() + package_spec.len() + crate_name.len() + 96);
-    prefix.push(b'{');
-    for (key, value) in [
-        ("terrane_cache_identity", fingerprint.as_str()),
-        ("terrane_cache_package", package_spec),
-        ("terrane_cache_crate", crate_name),
-    ] {
-        serde_json::to_writer(&mut prefix, key).map_err(|error| ProjectionError {
-            message: format!("cannot serialize Rustdoc cache metadata: {error}"),
-        })?;
-        prefix.push(b':');
-        serde_json::to_writer(&mut prefix, value).map_err(|error| ProjectionError {
-            message: format!("cannot serialize Rustdoc cache metadata: {error}"),
-        })?;
-        prefix.push(b',');
+    let header = CacheHeader {
+        identity: fingerprint,
+        package: package_spec.to_owned(),
+        library: crate_name.to_owned(),
+        artifacts,
+    };
+    publish_rustdoc(
+        &cache_path,
+        &header,
+        &bytes,
+        workspace,
+        &rustdoc_output_path(workspace, target, crate_name),
+    )?;
+    inputs.record_artifacts(&document, header.artifacts);
+    if shared.is_none() {
+        inputs.record_slot(cache_path);
     }
+    Ok(document)
+}
+
+fn publish_rustdoc(
+    cache_path: &Path,
+    header: &CacheHeader,
+    bytes: &[u8],
+    workspace: &Path,
+    output: &Path,
+) -> Result<(), ProjectionError> {
+    let mut prefix = serde_json::to_vec(header).map_err(|error| ProjectionError {
+        message: format!("cannot serialize Rustdoc cache metadata: {error}"),
+    })?;
+    // Splice the validated document without decoding and reserializing its inventory.
+    prefix.pop();
+    prefix.push(b',');
     let Some(body) = bytes.trim_ascii_start().strip_prefix(b"{") else {
         return Err(ProjectionError {
             message: "generated Rustdoc is not a JSON object".to_owned(),
         });
     };
-    write_cache_atomically(&cache_path, &[&prefix, body])?;
-    if shared.is_none() {
-        inputs.record_slot(cache_path);
+    write_cache_atomically(cache_path, &[&prefix, body])?;
+    retire_rustdoc_output(workspace, output)
+}
+
+fn managed_rustdoc_key(
+    workspace: &Path,
+    fingerprint: &str,
+    portable: bool,
+) -> Result<String, ProjectionError> {
+    if portable {
+        return Ok(fingerprint.to_owned());
     }
-    Ok(document)
+    let workspace = fs::canonicalize(workspace)
+        .map_err(super::io_error("resolve private Rustdoc workspace"))?;
+    let mut key = HashWriter::new();
+    key.part(b"terrane-private-rustdoc-v1");
+    key.part(workspace.as_os_str().as_encoded_bytes());
+    key.part(fingerprint.as_bytes());
+    Ok(key.finish_hex())
+}
+
+// A Cargo target may be shared or symlinked. Never follow a symlink while
+// retiring output; only remove the ordinary file Cargo just published.
+fn retire_rustdoc_output(workspace: &Path, output: &Path) -> Result<(), ProjectionError> {
+    let Ok(relative) = output.strip_prefix(workspace) else {
+        return Ok(());
+    };
+    let mut path = workspace.to_path_buf();
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        let std::path::Component::Normal(name) = component else {
+            return Ok(());
+        };
+        path.push(name);
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(super::io_error("inspect Rustdoc staging output")(error)),
+        };
+        if components.peek().is_some() {
+            if !metadata.is_dir() {
+                return Ok(());
+            }
+        } else if metadata.is_file() {
+            fs::remove_file(&path).map_err(super::io_error("retire Rustdoc staging output"))?;
+        }
+    }
+    Ok(())
 }
 
 fn lock_rustdoc_cache(cache_root: &Path) -> Result<fs::File, ProjectionError> {
@@ -899,10 +1015,7 @@ pub(super) fn external_reexport_rustdocs(
     let workspace = inputs.workspace;
     // Aggregate every demanded facade binding by concrete owner so one projection run emits
     // and parses at most one supplemental rustdoc document per resolved owner package.
-    let packages = super::package_identities::Packages::new(
-        &inputs.graph,
-        super::package_identities::read_artifacts(workspace)?,
-    );
+    let packages = inputs.packages();
     let mut requests = BTreeMap::<(&str, String), ReexportRequest<'_>>::new();
     for (dependency_index, (dependency, document, public_paths)) in rustdocs.iter().enumerate() {
         for (id, public_path) in public_paths {

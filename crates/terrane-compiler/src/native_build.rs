@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::native_hydration::{Scratch, verify_generated_lock};
@@ -482,7 +482,7 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
 
 /// Select compatible Cargo intermediates, not a final executable target.
 /// The cache chooses an idle build directory for this graph and retains
-/// exclusive use of it until Cargo exits.
+/// exclusive use of it through artifact publication.
 fn intermediate_directory(
     root: &Path,
     compilation: &crate::Compilation,
@@ -510,21 +510,28 @@ fn intermediate_directory(
     crate::shared_cache::native_build(identity.finish_hex())
 }
 
+/// Cargo's two output trees are writable only while the lane is leased.
+#[derive(Debug)]
+pub struct NativeOutputs {
+    pub target: PathBuf,
+    pub intermediates: PathBuf,
+    _lease: crate::shared_cache::Entry,
+}
+
 /// Prepare a native Cargo process using the same fetch, containment and toolchain
 /// policy for ordinary artifacts and host-side consumer executables.
 /// The caller must hold the role's workspace lock for a shared project crate.
-/// Keep the returned cache lease alive through the command's completion.
+/// Keep the returned cache lease alive through publication of the finished artifact.
 ///
 /// # Errors
 ///
 /// Returns dependency-fetch or generated workspace preparation failures.
 pub fn prepare_cargo_command(
     crate_dir: &Path,
-    target_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
-) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
-    prepare_cargo_command_in(crate_dir, target_dir, compilation, role, None)
+) -> Result<(Command, NativeOutputs), NativeBuildError> {
+    prepare_cargo_command_in(crate_dir, compilation, role, None)
 }
 
 /// The tool slot, not the source package, owns the generated crate and its
@@ -534,23 +541,21 @@ pub(crate) fn prepare_tool_cargo_command(
     target_dir: &Path,
     compilation: &crate::Compilation,
     cwd: &Path,
-) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
+) -> Result<(Command, NativeOutputs), NativeBuildError> {
     prepare_cargo_command_in(
         crate_dir,
-        target_dir,
         compilation,
         GeneratedCrateRole::ConsumerTool,
-        Some(cwd),
+        Some((cwd, target_dir)),
     )
 }
 
 fn prepare_cargo_command_in(
     crate_dir: &Path,
-    target_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
-    cwd: Option<&Path>,
-) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
+    tool: Option<(&Path, &Path)>,
+) -> Result<(Command, NativeOutputs), NativeBuildError> {
     let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
     let containment = compilation.dependency_containment;
     let contained = has_rust_dependencies
@@ -558,7 +563,7 @@ fn prepare_cargo_command_in(
     let root = crate_dir.canonicalize().map_err(|error| {
         NativeBuildError::backend(format!("cannot canonicalize generated crate: {error}"))
     })?;
-    let cwd = cwd.unwrap_or(&root);
+    let cwd = tool.map_or(root.as_path(), |(cwd, _)| cwd);
     if has_rust_dependencies {
         if let Some(snapshot) = &compilation.dependency_snapshot {
             prepare_locked_workspace(&root, cwd, role, snapshot)
@@ -577,18 +582,21 @@ fn prepare_cargo_command_in(
             );
         }
     }
-    fs::create_dir_all(target_dir).map_err(|error| {
-        NativeBuildError::backend(format!("cannot create Cargo target directory: {error}"))
-    })?;
-    let target = target_dir.canonicalize().map_err(|error| {
-        NativeBuildError::backend(format!(
-            "cannot canonicalize Cargo target directory: {error}"
-        ))
-    })?;
     let (lease, intermediates) =
         intermediate_directory(cwd, compilation, contained).map_err(|error| {
             NativeBuildError::backend(format!("cannot access native build cache: {error}"))
         })?;
+    // Cargo links its final output into the target directory. Keep those
+    // links on the same filesystem even when the project is on another mount.
+    // Consumer tools retain their own staged workspace and executable.
+    let target = if let Some((_, target_dir)) = tool {
+        fs::create_dir_all(target_dir).and_then(|()| target_dir.canonicalize())
+    } else {
+        lease.target_directory()
+    }
+    .map_err(|error| {
+        NativeBuildError::backend(format!("cannot prepare Cargo target directory: {error}"))
+    })?;
     let mut cargo = if contained {
         let mut command = Command::new("bwrap");
         command.args([
@@ -613,12 +621,14 @@ fn prepare_cargo_command_in(
             .arg(&root)
             .arg(&root)
             .arg("--bind")
-            .arg(&target)
-            .arg(&target)
-            .arg("--bind")
             .arg(&intermediates)
-            .arg(&intermediates)
-            .args(["--", "cargo"]);
+            .arg(&intermediates);
+        // Separate bind mounts break hard links even on one filesystem.
+        // Only the consumer's target lives outside the leased build tree.
+        if tool.is_some() {
+            command.arg("--bind").arg(&target).arg(&target);
+        }
+        command.args(["--", "cargo"]);
         command
     } else {
         Command::new("cargo")
@@ -627,9 +637,16 @@ fn prepare_cargo_command_in(
     configure_generated_toolchain(&mut cargo, crate_dir);
     cargo
         .current_dir(cwd)
-        .env("CARGO_TARGET_DIR", target)
-        .env("CARGO_BUILD_BUILD_DIR", intermediates);
-    Ok((cargo, lease))
+        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_BUILD_DIR", &intermediates);
+    Ok((
+        cargo,
+        NativeOutputs {
+            target,
+            intermediates,
+            _lease: lease,
+        },
+    ))
 }
 
 fn prepare_locked_workspace(

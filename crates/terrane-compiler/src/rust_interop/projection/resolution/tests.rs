@@ -802,21 +802,39 @@ fn shared_replay_across_processes() {
             }
             assert_eq!(projection.resolution.outcome, ResolutionOutcome::ExactCache);
             let root = case.parent().unwrap();
-            let cache = ".trn/dependencies/projection.json";
+            let cache = ".trn/dependencies/projection.ref";
             let original = fs::read(root.join("first").join(cache)).unwrap();
             assert_eq!(fs::read(case.join(cache)).unwrap(), original);
+            assert_eq!(
+                fs::read(case.join(DEPENDENCY_LOCK_FILE)).unwrap(),
+                fs::read(root.join("first").join(DEPENDENCY_LOCK_FILE)).unwrap()
+            );
+            let workspace = case.join(".trn/dependencies");
+            assert!(!workspace.join("projection.json").exists());
+            let path = referenced_payload(&workspace);
+            assert_eq!(
+                path,
+                referenced_payload(&root.join("first/.trn/dependencies"))
+            );
             if case.ends_with("worker") {
                 return;
             }
-            let mut damaged: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            let payload = fs::read(&path).unwrap();
+            let mut damaged: serde_json::Value =
+                serde_json::from_slice(&payload[..payload.len() - 32]).unwrap();
             damaged["content_hash"] = json!("damaged");
-            fs::write(case.join(cache), serde_json::to_vec(&damaged).unwrap()).unwrap();
+            fs::write(
+                workspace.join("projection.json"),
+                serde_json::to_vec(&damaged).unwrap(),
+            )
+            .unwrap();
             let error = resolve(&case, &dependencies, None).unwrap_err();
             assert!(
                 error.message.contains("failed its content hash"),
                 "{error:?}"
             );
             assert_eq!(fs::read(root.join("first").join(cache)).unwrap(), original);
+            assert_eq!(fs::read(path).unwrap(), payload);
             fs::write(
                 root.join("fixture-registry/replay-owner-0.1.0/src/lib.rs"),
                 "pub struct Changed;\n",
@@ -856,12 +874,101 @@ fn shared_replay_across_processes() {
                 .output()
                 .unwrap();
         assert!(
-            output.status.success() && case.join(".trn/dependencies/projection.json").is_file(),
+            output.status.success() && case.join(".trn/dependencies/projection.ref").is_file(),
             "{}\n{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn managed_publication_recovers() {
+    use sha2::Digest as _;
+    if crate::private_cache::run() {
+        return;
+    }
+    let root = std::mem::DropGuard::new(batch_fixture_root("recovery"), |root| {
+        let _ = fs::remove_dir_all(root);
+    });
+    publication_fixture(&root);
+    let mut owner = dependency("replay-owner", "replay-owner", &[]);
+    owner.version = "=0.1.0".to_owned();
+    let dependencies = [owner];
+    let resolve = || resolve(&root, &dependencies, None);
+    let workspace = root.join(".trn/dependencies");
+    let reference = workspace.join("projection.ref");
+    let history = root.join(".trn/projection-cache.json");
+    crate::with_shared_check_batch(|| {
+        let first = resolve().unwrap();
+        let lock = fs::read(root.join(DEPENDENCY_LOCK_FILE)).unwrap();
+        let expected = fs::read(&reference).unwrap();
+        let path = referenced_payload(&workspace);
+        let verified = artifact_fingerprint(&workspace).unwrap();
+        fs::write(&reference, b"partial").unwrap();
+        assert!(artifact_fingerprint(&workspace).is_none());
+        let hit = resolve().unwrap();
+        assert_eq!(hit.resolution.outcome, ResolutionOutcome::ExactCache);
+        assert_eq!(fs::read(&reference).unwrap(), expected);
+        assert_eq!(artifact_fingerprint(&workspace).unwrap(), verified);
+
+        // Neither a batch hit nor a plausible local file can fill a lost
+        // managed entry. Make this file semantically different but self-consistent.
+        let bytes = fs::read(&path).unwrap();
+        let mut forged: Projection = serde_json::from_slice(&bytes[..bytes.len() - 32]).unwrap();
+        forged.dependencies[0].items.clear();
+        forged.content_hash = projection_content_hash(&forged).unwrap();
+        let local = workspace.join("projection.json");
+        fs::write(&local, serde_json::to_vec(&forged).unwrap()).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::write(
+            path.with_file_name(".projection.bin.1.0.tmp"),
+            b"incomplete",
+        )
+        .unwrap();
+        fs::remove_file(&history).unwrap();
+        fs::create_dir(&history).unwrap();
+        let error = resolve().unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("cannot read disposable projection history"),
+            "{error:?}"
+        );
+        assert!(!path.exists(), "a rejected producer published its payload");
+        fs::remove_dir(&history).unwrap();
+        let rebuilt = resolve().unwrap();
+        assert_eq!(rebuilt.resolution.outcome, ResolutionOutcome::LocalRustdoc);
+        assert_eq!(rebuilt.content_hash, first.content_hash);
+        assert!(rebuilt.item("/deps/replay-owner", "Value").is_some());
+        assert!(!local.exists());
+
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        let error = resolve().unwrap_err();
+        assert!(
+            error.message.contains("cannot read dependency projection"),
+            "{error:?}"
+        );
+        fs::remove_dir(&path).unwrap();
+        let mut stale: serde_json::Value =
+            serde_json::from_slice(&bytes[..bytes.len() - 32]).unwrap();
+        stale["cache_identity"] = json!("stale");
+        let mut stale = serde_json::to_vec(&stale).unwrap();
+        stale.extend_from_slice(&sha2::Sha256::digest(&stale));
+        for invalid in [b"truncated".as_slice(), &bytes[1..], &stale] {
+            fs::write(&path, invalid).unwrap();
+            assert!(artifact_fingerprint(&workspace).is_none());
+            let recovered = resolve().unwrap();
+            assert_eq!(
+                recovered.resolution.outcome,
+                ResolutionOutcome::LocalRustdoc
+            );
+            assert_eq!(recovered.content_hash, first.content_hash);
+            assert_eq!(fs::read(root.join(DEPENDENCY_LOCK_FILE)).unwrap(), lock);
+            assert_eq!(artifact_fingerprint(&workspace).unwrap(), verified);
+        }
+    });
 }
 
 #[test]
@@ -1010,6 +1117,9 @@ fn batch_isolates_path_inputs() {
 
 #[test]
 fn batch_isolates_build_scripts() {
+    if crate::private_cache::run() {
+        return;
+    }
     let cleanup = std::mem::DropGuard::new(batch_fixture_root("build-script"), |root| {
         let _ = fs::remove_dir_all(root);
     });
@@ -1033,7 +1143,7 @@ fn batch_isolates_build_scripts() {
     owner.version = "=0.1.0".to_owned();
     let dependencies = [owner];
 
-    crate::with_check_batch(|| {
+    crate::with_shared_check_batch(|| {
         let generated = resolve(&first, &dependencies, None).unwrap();
         assert_eq!(
             generated.resolution.outcome,
@@ -1042,6 +1152,16 @@ fn batch_isolates_build_scripts() {
         let rebuilt = resolve(&second, &dependencies, None).unwrap();
         assert_eq!(rebuilt.cache_identity, generated.cache_identity);
         assert_eq!(rebuilt.resolution.outcome, ResolutionOutcome::LocalRustdoc);
+        let first_payload = referenced_payload(&first.join(".trn/dependencies"));
+        let second_payload = referenced_payload(&second.join(".trn/dependencies"));
+        assert_ne!(first_payload, second_payload);
+        assert_eq!(
+            resolve(&second, &dependencies, None)
+                .unwrap()
+                .resolution
+                .outcome,
+            ResolutionOutcome::ExactCache
+        );
     });
 }
 
