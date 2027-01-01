@@ -457,11 +457,7 @@ fn cache_stamps(
 }
 
 #[cfg(unix)]
-#[test]
-fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
-    // Rustdoc's sandbox must be able to see both the isolated home and projects.
-    let exe = std::env::current_exe().unwrap();
-    let fixture = Fixture::under(exe.parent().unwrap());
+fn overlapping_projects(fixture: &Fixture) -> (PathBuf, PathBuf, String) {
     let case = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/conformance/run/projected-static-associated-owner");
     let [a, b] = ["first", "second"].map(|name| {
@@ -488,12 +484,23 @@ function main;
     )
     .unwrap();
     let expected = fs::read_to_string(case.join("stdout.txt")).unwrap();
+    (a, b, expected)
+}
+
+#[cfg(unix)]
+#[test]
+fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
+    // Rustdoc's sandbox must be able to see both the isolated home and projects.
+    let exe = std::env::current_exe().unwrap();
+    let fixture = Fixture::under(exe.parent().unwrap());
+    let (a, b, expected) = overlapping_projects(&fixture);
     let run = |root: &Path, expected: &str| {
         let output = success(
             fixture
                 .command()
                 .env("CARGO_NET_OFFLINE", "true")
                 .env_remove("TERRANE_COVERAGE_DIR")
+                .env("TERRANE_TEST_TIMING_FILE", root.join("timings"))
                 .arg("run")
                 .arg(root)
                 .output()
@@ -518,7 +525,14 @@ function main;
         })
     };
 
+    let directories = || {
+        fs::read_dir(store.join("native"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
     run(&a, &expected);
+    let original_directories = directories();
     let native_stamps = native();
     for extension in ["rlib", "rmeta"] {
         assert!(
@@ -537,6 +551,7 @@ function main;
     let reference = |root: &Path| fs::read(root.join(".trn/dependencies/projection.ref")).unwrap();
     assert_ne!(reference(&a), reference(&b));
     assert_eq!(native(), native_stamps);
+    assert_eq!(directories(), original_directories);
     assert_eq!(rustdoc(), doc_stamps);
 
     // Removing payloads rather than references forces reconstruction of each
@@ -560,6 +575,22 @@ function main;
         fs::read_to_string(b.join("terrane-dependencies.lock")).unwrap(),
         second_lock
     );
+
+    // Force Cargo back into the same generated application in a new shell.
+    // Reusing the published executable would not exercise directory selection.
+    fs::remove_dir_all(a.join(".trn/build/application/artifacts")).unwrap();
+    let output = fixture
+        .command()
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("TERRANE_COVERAGE_DIR")
+        .env("REVIEW_SESSION", "another-shell")
+        .arg("run")
+        .arg(&a)
+        .output()
+        .unwrap();
+    assert_eq!(success(output), expected);
+    assert_eq!(directories(), original_directories);
+    assert_eq!(native(), native_stamps);
 }
 
 #[test]
@@ -837,6 +868,120 @@ fn project_cleanup_rechecks_cargo_locks_and_skips_ambiguous_files() {
     assert!(clean().contains("removed 0 files"));
 }
 
+fn legacy_workspace(old: &Path) -> PathBuf {
+    fs::create_dir_all(old.join("src")).unwrap();
+    let source = old.join("src/main.rs");
+    fs::write(&source, "// Generated deterministically by Terrane 0.1\n").unwrap();
+    fs::write(
+        old.join("Cargo.toml"),
+        "[package]\nname = \"terrane_program\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    fs::write(
+        old.join("terrane-build.toml"),
+        "version = 1\n\n[[sources]]\npath = \"src/main.trn\"\nrust-toolchain = \"system\"\n",
+    )
+    .unwrap();
+    fs::write(old.join("Cargo.lock"), "version = 4\n").unwrap();
+    source
+}
+
+#[test]
+fn project_cleanup_verifies_hash_named_records_and_keeps_ownership_evidence() {
+    let fixture = Fixture::new();
+    let root = fixture.app("legacy", 7);
+    let trn = root.join(".trn");
+    let workspace = trn.join("dependencies");
+    fs::create_dir_all(&workspace).unwrap();
+    let key = "a".repeat(64);
+    let projection = workspace.join(format!("projection-{key}.json"));
+    let owner = workspace.join(format!("owner-rustdoc-{key}.json"));
+    let bounds = workspace.join(format!("oracle-{key}.json"));
+    let calls = workspace.join(format!("oracle-calls-{key}.json"));
+    let body = serde_json::json!({
+        "cache_identity": key, "content_hash": "b".repeat(64),
+        "dependencies": [{"name":"dep","package":"dep","version":"1.0.0","items":[],"declined":[]}],
+        "containment":"Enforced", "bound_dependencies":[], "source":"Local",
+        "probes":[], "probe_wall_time_ms":0, "removed":[],
+        "resolution":{"outcome":"LocalRustdoc","events":[]}
+    });
+    fs::write(&projection, body.to_string()).unwrap();
+    fs::write(
+        &owner,
+        r#"{"root":0,"includes_private":false,"index":{"0":{"name":"dep"}},"paths":{},"format_version":57}"#,
+    ).unwrap();
+    let batch = |question| {
+        serde_json::json!({
+            "evidence":[{"question":question,"answer":"Yes"}],
+            "compiled_probe_count":1, "wall_time_ms":17
+        })
+    };
+    let bound = batch(serde_json::json!({"rust_type":"bool","rust_bound":"Copy"}));
+    let call = batch(serde_json::json!({"label":"call","source":"fn main() {}"}));
+    fs::write(&bounds, bound.to_string()).unwrap();
+    fs::write(&calls, call.to_string()).unwrap();
+    let clean = || fixture.project(&root, &["clean", "--project"]);
+    assert!(clean().contains("removed 0 files"));
+    fs::write(workspace.join("Cargo.toml"), "[package]\nname = \"terrane_dependency_projection\"\nversion = \"0.0.0\"\nedition = \"2024\"\n").unwrap();
+    let other = "c".repeat(64);
+    let mut incomplete = bound.clone();
+    incomplete["compiled_probe_count"] = 2.into();
+    let keep = [
+        (
+            workspace.join(format!("projection-{other}.json")),
+            body.to_string(),
+        ),
+        (
+            workspace.join(format!("owner-rustdoc-{other}.json")),
+            "{}".into(),
+        ),
+        (
+            workspace.join(format!("owner-rustdoc-{key}.identity")),
+            key.clone(),
+        ),
+        (
+            workspace.join(format!("oracle-{other}.json")),
+            call.to_string(),
+        ),
+        (
+            workspace.join(format!("oracle-calls-{other}.json")),
+            bound.to_string(),
+        ),
+        (
+            workspace.join(format!("oracle-{}.json", "d".repeat(64))),
+            incomplete.to_string(),
+        ),
+        (workspace.join("oracle-not-a-hash.json"), bound.to_string()),
+    ];
+    for (file, contents) in &keep {
+        fs::write(file, contents).unwrap();
+    }
+    let lock = File::create(workspace.join("resolution.lock")).unwrap();
+    lock.lock().unwrap();
+    assert!(clean().contains("skipped 4: busy file or workspace"));
+    drop(lock);
+    let old = trn.join("build").join(&key);
+    let source = legacy_workspace(&old);
+    let info = fixture.project(&root, &["info", "--project"]);
+    assert!(
+        info.contains("generated workspace ownership evidence: 2 files"),
+        "{info}"
+    );
+    let preview = fixture.project(&root, &["clean", "--project", "--dry-run"]);
+    assert!(preview.contains("would remove 5 files"), "{preview}");
+    let eligible = [projection, owner, bounds, calls, source];
+    assert!(eligible.iter().all(|path| path.is_file()));
+    assert_eq!(preview.replacen("would remove", "removed", 1), clean());
+    assert!(eligible.iter().all(|path| !path.exists()));
+    assert!(clean().contains("removed 0 files"));
+    for (file, contents) in keep {
+        assert_eq!(fs::read_to_string(file).unwrap(), contents);
+    }
+    for name in ["Cargo.toml", "terrane-build.toml", "Cargo.lock"] {
+        assert!(old.join(name).is_file());
+    }
+}
+
 #[test]
 fn project_cleanup_requires_build_script_receipts() {
     let fixture = Fixture::new();
@@ -894,11 +1039,30 @@ fn project_commands_never_fall_back_to_global_clean() {
         "{clean}"
     );
     symlink(&other, fixture.0.join("alias")).unwrap();
+    symlink(&fixture.0, fixture.0.join("parent")).unwrap();
+    let linked = fixture.0.join("linked-manifest");
+    fs::create_dir(&linked).unwrap();
+    symlink(other.join("package.toml"), linked.join("package.toml")).unwrap();
+    for path in ["alias", "parent/shared", "linked-manifest/package.toml"] {
+        for action in ["info", "clean"] {
+            let output = fixture
+                .command()
+                .args(["cache", action, "--project", path])
+                .output()
+                .unwrap();
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(3), "{error}");
+            assert!(
+                error.contains("symbolic links") && error.contains("real path"),
+                "{error}"
+            );
+            assert!(file.is_file() && local.is_file());
+        }
+    }
     for args in [
         &["clean", "--dry-run"][..],
         &["gc", "--project"],
         &["info", "--project", "--dry-run"],
-        &["clean", "--project", "alias"],
         &["clean", "--project", "missing"],
         &["clean", "--project", "shared", "other"],
         &["clean", "--project", "--project"],

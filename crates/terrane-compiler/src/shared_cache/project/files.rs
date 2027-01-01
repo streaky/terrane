@@ -15,6 +15,13 @@ use super::{ROLES, Skip};
 // without opening a device, waiting on a FIFO, or following the link.
 const NO_LINKS: ResolveFlags = ResolveFlags::NO_SYMLINKS.union(ResolveFlags::NO_MAGICLINKS);
 
+fn symlink_error() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "project cache commands do not follow symbolic links; supply the real path",
+    )
+}
+
 pub(super) fn project(input: &Path) -> io::Result<(File, PathBuf)> {
     let directory = if input.ends_with("package.toml") {
         input
@@ -24,13 +31,22 @@ pub(super) fn project(input: &Path) -> io::Result<(File, PathBuf)> {
     } else {
         input
     };
-    let root = File::from(rustix::fs::openat2(
-        rustix::fs::CWD,
-        directory,
-        OFlags::DIRECTORY | OFlags::PATH | OFlags::CLOEXEC,
-        Mode::empty(),
-        NO_LINKS,
-    )?);
+    let root = File::from(
+        rustix::fs::openat2(
+            rustix::fs::CWD,
+            directory,
+            OFlags::DIRECTORY | OFlags::PATH | OFlags::CLOEXEC,
+            Mode::empty(),
+            NO_LINKS,
+        )
+        .map_err(|error| {
+            if error == rustix::io::Errno::LOOP {
+                symlink_error()
+            } else {
+                error.into()
+            }
+        })?,
+    );
     let manifest = regular(&root, Path::new("package.toml"))?;
     let valid = text(manifest, 4 << 20)?
         .and_then(|s| s.parse::<toml::Table>().ok())
@@ -83,6 +99,11 @@ fn unique(meta: &Metadata) -> bool {
 pub(super) fn regular(dir: &File, path: &Path) -> io::Result<File> {
     let pinned = handle(dir, path)?;
     let meta = pinned.metadata()?;
+    // O_PATH | O_NOFOLLOW returns the link itself for a final component
+    // such as package.toml, rather than ELOOP as for an ancestor.
+    if meta.is_symlink() {
+        return Err(symlink_error());
+    }
     if !unique(&meta) {
         return Err(io::Error::other("not an owned, unlinked regular file"));
     }

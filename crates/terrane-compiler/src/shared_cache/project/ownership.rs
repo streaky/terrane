@@ -139,6 +139,12 @@ pub(super) fn confirmed(root: &File, path: &Path) -> bool {
 
 fn build(root: &File, path: &Path, name: &str, rest: &str) -> Class {
     if name == Role::ConsumerTool.directory() || legacy::hex(name, 64) {
+        if matches!(rest, "Cargo.toml" | "terrane-build.toml") && generated(root, name) {
+            return (
+                Category::Protected,
+                "generated workspace ownership evidence",
+            );
+        }
         let signature = match rest {
             "src/main.rs" | "src/lib.rs" => {
                 b"// Generated deterministically by Terrane ".as_slice()
@@ -201,8 +207,94 @@ struct Proofs {
     calls: std::collections::BTreeMap<String, terrane_rust_analysis::CallProbeEvidence>,
 }
 
+// The last hash-named projections predate native build IDs. Recognize the
+// producer's envelope without materializing a potentially large, obsolete IR.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HashedProjection {
+    cache_identity: String,
+    content_hash: String,
+    dependencies: Vec<LegacyDependency>,
+    #[serde(default, rename = "native_owner_aliases")]
+    _aliases: std::collections::BTreeMap<String, String>,
+    #[serde(rename = "containment")]
+    _containment: terrane_rust_analysis::Containment,
+    #[serde(rename = "bound_dependencies")]
+    _bounds: Vec<serde::de::IgnoredAny>,
+    #[serde(rename = "source")]
+    _source: crate::rust_interop::projection::ProjectionSource,
+    #[serde(rename = "probes")]
+    _probes: Vec<serde::de::IgnoredAny>,
+    #[serde(rename = "probe_wall_time_ms")]
+    _time: u128,
+    #[serde(rename = "resolution")]
+    _resolution: crate::rust_interop::projection::ProjectionResolution,
+    #[serde(rename = "removed")]
+    _removed: Vec<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct LegacyDependency {
+    name: String,
+    package: String,
+    version: String,
+    #[serde(rename = "items")]
+    _items: Vec<serde::de::IgnoredAny>,
+    #[serde(rename = "declined")]
+    _declined: Vec<serde::de::IgnoredAny>,
+}
+
+// Per-batch files contained the complete set of submitted questions, not
+// the later workspace-wide map keyed by individual question digests.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Batch<E> {
+    evidence: Vec<E>,
+    compiled_probe_count: usize,
+    #[serde(rename = "wall_time_ms")]
+    _time: u128,
+}
+
+fn batch<E: serde::de::DeserializeOwned>(file: File) -> io::Result<bool> {
+    Ok(legacy::read_json::<Batch<E>>(file)?.is_some_and(|report| {
+        !report.evidence.is_empty() && report.evidence.len() == report.compiled_probe_count
+    }))
+}
+
+fn hashed_dependency(root: &File, path: &Path, rest: &str) -> io::Result<Class> {
+    let Some((family, key)) = rest.strip_suffix(".json").and_then(|s| s.rsplit_once('-')) else {
+        return Ok(UNKNOWN);
+    };
+    if !legacy::hex(key, 64) {
+        return Ok(UNKNOWN);
+    }
+    let open = || files::regular(root, path);
+    let reason = match family {
+        "projection" => legacy::read_json::<HashedProjection>(open()?)?
+            .is_some_and(|record| {
+                record.cache_identity == key
+                    && legacy::hex(&record.content_hash, 64)
+                    && !record.dependencies.is_empty()
+                    && record.dependencies.iter().all(|dep| {
+                        !dep.name.is_empty() && !dep.package.is_empty() && !dep.version.is_empty()
+                    })
+            })
+            .then_some("superseded dependency projection"),
+        "owner-rustdoc" => legacy::read_json::<Document>(open()?)?
+            .is_some_and(|doc| doc.format_version > 0 && doc.includes_private.is_some())
+            .then_some("superseded Rustdoc data"),
+        "oracle" => batch::<terrane_rust_analysis::ProbeEvidence>(open()?)?
+            .then_some("old workspace proof answers"),
+        "oracle-calls" => batch::<terrane_rust_analysis::CallProbeEvidence>(open()?)?
+            .then_some("old workspace proof answers"),
+        _ => None,
+    };
+    Ok(reason.map_or(UNKNOWN, |reason| (Category::Legacy, reason)))
+}
+
 #[derive(Deserialize)]
 struct Document {
+    includes_private: Option<bool>,
     #[serde(rename = "root")]
     _root: u32,
     #[serde(rename = "index")]
@@ -306,7 +398,7 @@ fn dependencies(root: &File, path: &Path, rest: &str) -> io::Result<Class> {
             }
         }
         _ if rustdoc(root, path, rest) => (Category::Legacy, "superseded Rustdoc data"),
-        _ => UNKNOWN,
+        _ => hashed_dependency(root, path, rest)?,
     })
 }
 

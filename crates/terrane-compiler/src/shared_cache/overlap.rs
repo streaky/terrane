@@ -117,12 +117,10 @@ impl Placement {
             scope.part(b"terrane-overlap-v1");
             scope.part(configuration);
             scope.part(platform.as_bytes());
-            let mut environment = std::env::vars_os().collect::<Vec<_>>();
-            environment.sort_unstable();
-            for (key, value) in environment {
-                scope.part(key.as_encoded_bytes());
-                scope.part(value.as_encoded_bytes());
-            }
+            // As with exact builds, lease a Cargo directory, not a result.
+            // Host programs and their edges are checked by the generated
+            // workspace. Cargo tracks flags and declared environment inputs;
+            // a new shell or timing file must not duplicate every dependency.
             if let Some(entry) = select(&scope.finish_hex(), packages)? {
                 let path = entry.build_directory()?;
                 return Ok(Some((entry, path)));

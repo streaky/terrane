@@ -7,7 +7,7 @@ Adding the second project in a `bytes` / `bytes` + `itoa` pair cost **31.8–32.
 [Milestone 3](project-cache-storage.md#fresh-workspaces) already reused the gateway's native build directories on a second checkout of the same graph: no probe dependencies compiled again. A different graph, HTTP Server, added 1,130,409,984 bytes. Its lock shared 89 package/version/source combinations with the gateway. Comparing rustc output paths below the separate managed native roots gave 63 matching suffixes for Rustdoc work, 62 for probes and 141 for application checks. Those are leads, **not** evidence that a host program observed the same inputs.
 
 - For a dependency document, check the actual pinned nightly Cargo unit plan for the selected library and its dependencies, including feature selection, package checksums and target. A build script or procedural macro **in that selection** prevents sharing it across graphs. Unrelated host code does not. Retain package provenance; compose aliases, re-exports, owner bindings, demand and history in the receiving project.
-- For native work, choose a compatible idle build directory, not a cached answer. Require compatible sources, features, dependency edges, toolchain, configuration, target, environment, role and containment. For generated applications also check the generated workspace's profile and host inputs. Cargo still checks freshness and builds changed units. No fingerprints are copied. Unknown inputs, incompatible graphs, busy slots and a full working set do not force a shared writer.
+- For native work, choose a compatible idle build directory, not a cached answer. Require compatible sources, features, dependency edges, toolchain, effective Cargo configuration, target, role and containment. For generated applications also check the generated workspace's profile and host inputs. Cargo still checks flags, declared environment inputs and source freshness and builds changed units. No fingerprints are copied. Unknown inputs, incompatible graphs, busy slots and a full working set do not force a shared writer.
 - Keep the projection and proof identities unchanged. The two small graphs retained 11,157,504 allocated bytes of projections in both releases. A projection describes the whole consumer graph; replacing its key with the common package would hide real differences.
 
 See the manual for [cache ownership](../manual/reference/records/packages/command-line.yaml), [build directories](../manual/reference/records/internals/build-toolchain-profiles.yaml) and [document resolution](../manual/reference/records/internals/projection-resolution.yaml).
@@ -16,9 +16,25 @@ See the manual for [cache ownership](../manual/reference/records/packages/comman
 
 Use the [same workload and accounting](artifact-build-storage.md#workload-and-accounting) and [toolchain exec tracing](oracle-build-storage.md#compiler-work-and-outcomes). Compare release builds of milestone 3 (based on `651662fc0`, committed as `5a3c6266b3`) and milestone 4 (based on `5a3c6266b3`), on x86-64 Linux with Rust 1.100.1, projection nightly 2026-10-02 and default profiles. Use fresh inputs and a new absolute `TERRANE_CACHE_DIR` shared within each run, an isolated home and a private offline registry. The small comparisons used the saved milestone 3 executable and the same source store as milestone 4. The large baseline is the recorded milestone 3 run.
 
+The measurements below used the same shell environment within each comparison. The original milestone 4 implementation also required every inherited variable to match for directory selection. Changing even a terminal identifier could leave another full native directory. The corrected policy uses the same Cargo freshness rules as graph-specific builds, without an additional whole-environment directory key. Old directories expire under normal collection. Separately cached compiler snapshots and Rustdoc JSON can still miss when the environment changes.
+
 Count each device/inode once across **all** project trees and their managed cache. Include locks, hidden files, deliverables and alternate warm entries, but not traces, directory metadata or the fixed registry. Use `st_blocks × 512` for allocated bytes and `st_size` for logical length. Btrfs extent accounting, compression and shared extents mean a change in allocated bytes is not a promise of reclaimable disk space. These are fresh builds, not [legacy cleanup](project-cache-storage.md#migrating-an-older-checkout).
 
 Arrows mean milestone 3 → 4; single values are unchanged. Wall seconds include tracing and are single observations. Counts are successful toolchain executions, including version and configuration queries. Probes are a subset of rustc. Registry builds count rustc invocations with a crate name, an output directory and a registry source path, including build scripts, not distinct package names.
+
+## Rebuilding from another shell
+
+With the corrected release CLI, run a disposable copy of [projected-static-associated-owner](../tests/conformance/run/projected-static-associated-owner) offline with a fresh home and managed cache, using the existing Cargo registry. Before each repeat, remove only `.trn/build/application/artifacts` to force a native build. These figures cover **only the managed native directories**, not the entire workload below.
+
+| Run | Wall seconds | Directories | Logical bytes |
+| --- | ---: | ---: | ---: |
+| First | 12.919 | 3 | 372,319,902 |
+| Same environment | 0.291 | 3 | 372,331,285 |
+| Change `REVIEW_SESSION` | 0.442 | 3 | 372,331,285 |
+| Change it again | 0.441 | 3 | 372,331,285 |
+| Change working directory, `SHLVL` and timing-file path | 0.446 | 3 | 372,331,285 |
+
+All runs printed the same result. The directory names and the `bytes` library's inode and modification time stayed unchanged. As a separate control, print `cfg!(debug_assertions)` from the application, set `CARGO_ENCODED_RUSTFLAGS=-Cdebug-assertions=no`, then restore the default. The result changed from `true` to `false` and back to `true`. Cargo built a second `bytes` variant in the same directory and retained the original for reuse.
 
 ## One extra dependency, both orders
 

@@ -32,7 +32,7 @@ security:
   limitations:
     - Recognition is conservative, not authentication. Deliberately forged compiler outputs in an otherwise trusted project cannot be distinguished from the originals.
     - There is no atomic conditional unlink by inode. A hostile process with write authority can race final verification and unlink or move an already opened directory. Do not run cleanup in a checkout under adversarial mutation.
-    - Preview is a point-in-time estimate, not a reservation. Some old data and empty directories may remain. Mount crossings, hostile concurrent renames and all historical toolchain layouts are not exhaustively tested.
+    - Preview is a point-in-time estimate, not a reservation. Hash-named records require both a generated dependency workspace and a recognized record shape. A filename hash is not authentication. Unverifiable sidecars, workspace ownership markers, lockfiles and empty directories can remain. Mount crossings, hostile concurrent renames and all historical toolchain layouts are not exhaustively tested.
   guidance: |-
     Use `terrane cache clean --project --dry-run` first. Review skipped groups and preserve offline sources. The separate unqualified clean command acts on the user cache, not the selected checkout.
   review:
@@ -48,7 +48,7 @@ security:
       detail: Confined opens, ownership, locks, final identity checks and single-file unlink.
     - path: crates/terrane-compiler/src/shared_cache/project/ownership.rs
       role: enforcement
-      detail: Generated workspaces, protected outputs and proof of independent executable publication.
+      detail: Generated workspaces, hash-named dependency records, protected outputs and proof of independent executable publication.
     - path: crates/terrane-compiler/src/shared_cache/project/legacy.rs
       role: enforcement
       detail: Checksummed snapshot and Cargo layout recognizers with boundary witnesses.
@@ -60,7 +60,7 @@ security:
       detail: Generated role names, workspace locks and manifest layouts.
     - path: crates/terrane-cli/tests/shared_cache.rs
       role: evidence
-      detail: Isolated CLI checks of scope, preview, busy files, preservation, repeat cleanup and offline use.
+      detail: Isolated CLI checks of symlink refusal, record shape and identity, scope, preview, busy files, preservation, repeat cleanup and offline use.
 provenance:
   specification: []
   conformance: []
