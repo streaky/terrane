@@ -1,0 +1,346 @@
+//! A name alone never makes a local file disposable. This module recognizes
+//! workspace evidence as well as the file formats in `legacy`.
+use std::fs::File;
+use std::io::{self, BufReader, Read as _};
+use std::path::Path;
+
+use serde::Deserialize;
+
+use super::{Category, ROLES, Role, files, legacy, profile};
+
+//# SECURITY-BEGIN [cache.project-clean]
+// Only classify a legacy candidate; the locked selection must also verify
+// the matching workspace or independent published copy before removal.
+type Class = (Category, &'static str);
+const UNKNOWN: Class = (Category::Unclassified, "unrecognized file or export");
+
+fn prefix(root: &File, path: &Path, magic: &[u8]) -> bool {
+    let mut buf = [0; 256];
+    files::regular(root, path)
+        .and_then(|mut f| f.read_exact(&mut buf[..magic.len()]))
+        .is_ok()
+        && &buf[..magic.len()] == magic
+}
+
+fn role(name: &str) -> Option<Role> {
+    ROLES.into_iter().find(|role| role.directory() == name)
+}
+
+fn generated(root: &File, name: &str) -> bool {
+    let directory = Path::new("build").join(name);
+    let package = role(name).map_or("terrane_program", Role::cargo_name);
+    prefix(
+        root,
+        &directory.join("Cargo.toml"),
+        format!("[package]\nname = \"{package}\"\nversion = \"0.0.0\"\n").as_bytes(),
+    ) && prefix(
+        root,
+        &directory.join("terrane-build.toml"),
+        b"version = 1\n\n[[sources]]\npath = ",
+    )
+}
+
+fn dependency_workspace(root: &File) -> bool {
+    prefix(
+        root,
+        Path::new("dependencies/Cargo.toml"),
+        b"[package]\nname = \"terrane_dependency_projection\"\nversion = \"0.0.0\"\n",
+    )
+}
+
+fn published_copy(root: &File, path: &Path, profile: &str, role: Role) -> bool {
+    let published = Path::new("build")
+        .join(role.directory())
+        .join("artifacts")
+        .join(profile)
+        .join("terrane_program");
+    let compare = || -> io::Result<bool> {
+        let mut left = files::regular(root, path)?;
+        let mut right = files::regular(root, &published)?;
+        let len = left.metadata()?.len();
+        if len == 0 || right.metadata()?.len() != len {
+            return Ok(false);
+        }
+        let mut a = vec![0; 64 * 1024];
+        let mut b = vec![0; a.len()];
+        loop {
+            let n = left.read(&mut a)?;
+            if n == 0 {
+                return Ok(true);
+            }
+            right.read_exact(&mut b[..n])?;
+            if a[..n] != b[..n] {
+                return Ok(false);
+            }
+        }
+    };
+    generated(root, role.directory())
+        && prefix(root, path, b"\x7fELF")
+        && compare().unwrap_or(false)
+}
+
+fn staging(relative: &str) -> Option<(&str, Role)> {
+    let (profile_name, name) = relative.strip_prefix("cache/target/")?.split_once('/')?;
+    if !profile(profile_name) {
+        return None;
+    }
+    let role = ROLES.into_iter().find(|role| name == role.cargo_name())?;
+    Some((profile_name, role))
+}
+
+// The old checkout may have moved. Match complete output suffixes, but
+// never resolve or open a path from a compiler-generated dep-info file.
+fn script_receipt(root: &File, path: &Path) -> bool {
+    let Ok(file) = files::regular(root, &path.with_extension("d")) else {
+        return false;
+    };
+    let Ok(Some(text)) = files::text(file, 1 << 20) else {
+        return false;
+    };
+    let mut records = text.lines().filter_map(|line| line.split_once(": "));
+    let (Some((dep, sources)), Some((binary, inputs))) = (records.next(), records.next()) else {
+        return false;
+    };
+    dep.strip_suffix(".d") == Some(binary)
+        && sources == inputs
+        && sources
+            .split_whitespace()
+            .any(|input| Path::new(input).extension().is_some_and(|ext| ext == "rs"))
+        && Path::new(binary).ends_with(Path::new(".trn").join(path))
+}
+
+pub(super) fn confirmed(root: &File, path: &Path) -> bool {
+    let Some(relative) = path.to_str() else {
+        return false;
+    };
+    if path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(legacy::build_script)
+        && !script_receipt(root, path)
+    {
+        return false;
+    }
+    if relative.starts_with("dependencies/") {
+        dependency_workspace(root)
+    } else if let Some((profile, role)) = staging(relative) {
+        published_copy(root, path, profile, role)
+    } else if relative.starts_with("cache/target/") {
+        ROLES.iter().any(|role| generated(root, role.directory()))
+    } else if let Some((name, _)) = relative
+        .strip_prefix("build/")
+        .and_then(|s| s.split_once('/'))
+    {
+        generated(root, name)
+    } else {
+        relative.starts_with("cache/")
+    }
+}
+
+fn build(root: &File, path: &Path, name: &str, rest: &str) -> Class {
+    if name == Role::ConsumerTool.directory() || legacy::hex(name, 64) {
+        let signature = match rest {
+            "src/main.rs" | "src/lib.rs" => {
+                b"// Generated deterministically by Terrane ".as_slice()
+            }
+            "src/main.support.rs" | "src/lib.support.rs" => b"// Vendored support crates: terrane-",
+            _ => return UNKNOWN,
+        };
+        if prefix(root, path, signature) && generated(root, name) {
+            return (Category::Legacy, "superseded generated build sources");
+        }
+        return UNKNOWN;
+    }
+    let Some(role) = role(name) else {
+        return UNKNOWN;
+    };
+    if let Some((profile_name, file)) = rest
+        .strip_prefix("artifacts/")
+        .and_then(|s| s.split_once('/'))
+        && profile(profile_name)
+        && !file.contains('/')
+        && (matches!(
+            file,
+            "terrane_program"
+                | "terrane_program.exe"
+                | "terrane_program.terrane-debug.json"
+                | "terrane_program.exe.terrane-debug.json"
+        ) || file
+            .strip_prefix("lib")
+            .unwrap_or(file)
+            .strip_prefix(role.cargo_name())
+            .is_some_and(|ext| matches!(ext, ".so" | ".dylib" | ".dll" | ".dll.lib" | ".rlib")))
+    {
+        return (Category::Deliverable, "published artifacts");
+    }
+    if rest.starts_with("src/")
+        || rest.starts_with("support/")
+        || matches!(
+            rest,
+            "Cargo.toml"
+                | "rust-toolchain.toml"
+                | "terrane-build.toml"
+                | ".artifact-identity"
+                | "artifacts/check-success"
+        )
+        || rest.ends_with(".terrane-identity")
+    {
+        return (
+            Category::Rebuildable,
+            "generated build workspaces and freshness records",
+        );
+    }
+    UNKNOWN
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proofs {
+    identity: String,
+    bounds: std::collections::BTreeMap<String, terrane_rust_analysis::ProbeEvidence>,
+    calls: std::collections::BTreeMap<String, terrane_rust_analysis::CallProbeEvidence>,
+}
+
+#[derive(Deserialize)]
+struct Document {
+    #[serde(rename = "root")]
+    _root: u32,
+    #[serde(rename = "index")]
+    _index: serde::de::IgnoredAny,
+    #[serde(rename = "paths")]
+    _paths: serde::de::IgnoredAny,
+    format_version: u32,
+    terrane_cache_identity: Option<String>,
+    terrane_cache_crate: Option<String>,
+    terrane_cache_package: Option<String>,
+}
+
+fn rustdoc(root: &File, path: &Path, rest: &str) -> bool {
+    let Some((parent, name)) = rest.strip_suffix(".json").and_then(|s| s.rsplit_once('/')) else {
+        return false;
+    };
+    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        return false;
+    }
+    let cached = parent
+        .strip_prefix("target/terrane-rustdoc-cache/")
+        .and_then(|s| s.split_once('/'))
+        .is_some_and(|(role, hash)| {
+            matches!(role, "owner" | "dependency") && legacy::hex(hash, 64)
+        });
+    let sysroot = parent
+        .strip_prefix("rust-survey/sysroot/core/")
+        .filter(|target| name == "core" && !target.contains('/'));
+    let staged = parent
+        .strip_prefix("target/rustdoc-")
+        .and_then(|s| s.split_once('/'))
+        .is_some_and(|(version, tail)| {
+            version.parse::<u32>().is_ok()
+                && (tail == "doc" || tail.strip_suffix("/doc").is_some_and(legacy::crate_name))
+        });
+    if !cached
+        && !staged
+        && sysroot.is_none()
+        && !matches!(parent, "owner-rustdoc" | "dependency-rustdoc")
+    {
+        return false;
+    }
+    let Ok(file) = files::regular(root, path) else {
+        return false;
+    };
+    let Ok(document) = serde_json::from_reader::<_, Document>(BufReader::new(file)) else {
+        return false;
+    };
+    if cached {
+        return document
+            .terrane_cache_identity
+            .is_some_and(|id| legacy::hex(&id, 64))
+            && document.terrane_cache_crate.as_deref() == Some(name)
+            && document
+                .terrane_cache_package
+                .is_some_and(|id| !id.is_empty());
+    }
+    if let Some(target) = sysroot {
+        return files::regular(root, &path.with_file_name(".artifact-identity"))
+            .ok()
+            .and_then(|file| files::text(file, 1024).ok().flatten())
+            .is_some_and(|text| {
+                text.starts_with("build-toolchain=")
+                    && text.contains(&format!(
+                        "\nrustdoc-format={}\ntarget={target}\n",
+                        document.format_version
+                    ))
+            });
+    }
+    document.format_version > 0
+}
+
+fn dependencies(root: &File, path: &Path, rest: &str) -> io::Result<Class> {
+    Ok(match rest {
+        "projection.json" => (
+            Category::Protected,
+            "local projection, possibly required offline",
+        ),
+        "projection.ref"
+        | "Cargo.toml"
+        | "src/lib.rs"
+        | "local-source-identity"
+        | "target/.rustc_info.json" => (
+            Category::Rebuildable,
+            "dependency workspace and projection reference",
+        ),
+        "oracle.json" | "program-oracle.json" => {
+            let valid =
+                legacy::read_json::<Proofs>(files::regular(root, path)?)?.is_some_and(|proofs| {
+                    legacy::hex(&proofs.identity, 64)
+                        && proofs
+                            .bounds
+                            .keys()
+                            .chain(proofs.calls.keys())
+                            .all(|key| legacy::hex(key, 64))
+                });
+            if valid {
+                (Category::Legacy, "old workspace proof answers")
+            } else {
+                UNKNOWN
+            }
+        }
+        _ if rustdoc(root, path, rest) => (Category::Legacy, "superseded Rustdoc data"),
+        _ => UNKNOWN,
+    })
+}
+
+pub(super) fn classify(root: &File, path: &Path) -> io::Result<Class> {
+    let Some(relative) = path.to_str() else {
+        return Ok(UNKNOWN);
+    };
+    if path.extension().is_some_and(|ext| ext == "lock")
+        || path.ends_with(".lock")
+        || relative.ends_with("-lock")
+        || relative.starts_with("locks/")
+    {
+        return Ok((Category::Protected, "coordination and dependency locks"));
+    }
+    if let Some((name, rest)) = relative
+        .strip_prefix("build/")
+        .and_then(|s| s.split_once('/'))
+    {
+        return Ok(build(root, path, name, rest));
+    }
+    if let Some(reason) = legacy::recognize(path, || files::regular(root, path))? {
+        return Ok((Category::Legacy, reason));
+    }
+    if let Some(rest) = relative.strip_prefix("dependencies/") {
+        return dependencies(root, path, rest);
+    }
+    Ok(match relative {
+        "terrane-projection.generated.trn" => {
+            (Category::Rebuildable, "generated projection source")
+        }
+        "projection-cache.json" => (Category::Protected, "project projection history"),
+        _ if relative.starts_with("generated/") => (Category::Protected, "consumer outputs"),
+        _ if staging(relative).is_some() => (Category::Legacy, "duplicate staged Cargo executable"),
+        _ => UNKNOWN,
+    })
+}
+//# SECURITY-END [cache.project-clean]

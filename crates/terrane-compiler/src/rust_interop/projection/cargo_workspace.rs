@@ -160,6 +160,32 @@ pub(super) fn write_workspace(
     Ok(())
 }
 
+pub(super) fn proof_key(workspace: &Path, filename: &str) -> std::io::Result<Vec<u8>> {
+    Ok(workspace_proof_key(&workspace.canonicalize()?, filename))
+}
+
+pub(crate) fn workspace_proof_key(workspace: &Path, filename: &str) -> Vec<u8> {
+    let mut key = workspace.as_os_str().as_encoded_bytes().to_vec();
+    key.push(0);
+    key.extend_from_slice(filename.as_bytes());
+    key
+}
+
+pub(super) fn proof_slot(
+    workspace: &Path,
+    filename: &str,
+) -> std::io::Result<Option<(fs::File, std::path::PathBuf)>> {
+    if !crate::shared_cache::active() {
+        return Ok(None);
+    }
+    let entry = crate::shared_cache::lock(
+        crate::shared_cache::Kind::Proof,
+        &proof_key(workspace, filename)?,
+    )?;
+    let path = entry.path().to_owned();
+    Ok(Some((entry.into_guard(), path)))
+}
+
 /// The compiler supplies the resolved build inputs, including the selected target,
 /// effective configuration and mutable source fingerprints. An explicit host
 /// target still needs a different Cargo layout from an implicit host build.

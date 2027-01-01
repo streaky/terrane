@@ -301,6 +301,7 @@ fn compile_selected_tiers(
 
 pub(super) fn run_tests(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     let mut options = parse_test_options(arguments)?;
+    let references = terrane_compiler::shared_cache::track_project(&options.input);
     let test_package = load_test_package(&mut options)?;
     let Some(selected) = discover_selected_cases(&test_package, &options)? else {
         return Ok(ExitCode::SUCCESS);
@@ -338,6 +339,7 @@ pub(super) fn run_tests(arguments: &[OsString]) -> Result<ExitCode, CliFailure> 
             )?,
         );
     }
+    drop(references);
     let compiler = test_package
         .configuration
         .compiler

@@ -1,5 +1,6 @@
 mod artifact_publication;
 mod build_progress;
+mod cache_command;
 mod census_command;
 mod debug_command;
 mod development_fingerprint;
@@ -203,7 +204,7 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         return Err(CliFailure::usage());
     };
     match command {
-        CliCommand::Cache => return run_cache(&arguments[1..]),
+        CliCommand::Cache => return cache_command::run(&arguments[1..]),
         CliCommand::Version => {
             println!(
                 "terrane {} ({}, build rust {}, projection rustdoc {})",
@@ -324,6 +325,7 @@ fn run_package_command(
         embed_generated_sources,
         debug_build_only,
     } = parsed;
+    let references = terrane_compiler::shared_cache::track_project(&input_path);
     let mut progress =
         (command == CliCommand::Build).then(|| build_progress::BuildProgress::new(&input_path));
     let view_build =
@@ -480,6 +482,7 @@ fn run_package_command(
             _ => CargoProfile::Debug,
         },
     )?;
+    drop(references);
     if command == CliCommand::Check {
         return Ok(ExitCode::SUCCESS);
     }
@@ -559,6 +562,7 @@ fn run_declaration_interface(arguments: &[OsString]) -> Result<ExitCode, CliFail
         ));
     }
     let input = PathBuf::from(&arguments[1]);
+    let _references = terrane_compiler::shared_cache::track_project(&input);
     let package = load_package(&input)?;
     let interface = terrane_compiler::with_compilation_cache(|| {
         terrane_compiler::declaration_interface(&package)
@@ -1254,26 +1258,6 @@ fn generated_crate_path(
     })?;
     let lock = role.lock_workspace(&root).map_err(CliFailure::backend)?;
     let build = root.join(".trn/build");
-    if build.is_dir() {
-        for entry in fs::read_dir(&build).map_err(|error| {
-            CliFailure::backend(format!("cannot inspect generated builds: {error}"))
-        })? {
-            let entry = entry.map_err(|error| {
-                CliFailure::backend(format!("cannot inspect generated build: {error}"))
-            })?;
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.len() == 64
-                && name.bytes().all(|byte| byte.is_ascii_hexdigit())
-                && entry.file_type().is_ok_and(|kind| kind.is_dir())
-                && entry.path().join("terrane-build.toml").is_file()
-            {
-                fs::remove_dir_all(entry.path()).map_err(|error| {
-                    CliFailure::backend(format!("cannot remove obsolete generated build: {error}"))
-                })?;
-            }
-        }
-    }
     Ok((build.join(role.directory()), lock))
 }
 
@@ -1961,39 +1945,13 @@ fn run_fetch(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
     match arguments {
         [help] if help == "--help" || help == "-h" => print!("{USAGE}"),
         [path] if !path.as_encoded_bytes().starts_with(b"-") => {
+            let _references = terrane_compiler::shared_cache::track_project(Path::new(path));
             terrane_compiler::Package::fetch(Path::new(path))
                 .map_err(|message| CliFailure::text(3, format!("{}\n", message.trim_end())))?;
         }
         _ => {
             return Err(CliFailure::text(2, USAGE.to_owned()));
         }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn run_cache(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
-    use terrane_compiler::shared_cache::{Maintenance, maintain};
-    let action = match arguments {
-        [command] if command == "info" => Maintenance::Info,
-        [command] if command == "gc" => Maintenance::Gc,
-        [command] if command == "clean" => Maintenance::Clean,
-        [command, flag] if command == "gc" && flag == "--if-due" => Maintenance::GcIfDue,
-        _ => return Err(CliFailure::usage()),
-    };
-    let report = maintain(action)
-        .map_err(|error| CliFailure::backend(format!("cannot access Terrane cache: {error}")))?;
-    if action == Maintenance::GcIfDue {
-        return Ok(ExitCode::SUCCESS);
-    }
-    println!("cache: {}", report.directory.display());
-    for (kind, (entries, bytes)) in report.usage {
-        println!("{kind}: {entries} entries, {bytes} bytes");
-    }
-    if action != Maintenance::Info {
-        println!(
-            "removed {} entries, freed {} bytes, skipped {} busy",
-            report.removed, report.freed, report.busy
-        );
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -2017,7 +1975,8 @@ fn usage() -> String {
      [--tier <tier>] [--jobs <count>] [--timeout <duration>] [--argument <value>] [--fail-fast] \
      [--show-output] [--report <json-file>] [<package-or-manifest>]\n\
      terrane fetch <package-or-manifest>\n\
-     terrane cache <info|clean>\n\
+     terrane cache info [--project [<package-or-manifest>]]\n\
+     terrane cache clean [--project [<package-or-manifest>] [--dry-run]]\n\
      terrane cache gc [--if-due]\n\
      terrane declaration-interface <package-or-source> --output <interface.json>\n\
      terrane reference-snapshot <package-or-source> --scope <namespace|all> --output <snapshot.json>\n\
@@ -2053,7 +2012,7 @@ fn usage() -> String {
      fetch  download locked Rust dependencies without building the package or its consumer tools\n  \
      tooling  serve versioned JSON-lines source-intelligence requests\n  \
      query  execute one source-intelligence request\n  fmt    format Terrane source (`--check` does not write)\n  \
-     cache  inspect, collect, or clear the per-user shared cache\n  \
+     cache  inspect or clean project storage, or manage the per-user shared cache\n  \
      package  hash or install directory, tagged-Git, and source-archive Terrane libraries\n  \
      projection-census  compare native public surface with real compiler projection admission;\n\
        versions are normalized to exact requirements and aliases default to package names with hyphens replaced by underscores\n  \

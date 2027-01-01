@@ -30,12 +30,32 @@ struct Reference<'a> {
 }
 
 fn key(workspace: &Path, identity: &str, private: bool) -> io::Result<Vec<u8>> {
-    let mut key = format!("{}:{identity}", crate::cache_identity::COMPILER).into_bytes();
-    if private {
+    let workspace = private.then(|| workspace.canonicalize()).transpose()?;
+    Ok(slot_key(
+        crate::cache_identity::COMPILER,
+        identity,
+        workspace.as_deref(),
+    ))
+}
+
+fn slot_key(compiler: &str, identity: &str, workspace: Option<&Path>) -> Vec<u8> {
+    let mut key = format!("{compiler}:{identity}").into_bytes();
+    if let Some(workspace) = workspace {
         key.push(0);
-        key.extend_from_slice(workspace.canonicalize()?.as_os_str().as_encoded_bytes());
+        key.extend_from_slice(workspace.as_os_str().as_encoded_bytes());
     }
-    Ok(key)
+    key
+}
+
+// Inspection only: an older compiler may have written the reference. Its
+// contents select a digest to count, never an entry to load or trust.
+pub(crate) fn recorded_key(workspace: &Path, bytes: &[u8]) -> Option<Vec<u8>> {
+    let record: Reference<'_> = serde_json::from_slice(bytes).ok()?;
+    Some(slot_key(
+        record.compiler,
+        record.cache_identity,
+        record.private.then_some(workspace),
+    ))
 }
 
 #[cfg(test)]

@@ -654,7 +654,9 @@ fn promoted_owner_reuse() {
     crate::with_compilation_cache(|| {
         let projection = resolve(&root, &[facade], None).unwrap();
         let workspace = root.join(".trn/dependencies");
-        assert!(workspace.join("oracle.json").is_file());
+        let key = super::super::cargo_workspace::proof_key(&workspace, "oracle.json").unwrap();
+        let slot = crate::shared_cache::directory(crate::shared_cache::Kind::Proof, &key).unwrap();
+        assert!(slot.join("oracle.json").is_file());
         let owner = projection
             .bound_dependencies
             .iter()

@@ -106,18 +106,20 @@ pub use super::generated_projection::{GeneratedProjectionUnit, generated_project
 pub use crate::RUSTDOC_TOOLCHAIN;
 pub(crate) use call_bindings::{BoundOperation, bound_operation};
 pub use callback_inputs::ProjectedCallbackInput;
+pub(crate) use cargo_workspace::workspace_proof_key;
 pub(crate) use checked_calls::{NativeDispatch, NativeInvocation, NativeOperation};
 pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
 pub(crate) use resolution_batch::ProjectionBatch;
 pub(crate) use scoped_await::ProjectedScopedAwait;
 pub(crate) use storage::artifact_fingerprint;
+pub(crate) use storage::recorded_key;
 #[cfg(test)]
 pub(crate) use storage::referenced_payload;
 
 use artifacts::{
-    PublishedProjection, fetch_remote_projection, projection_content_hash,
-    remove_legacy_projection_cache, write_cache_atomically, write_if_changed,
+    PublishedProjection, fetch_remote_projection, projection_content_hash, write_cache_atomically,
+    write_if_changed,
 };
 use cache_identity::{
     binding_build_identity, native_input_identity, projection_cache_identity, proof_graph_identity,
@@ -290,6 +292,7 @@ impl Projection {
             .unwrap_or_else(|| self.native_artifact_identity());
         crate::rust_interop::ProjectionOracle::for_program(workspace, identity, self.containment)
             .with_build_lease(graph, cargo_workspace::probe_build)
+            .with_proof_lease(cargo_workspace::proof_slot)
     }
 
     #[must_use]

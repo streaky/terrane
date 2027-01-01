@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
-use super::{containment, probe_build, resolved_dependency_metadata};
+use super::{containment, probe_build, proof_key, proof_slot, resolved_dependency_metadata};
 use crate::rust_interop::projection::cache_identity::{
     native_input_identity, proof_graph_identity, selected_target, stable_rustc_verbose,
 };
@@ -64,6 +64,7 @@ fn oracle(workspace: &Path, policy: Containment) -> ProjectionOracle<'_> {
         policy,
     )
     .with_build_lease(inputs, probe_build)
+    .with_proof_lease(proof_slot)
 }
 
 fn copy(ty: &str) -> BoundQuestion {
@@ -112,6 +113,15 @@ fn metadata(directory: &Path) -> Option<fs::Metadata> {
         }
     }
     None
+}
+
+fn clean_except_proofs(workspace: &Path) {
+    let _proof = crate::shared_cache::read(
+        crate::shared_cache::Kind::Proof,
+        &proof_key(workspace, "oracle.json").unwrap(),
+    )
+    .unwrap();
+    maintain(Maintenance::Clean).unwrap();
 }
 
 #[test]
@@ -192,7 +202,9 @@ fn probe_reuse() {
             repaired.prove_bounds(&question).unwrap().evidence[0].answer,
             ProbeAnswer::Yes
         );
-        maintain(Maintenance::Clean).unwrap();
+        // Keep just this workspace's answers. Neither its compiled native
+        // inputs nor the other workspace's independent slot is pinned.
+        clean_except_proofs(&b);
         assert_eq!(
             repaired
                 .prove_bounds(&question)
@@ -306,6 +318,7 @@ fn probe_contention() {
             policy,
         )
         .with_build_lease(inputs, collect_during_check)
+        .with_proof_lease(proof_slot)
     };
     let first = contending(&a);
     let second = contending(&b);
@@ -326,7 +339,8 @@ fn probe_contention() {
     });
     let collected = maintain(Maintenance::Clean).unwrap();
     assert_eq!(collected.busy, 0);
-    assert_eq!(collected.removed, 2);
+    assert_eq!(collected.usage["proofs"].0, 0);
+    assert_eq!(collected.usage["native"].0, 0);
 }
 
 fn collect_during_check(
@@ -342,7 +356,9 @@ fn collect_during_check(
     BOTH.wait();
     if let Some(report) = collected {
         let report = report.unwrap();
-        assert_eq!(report.busy, 2);
+        assert_eq!(report.busy, 4);
+        assert_eq!(report.usage["proofs"].0, 2);
+        assert_eq!(report.usage["native"].0, 2);
         assert_eq!(report.removed, 0);
     }
     lease

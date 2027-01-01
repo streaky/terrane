@@ -404,6 +404,8 @@ impl OracleCache {
 /// The returned file keeps the directory leased until evidence has been consumed
 /// and the generated package has been removed. `None` selects workspace-local storage.
 pub type ProbeBuildLease = fn(&str, Containment) -> std::io::Result<Option<(fs::File, PathBuf)>>;
+/// Acquires the answer slot for a workspace and proof role, if managed.
+pub type ProofLease = fn(&Path, &str) -> std::io::Result<Option<(fs::File, PathBuf)>>;
 
 #[derive(Debug)]
 pub struct ProjectionOracle<'a> {
@@ -413,6 +415,7 @@ pub struct ProjectionOracle<'a> {
     containment: Containment,
     package_id: Option<&'a str>,
     lease: Option<(Cow<'a, str>, ProbeBuildLease)>,
+    proof_lease: Option<ProofLease>,
 }
 
 #[cfg(feature = "work-observation")]
@@ -441,6 +444,7 @@ impl<'a> ProjectionOracle<'a> {
             containment,
             package_id: None,
             lease: None,
+            proof_lease: None,
         }
     }
 
@@ -467,6 +471,26 @@ impl<'a> ProjectionOracle<'a> {
     ) -> Self {
         self.lease = Some((graph.into(), lease));
         self
+    }
+
+    /// Supplies managed answer storage without changing workspace-local users.
+    #[must_use]
+    pub fn with_proof_lease(mut self, lease: ProofLease) -> Self {
+        self.proof_lease = Some(lease);
+        self
+    }
+
+    fn answer_slot(&self) -> Result<(Option<fs::File>, PathBuf), ProjectionError> {
+        let slot = self
+            .proof_lease
+            .map(|lease| lease(self.workspace, self.cache_file))
+            .transpose()
+            .map_err(io_error("lock projection oracle cache"))?
+            .flatten();
+        Ok(match slot {
+            Some((guard, directory)) => (Some(guard), directory.join(self.cache_file)),
+            None => (None, self.workspace.join(self.cache_file)),
+        })
     }
 
     /// Sets the Cargo package ID of the workspace package hosting the probes.
@@ -507,7 +531,7 @@ impl<'a> ProjectionOracle<'a> {
             return Ok(ProbeReport::default());
         }
         let _workspace_lock = self.lock_workspace()?;
-        let cache_path = self.workspace.join(self.cache_file);
+        let (_proof_lock, cache_path) = self.answer_slot()?;
         let mut cache = load_cache(&cache_path, &self.cache_identity)?;
         let (mut evidence, missing) = split_questions(
             questions,
@@ -516,7 +540,6 @@ impl<'a> ProjectionOracle<'a> {
             self.package_id,
         )?;
         if missing.is_empty() {
-            remove_legacy_caches(self.workspace)?;
             return Ok(ProbeReport {
                 evidence,
                 ..ProbeReport::default()
@@ -566,7 +589,6 @@ impl<'a> ProjectionOracle<'a> {
             compiled_probe_count: names.len(),
             wall_time_ms: started.elapsed().as_millis(),
         };
-        remove_legacy_caches(self.workspace)?;
         Ok(report)
     }
 
@@ -591,7 +613,7 @@ impl<'a> ProjectionOracle<'a> {
             return Ok(CallProbeReport::default());
         }
         let _workspace_lock = self.lock_workspace()?;
-        let cache_path = self.workspace.join(self.cache_file);
+        let (_proof_lock, cache_path) = self.answer_slot()?;
         let mut cache = load_cache(&cache_path, &self.cache_identity)?;
         let (mut evidence, missing) = split_questions(
             questions,
@@ -600,7 +622,6 @@ impl<'a> ProjectionOracle<'a> {
             self.package_id,
         )?;
         if missing.is_empty() {
-            remove_legacy_caches(self.workspace)?;
             return Ok(CallProbeReport {
                 evidence,
                 ..CallProbeReport::default()
@@ -661,7 +682,6 @@ impl<'a> ProjectionOracle<'a> {
             compiled_probe_count: names.len(),
             wall_time_ms: started.elapsed().as_millis(),
         };
-        remove_legacy_caches(self.workspace)?;
         Ok(report)
     }
 
@@ -1294,7 +1314,9 @@ fn load_cache(path: &Path, identity: &str) -> Result<OracleCache, ProjectionErro
                 return Ok(OracleCache::new(identity));
             };
             if header.identity != identity {
-                return Ok(OracleCache::new(identity));
+                let cache = OracleCache::new(identity);
+                save_cache(path, &cache)?;
+                return Ok(cache);
             }
             serde_json::from_slice(&bytes).or_else(|_| Ok(OracleCache::new(identity)))
         }
@@ -1339,34 +1361,6 @@ fn save_cache(path: &Path, cache: &OracleCache) -> Result<(), ProjectionError> {
     result
 }
 
-fn remove_legacy_caches(directory: &Path) -> Result<(), ProjectionError> {
-    for entry in
-        fs::read_dir(directory).map_err(io_error("read projection oracle cache directory"))?
-    {
-        let entry = entry.map_err(io_error("read projection oracle cache entry"))?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let stem = name
-            .strip_prefix("oracle-calls-")
-            .or_else(|| name.strip_prefix("oracle-"));
-        let legacy = stem
-            .and_then(|stem| stem.strip_suffix(".json"))
-            .is_some_and(|hash| {
-                hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-            });
-        if legacy
-            && entry
-                .file_type()
-                .map_err(io_error("read projection oracle cache type"))?
-                .is_file()
-        {
-            fs::remove_file(entry.path())
-                .map_err(io_error("remove legacy projection oracle cache"))?;
-        }
-    }
-    Ok(())
-}
-
 fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), ProjectionError> {
     if fs::read(path).ok().as_deref() == Some(bytes) {
         return Ok(());
@@ -1395,7 +1389,8 @@ mod tests {
         BoundQuestion, CallQuestion, ImplQuestion, OracleCache, ProbeAnswer, ProjectionOracle,
         save_cache,
     };
-    use crate::{Containment, RUSTDOC_TOOLCHAIN};
+    use crate::oracle::load_cache;
+    use crate::{Containment, ProbeEvidence, RUSTDOC_TOOLCHAIN};
 
     fn workspace(name: &str) -> std::path::PathBuf {
         workspace_with_dependencies(name, "")
@@ -2043,6 +2038,28 @@ mod tests {
                 ..
             })
         ));
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn identity_change_retires_answers() {
+        let workspace = workspace("retired-identity");
+        let path = workspace.join("oracle.json");
+        let mut first = OracleCache::new("first");
+        first.bounds.insert(
+            "known".to_owned(),
+            ProbeEvidence {
+                question: BoundQuestion {
+                    rust_type: "u8".to_owned(),
+                    rust_bound: "Copy".to_owned(),
+                    inferred_parameters: Vec::new(),
+                },
+                answer: ProbeAnswer::Yes,
+            },
+        );
+        save_cache(&path, &first).unwrap();
+        assert!(load_cache(&path, "second").unwrap().bounds.is_empty());
+        assert!(load_cache(&path, "first").unwrap().bounds.is_empty());
         fs::remove_dir_all(workspace).unwrap();
     }
 

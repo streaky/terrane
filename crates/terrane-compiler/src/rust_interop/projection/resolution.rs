@@ -30,7 +30,7 @@ use super::{
     persist_dependency_lock, prefer_alias, project_external_provided_trait_methods,
     project_rustdoc, projected_bound_dependencies, projected_interface_impl_question,
     projection_cache_identity, projection_content_hash, proof_graph_identity,
-    provider_fragment_public_paths, recursive_owner_dependencies, remove_legacy_projection_cache,
+    provider_fragment_public_paths, recursive_owner_dependencies,
     resolve_cross_dependency_boundary_conversions, resolved_dependency_metadata,
     rewrite_projected_owner_root, run_cargo, seed_dependency_lock, write_if_changed,
     write_workspace, write_workspace_with_bound_dependencies,
@@ -276,7 +276,6 @@ fn resolve_dependencies(
             dependencies,
             &projection.bound_dependencies,
         )?;
-        remove_legacy_projection_cache(workspace)?;
         cache_check.finish();
         crate::compilation_progress::note(hit.stage, root.display());
         return Ok(ResolvedDependencies {
@@ -325,7 +324,6 @@ fn resolve_dependencies(
                     message: format!("cannot serialize published dependency projection: {error}"),
                 })?;
             storage::write_local(workspace, &bytes)?;
-            remove_legacy_projection_cache(workspace)?;
             projection
                 .probes
                 .sort_by(|left, right| left.question.cmp(&right.question));
@@ -429,6 +427,7 @@ fn resolve_dependencies(
     let oracle = || {
         crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
             .with_build_lease(&native_inputs, super::cargo_workspace::probe_build)
+            .with_proof_lease(super::cargo_workspace::proof_slot)
     };
     let mut future_probes = FutureProbes::new(
         &packages,
@@ -827,7 +826,6 @@ fn resolve_dependencies(
     if producer.is_none() {
         storage::write_local(workspace, &bytes)?;
     }
-    remove_legacy_projection_cache(workspace)?;
     // Only local resolution has a complete Rustdoc live set. Exact and
     // published projections do not consume these documents.
     rustdoc_inputs.prune_cache()?;

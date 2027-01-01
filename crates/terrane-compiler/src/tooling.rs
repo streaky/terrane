@@ -1059,6 +1059,9 @@ impl ToolingEngine {
             lock,
             options,
         } = inputs;
+        let _references = manifest
+            .as_ref()
+            .map(|_| crate::shared_cache::track_project(&authored_package.root));
         let analyze_authored =
             options.semantic && (!authored_package.units.is_empty() || manifest.is_some());
         let mut syntax_invalid = documents

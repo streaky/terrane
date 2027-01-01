@@ -55,6 +55,17 @@ impl Fixture {
         success(self.command().arg(command).arg(path).output().unwrap())
     }
 
+    fn project(&self, root: &Path, args: &[&str]) -> String {
+        success(
+            self.command()
+                .arg("cache")
+                .args(args)
+                .arg(root)
+                .output()
+                .unwrap(),
+        )
+    }
+
     fn phases(&self) -> Vec<PathBuf> {
         fs::read_dir(self.0.join("store/terrane-v1/phases"))
             .unwrap()
@@ -426,7 +437,7 @@ fn known_proofs_survive_native_cache_collection() {
         .join("../../tests/conformance/run/projected-concrete-trait-operations");
     fixture::copy_project(&case, &root);
     let cache = |mode| success(fixture.command().args(["cache", mode]).output().unwrap());
-    let check = || {
+    let check = |root: &Path| {
         success(
             fixture
                 .command()
@@ -437,10 +448,20 @@ fn known_proofs_survive_native_cache_collection() {
                 .unwrap(),
         );
     };
-    check();
+    check(&root);
     let workspace = root.join(".trn/dependencies");
-    let answers = workspace.join("program-oracle.json");
+    let slots = fs::read_dir(fixture.0.join("store/terrane-v1/proofs"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    let answers = slots
+        .iter()
+        .map(|slot| slot.join("program-oracle.json"))
+        .find(|path| path.is_file())
+        .unwrap();
     let known = fs::read(&answers).unwrap();
+    let local = workspace.join("program-oracle.json");
+    fs::write(&local, b"local user data").unwrap();
     assert!(cache("info").contains("native:"));
     assert!(
         !workspace
@@ -451,15 +472,54 @@ fn known_proofs_survive_native_cache_collection() {
     // would otherwise need a fresh Rustdoc build before caller proofs.
     let reader = File::open(fixture.projection().join(".lock")).unwrap();
     reader.lock_shared().unwrap();
-    cache("clean");
+    let proof_readers = slots
+        .iter()
+        .map(|slot| {
+            let guard = File::open(slot.join(".lock")).unwrap();
+            guard.lock_shared().unwrap();
+            guard
+        })
+        .collect::<Vec<_>>();
+    fs::create_dir_all(fixture.0.join(".terrane")).unwrap();
+    fs::write(
+        fixture.0.join(".terrane/config.yaml"),
+        "cache:\n  max-size: 1B\n",
+    )
+    .unwrap();
+    cache("gc");
+    let info = fixture.project(&root, &["info", "--project"]);
+    assert!(
+        info.contains("proofs:") && info.contains("projections:"),
+        "{info}"
+    );
+    assert!(!info.contains("  native:"), "{info}");
     drop(reader);
+    drop(proof_readers);
     assert!(!cache("info").contains("native:"));
-    check();
-    assert_eq!(fs::read(answers).unwrap(), known);
+    check(&root);
+    assert_eq!(fs::read(&answers).unwrap(), known);
     assert!(
         !cache("info").contains("native:"),
         "known answers should not recreate the collected builds"
     );
+    assert_eq!(fs::read(&local).unwrap(), b"local user data");
+    cache("gc");
+    assert!(!answers.exists());
+    let other = fixture.0.join("other-project");
+    fixture::copy_project(&case, &other);
+    check(&root);
+    check(&other);
+    let program_slots = fs::read_dir(fixture.0.join("store/terrane-v1/proofs"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("program-oracle.json"))
+        .filter(|path| path.is_file())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        program_slots.len(),
+        2,
+        "each workspace has a private answer slot"
+    );
+    assert_eq!(fs::read(&local).unwrap(), b"local user data");
 }
 
 #[test]
@@ -480,4 +540,245 @@ fn native_builds_bypass_a_busy_directory_then_reuse_it() {
     assert_ne!(first, other, "Cargo would block behind the active build");
     drop(marker);
     assert_eq!(build("later"), first);
+}
+
+#[test]
+fn project_cleanup_is_selective_and_repeatable_offline() {
+    let fixture = Fixture::new();
+    let root = fixture.app("mixed", 29);
+    let trn = root.join(".trn");
+    fs::create_dir_all(root.join("tests/unit")).unwrap();
+    fs::write(
+        root.join("tests/unit/smoke.trn"),
+        "namespace app\nfunction test-smoke;\n    return\n",
+    )
+    .unwrap();
+    let offline = |command| {
+        success(
+            fixture
+                .command()
+                .env("CARGO_NET_OFFLINE", "true")
+                .arg(command)
+                .arg(&root)
+                .output()
+                .unwrap(),
+        )
+    };
+    let binary = PathBuf::from(offline("build").trim());
+    let original = fs::read(&binary).unwrap();
+    let phase = fixture.phases().pop().unwrap();
+    let snapshot = trn.join("cache/compilation.json");
+    let staged = trn.join("cache/target/debug/terrane_program_application");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::copy(phase.join("compilation.json"), &snapshot).unwrap();
+    fs::copy(&binary, &staged).unwrap();
+    let export = trn.join("cache/target/debug/user-export.rs");
+    fs::write(&export, "published").unwrap();
+    let marker = File::open(phase.join(".lock")).unwrap();
+    marker.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    let info = fixture.project(&root.join("package.toml"), &["info", "--project"]);
+    for expected in [
+        "current deliverables: 1 file,",
+        "rebuildable local work:",
+        "recognized legacy data: 2 files",
+        "unclassified files: 1 file,",
+        "referenced shared storage:",
+        "  native:",
+        "  phases:",
+    ] {
+        assert!(info.contains(expected), "{info}");
+    }
+    assert_eq!(
+        marker.metadata().unwrap().modified().unwrap(),
+        SystemTime::UNIX_EPOCH
+    );
+    let clean = || fixture.project(&root, &["clean", "--project"]);
+    let role = File::open(trn.join("locks/application.lock")).unwrap();
+    role.lock().unwrap();
+    assert!(clean().contains("skipped 2: busy file or workspace"));
+    drop(role);
+    let preview = success(
+        fixture
+            .command()
+            .current_dir(&root)
+            .args(["cache", "clean", "--project", "--dry-run"])
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        preview.contains("would remove 2 files")
+            && preview.contains("obsolete compiler snapshot")
+            && preview.contains("duplicate staged Cargo executable"),
+        "{preview}"
+    );
+    assert!(staged.is_file() && snapshot.is_file());
+    assert_eq!(preview.replacen("would remove", "removed", 1), clean());
+    assert!(!snapshot.exists() && !staged.exists());
+    assert!(clean().contains("removed 0 files"));
+    assert_eq!(fs::read(&export).unwrap(), b"published");
+    assert_eq!(fs::read(&binary).unwrap(), original);
+    assert!(phase.join("compilation.json").exists());
+    assert_eq!(success(Command::new(&binary).output().unwrap()), "29\n");
+    offline("check");
+    assert!(offline("test").contains("passed /app::test-smoke"));
+}
+
+#[test]
+fn project_cleanup_rechecks_cargo_locks_and_skips_ambiguous_files() {
+    use std::os::unix::fs::{MetadataExt as _, symlink};
+    let fixture = Fixture::new();
+    let root = fixture.app("legacy", 7);
+    let trn = root.join(".trn");
+    let workspace = trn.join("dependencies");
+    let profile = workspace.join("target/debug");
+    let unit = profile.join("incremental/terrane_probe_1-0blm5ppweheq4");
+    let session = unit.join("s-hplx9068ad-0pn8byr-working");
+    fs::create_dir_all(&session).unwrap();
+    let graph = session.join("dep-graph.part.bin");
+    fs::write(&graph, b"RSIC\0\0partial").unwrap();
+    let cargo = profile.join(".cargo-build-lock");
+    let lock = unit.join("s-hplx9068ad-0pn8byr.lock");
+    let oracle = workspace.join("oracle.lock");
+    for marker in [&lock, &cargo, &oracle] {
+        fs::write(marker, []).unwrap();
+    }
+    let inode = lock.metadata().unwrap().ino();
+    let clean = || fixture.project(&root, &["clean", "--project"]);
+    assert!(
+        clean().contains("removed 0 files"),
+        "a target name is not ownership"
+    );
+    fs::write(workspace.join("Cargo.toml"), "[package]\nname = \"terrane_dependency_projection\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n").unwrap();
+    for marker in [&lock, &cargo, &oracle] {
+        let held = File::open(marker).unwrap();
+        held.lock_shared().unwrap();
+        assert!(clean().contains("busy file or workspace"));
+        assert!(graph.is_file());
+    }
+    let outside = fixture.0.join("outside");
+    fs::write(&outside, b"RSIC\0\0outside").unwrap();
+    symlink(&outside, session.join("dep-graph.bin")).unwrap();
+    fs::hard_link(&outside, session.join("query-cache.bin")).unwrap();
+    fs::hard_link(&outside, session.join("work-products.bin")).unwrap();
+    let nested = unit.join("s-hplx9068ad-0pn8byr-deadbeef");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("package.toml"), "package = 'nested'").unwrap();
+    fs::write(nested.join("dep-graph.bin"), b"RSIC\0\0nested").unwrap();
+    let offline = trn.join("packages/offline");
+    fs::create_dir_all(&offline).unwrap();
+    let keep = [
+        workspace.join("projection.json"),
+        trn.join("projection-cache.json"),
+        workspace.join("Cargo.lock"),
+        workspace.join("oracle.json"),
+        offline.join("source.trn"),
+        session.join("notes"),
+        profile.join("export.tar"),
+    ];
+    for path in &keep {
+        fs::write(path, b"keep").unwrap();
+    }
+    let info = fixture.project(&root, &["info", "--project"]);
+    assert!(
+        info.contains("foreign or multiply linked file: 1 file,"),
+        "{info}"
+    );
+    let cleaned = clean();
+    assert!(
+        cleaned.contains("removed 1 file,")
+            && cleaned.contains("nested project")
+            && cleaned.contains("symbolic link")
+            && cleaned.contains("multiply linked"),
+        "{cleaned}"
+    );
+    assert!(!graph.exists());
+    assert!(session.join("dep-graph.bin").is_symlink());
+    assert!(nested.join("dep-graph.bin").is_file());
+    assert_eq!(lock.metadata().unwrap().ino(), inode);
+    assert_eq!(outside.metadata().unwrap().nlink(), 3);
+    for path in &keep {
+        assert_eq!(fs::read(path).unwrap(), b"keep");
+    }
+    assert!(clean().contains("removed 0 files"));
+}
+
+#[test]
+fn project_cleanup_requires_build_script_receipts() {
+    let fixture = Fixture::new();
+    let root = fixture.app("scripts", 7);
+    let workspace = root.join(".trn/dependencies");
+    let profile = workspace.join("target/rustdoc-57/debug");
+    let out = profile.join("build/multer/6a79454071f4fa59/out");
+    fs::create_dir_all(&out).unwrap();
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[package]\nname = \"terrane_dependency_projection\"\nversion = \"0.0.0\"\n",
+    )
+    .unwrap();
+    let script = out.join("build_script_build");
+    let receipt = script.with_extension("d");
+    fs::write(&script, b"\x7fELF").unwrap();
+    let clean = || fixture.project(&root, &["clean", "--project"]);
+    assert!(clean().contains("removed 0 files"));
+    let record =
+        |output| format!("{output}.d: /registry/build.rs\n\n{output}: /registry/build.rs\n");
+    fs::write(&receipt, record("/elsewhere/build_script_build")).unwrap();
+    assert!(clean().contains("removed 0 files"));
+    let previous = Path::new("/prior").join(script.strip_prefix(&root).unwrap());
+    fs::write(&receipt, record(previous.to_str().unwrap())).unwrap();
+    let lock = File::create(profile.join(".cargo-build-lock")).unwrap();
+    lock.lock().unwrap();
+    assert!(clean().contains("busy file or workspace") && script.is_file());
+    drop(lock);
+    assert!(clean().contains("removed 1 file,"));
+    assert!(!script.exists() && receipt.is_file());
+}
+
+#[test]
+fn project_commands_never_fall_back_to_global_clean() {
+    use std::os::unix::fs::symlink;
+    let fixture = Fixture::new();
+    let root = fixture.app("no-cache", 1);
+    let info = fixture.project(&root, &["info", "--project"]);
+    assert!(
+        info.contains("referenced shared storage: 0 files"),
+        "{info}"
+    );
+    assert!(!root.join(".trn").exists() && !fixture.0.join("store").exists());
+    let other = fixture.app("shared", 2);
+    fixture.invoke("rust", &other);
+    let phase = fixture.phases().pop().unwrap();
+    let file = phase.join("compilation.json");
+    fs::create_dir_all(other.join(".trn/cache")).unwrap();
+    let local = other.join(".trn/cache/compilation.json");
+    fs::copy(&file, &local).unwrap();
+    symlink(other.join(".trn"), root.join(".trn")).unwrap();
+    let clean = fixture.project(&root, &["clean", "--project"]);
+    assert!(
+        clean.contains("symbolic link") && local.is_file(),
+        "{clean}"
+    );
+    symlink(&other, fixture.0.join("alias")).unwrap();
+    for args in [
+        &["clean", "--dry-run"][..],
+        &["gc", "--project"],
+        &["info", "--project", "--dry-run"],
+        &["clean", "--project", "alias"],
+        &["clean", "--project", "missing"],
+        &["clean", "--project", "shared", "other"],
+        &["clean", "--project", "--project"],
+    ] {
+        assert!(
+            !fixture
+                .command()
+                .arg("cache")
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success(),
+            "{args:?}"
+        );
+        assert!(file.is_file() && local.is_file());
+    }
 }

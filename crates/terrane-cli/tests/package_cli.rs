@@ -1648,7 +1648,7 @@ fn stable_build_roles_invalidate_changed_sources_and_isolate_tests() {
         String::from_utf8(output.stdout).unwrap()
     };
     assert_eq!(invoke("run"), "manifest CLI\n");
-    assert!(!legacy.exists());
+    assert!(legacy.join("terrane-build.toml").is_file());
     assert_eq!(
         fs::read_to_string(unrelated.join("keep.txt")).unwrap(),
         "user-owned"
@@ -1657,6 +1657,7 @@ fn stable_build_roles_invalidate_changed_sources_and_isolate_tests() {
         fs::read_to_string(unmarked_hash.join("keep.txt")).unwrap(),
         "not-a-generated-crate"
     );
+    fs::remove_dir_all(legacy).unwrap();
     fs::remove_dir_all(unrelated).unwrap();
     fs::remove_dir_all(unmarked_hash).unwrap();
     fs::create_dir_all(package.0.join("tests/unit")).unwrap();

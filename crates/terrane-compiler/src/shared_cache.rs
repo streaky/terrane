@@ -1,6 +1,8 @@
 //! User-owned cache slots. The slot selects *where* to look. A caller must
 //! still validate all inputs after acquiring the lock and before publication.
 mod policy;
+pub mod project;
+mod references;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -14,6 +16,8 @@ use std::time::{Duration, SystemTime};
 use sha2::{Digest as _, Sha256};
 
 pub use policy::{Maintenance, Report, maintain, set_gc_launcher};
+pub use references::track_project;
+pub(crate) use references::{inherit_references, project_references};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -27,10 +31,12 @@ pub enum Kind {
     ToolBinary,
     Reconciliation,
     Rustdoc,
+    Proof,
+    References,
 }
 
 impl Kind {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::Packages,
         Self::Projection,
         Self::Sysroot,
@@ -41,6 +47,8 @@ impl Kind {
         Self::ToolBinary,
         Self::Reconciliation,
         Self::Rustdoc,
+        Self::Proof,
+        Self::References,
     ];
 
     const fn name(self) -> &'static str {
@@ -55,6 +63,8 @@ impl Kind {
             Self::ToolBinary => "tool-binaries",
             Self::Reconciliation => "reconciliation",
             Self::Rustdoc => "rustdoc",
+            Self::Proof => "proofs",
+            Self::References => "references",
         }
     }
 }
@@ -333,6 +343,7 @@ fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
         {
             guard.set_modified(SystemTime::now())?;
         }
+        references::record(kind, &path);
         return Ok(Entry { path, guard });
     }
 }

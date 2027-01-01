@@ -382,13 +382,28 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
         package.source(source);
         evict_projections();
         let workspace = package.0.join(".trn/dependencies");
-        let answers = workspace.join("program-oracle.json");
+        let answers = || {
+            let mut key = workspace
+                .canonicalize()
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes()
+                .to_vec();
+            key.push(0);
+            key.extend_from_slice(b"program-oracle.json");
+            terrane_compiler::shared_cache::directory(
+                terrane_compiler::shared_cache::Kind::Proof,
+                &key,
+            )
+            .unwrap()
+            .join("program-oracle.json")
+        };
         for pass in 0..2 {
             if rejects && pass == 1 {
                 // Recover a rejected call from rustc, not the preceding accepted
                 // call's reused target name or a partially written answer map.
-                assert!(answers.is_file());
-                fs::write(&answers, b"{").unwrap();
+                assert!(answers().is_file());
+                fs::write(answers(), b"{").unwrap();
             }
             let snapshots = package.snapshots();
             if snapshots.exists() {
@@ -408,7 +423,7 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
                 assert!(stderr.contains("error[T0119]"), "{stderr}");
                 assert!(stderr.contains("borrowed = ref value"), "{stderr}");
                 let recovered: serde_json::Value =
-                    serde_json::from_slice(&fs::read(&answers).unwrap()).unwrap();
+                    serde_json::from_slice(&fs::read(answers()).unwrap()).unwrap();
                 assert!(
                     recovered["calls"]
                         .as_object()
