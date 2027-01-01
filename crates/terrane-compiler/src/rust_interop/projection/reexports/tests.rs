@@ -6,6 +6,8 @@ use super::super::future_probes::MissingExports;
 use super::super::test_support::{cargo_metadata, dependency};
 use super::*;
 
+use super::super::run_cargo;
+
 fn host_target() -> String {
     let version = std::process::Command::new("rustc")
         .arg(format!("+{}", crate::BUILD_TOOLCHAIN))
@@ -840,7 +842,7 @@ fn private_managed_rustdoc_reuses() {
         let inputs = RustdocInputs::new(&fixture.scratch.0, &fixture.metadata, &local);
         assert!(!inputs.portable);
         let identity = package_id(&fixture.metadata, "owner-fixture");
-        let fingerprint = rustdoc_fingerprint(
+        let (fingerprint, portable) = rustdoc_fingerprint(
             &inputs,
             identity,
             "owner_fixture",
@@ -850,7 +852,8 @@ fn private_managed_rustdoc_reuses() {
             true,
         )
         .unwrap();
-        let key = managed_rustdoc_key(&fixture.scratch.0, &fingerprint, false).unwrap();
+        assert!(!portable);
+        let key = managed_rustdoc_key(&fixture.scratch.0, &fingerprint, portable).unwrap();
         let root =
             crate::shared_cache::directory(crate::shared_cache::Kind::Rustdoc, key.as_bytes())
                 .unwrap();
@@ -883,5 +886,74 @@ fn portable_rustdoc_crosses_workspaces() {
         assert_eq!(fs::read(marker).unwrap(), b"untouched");
         assert_eq!(fresh.root, warm.root);
         assert_eq!(fresh.index.len(), warm.index.len());
+    });
+}
+
+#[test]
+fn reuse_with_host_code() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let a = registry_fixture();
+    let RustdocFixture { scratch, .. } = registry_fixture();
+    scratch.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"dependency\", \"host-code\"]\nresolver = \"2\"\n",
+    );
+    scratch.library("host-code", "host-code", "", "pub struct HostCode;\n");
+    scratch.write("host-code/build.rs", "fn main() {}\n");
+    let b = RustdocFixture::new(scratch);
+    crate::cache_scope::with_compilation_cache(|| {
+        let first = a.load("itoa", "itoa", false);
+        let marker = b.mark_output("itoa");
+        let second = b.load("itoa", "itoa", false);
+        assert_eq!(fs::read(marker).unwrap(), b"untouched");
+        assert_eq!(first.root, second.root);
+        assert_eq!(first.index.len(), second.index.len());
+    });
+}
+
+// `bytes` has no build script. Its optional serde dependency does. The
+// selected Rustdoc plan, not the name of the top-level crate, decides.
+#[test]
+fn selected_units() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let fixture = |dependency: &str| {
+        RustdocFixture::new(dependency_workspace(
+            "\"dependency\"",
+            &format!("[dependencies]\n{dependency}\n"),
+            "",
+        ))
+    };
+    let key = |fixture: &RustdocFixture, name: &str, target: &str| {
+        let local = crate::cache_identity::local_rust_inputs(&fixture.scratch.0).unwrap();
+        let inputs = RustdocInputs::new(&fixture.scratch.0, &fixture.metadata, &local);
+        portable::fingerprint(
+            &inputs,
+            package_id(&fixture.metadata, name),
+            name,
+            Some(target),
+            Containment::Unavailable,
+            false,
+        )
+    };
+    crate::cache_scope::with_compilation_cache(|| {
+        let ordinary = fixture("bytes = '=1.12.1'");
+        let host = &ordinary.host;
+        let original = key(&ordinary, "bytes", host).expect("ordinary archive");
+        assert_ne!(
+            original,
+            key(&ordinary, "bytes", "wasm32-unknown-unknown").unwrap()
+        );
+        let no_std = fixture("bytes = {version = '=1.12.1', default-features = false}");
+        assert_ne!(original, key(&no_std, "bytes", host).unwrap());
+        let script = fixture("bytes = {version = '=1.12.1', features = ['serde']}");
+        assert!(key(&script, "bytes", host).is_none());
+        let plain = fixture("zerofrom = '=0.1.8'");
+        assert!(key(&plain, "zerofrom", host).is_some());
+        let derive = fixture("zerofrom = {version = '=0.1.8', features = ['derive']}");
+        assert!(key(&derive, "zerofrom", host).is_none());
     });
 }

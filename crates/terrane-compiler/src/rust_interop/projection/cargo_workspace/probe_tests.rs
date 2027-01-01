@@ -2,13 +2,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
-use super::{containment, probe_build, proof_key, proof_slot, resolved_dependency_metadata};
+use super::{containment, proof_key, proof_slot, resolved_dependency_metadata};
 use crate::rust_interop::projection::cache_identity::{
     native_input_identity, proof_graph_identity, selected_target, stable_rustc_verbose,
 };
 use crate::rust_interop::{BoundQuestion, CallQuestion, ProbeAnswer, ProjectionOracle};
+use crate::shared_cache::overlap::Placement;
 use crate::shared_cache::{Maintenance, maintain};
 use terrane_rust_analysis::Containment;
+use terrane_rust_analysis::ProbeBuildLease;
 
 // Two generated roots with identical Cargo inputs and one shared, editable dependency.
 fn pair() -> [PathBuf; 2] {
@@ -63,7 +65,7 @@ fn oracle(workspace: &Path, policy: Containment) -> ProjectionOracle<'_> {
         proof_graph_identity(&inputs, policy, &[]),
         policy,
     )
-    .with_build_lease(inputs, probe_build)
+    .with_build_lease(inputs, &Placement::Exact)
     .with_proof_lease(proof_slot)
 }
 
@@ -76,7 +78,8 @@ fn copy(ty: &str) -> BoundQuestion {
 }
 
 fn build_path(workspace: &Path, policy: Containment) -> PathBuf {
-    probe_build(&native_inputs(workspace), policy)
+    Placement::Exact
+        .acquire(&native_inputs(workspace), policy)
         .unwrap()
         .unwrap()
         .1
@@ -309,25 +312,84 @@ fn probe_contention() {
         return;
     }
     let [a, b] = pair();
+    race(
+        (&a, &Placement::Exact, "bool"),
+        (&b, &Placement::Exact, "witness::Value"),
+    );
+}
+
+#[test]
+fn overlap_inputs() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let home = std::env::home_dir().unwrap();
+    let compiler = stable_rustc_verbose().unwrap();
+    let workspace = |name: &str, deps: &str| {
+        let root = home.join(name);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/lib.rs"), "").unwrap();
+        fs::write(root.join("Cargo.toml"), format!(
+            "[package]\nname='terrane_dependency_projection'\nversion='0.0.0'\nedition='2024'\n[dependencies]\n{deps}\n[workspace]\n"
+        )).unwrap();
+        super::fetch_offline(&root, &root).unwrap();
+        root
+    };
+    let a = workspace("a", "bytes='=1.12.1'");
+    let b = workspace(
+        "b",
+        "other={package='bytes',version='=1.12.1'}\nitoa='=1.0.18'",
+    );
+    let c = workspace("c", "bytes={version='=1.12.1', default-features=false}");
+    let host = selected_target(&a, &compiler).unwrap();
+    let placement = |root: &Path, target: &str, rustc: &str, config: &[u8]| {
+        let metadata = resolved_dependency_metadata(root).unwrap();
+        let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+        Placement::registry(&metadata, &lock, config, target, rustc).unwrap()
+    };
+    let config = crate::cache_identity::cargo_configuration(&a).unwrap();
+    let first = placement(&a, &host, &compiler, &config);
+    let other = placement(&b, &host, &compiler, &config);
+    crate::with_compilation_cache(|| {
+        let path = |policy: &Placement, tier| policy.acquire("exact", tier).unwrap().unwrap().1;
+        let lane = |policy: &Placement| path(policy, Containment::Unavailable);
+        let shared = lane(&first);
+        assert_eq!(shared, lane(&other));
+        assert_ne!(shared, path(&other, Containment::Enforced));
+        assert_ne!(shared, lane(&placement(&c, &host, &compiler, &config)));
+        assert_ne!(
+            shared,
+            lane(&placement(&b, "wasm32-unknown-unknown", &compiler, &config))
+        );
+        assert_ne!(
+            shared,
+            lane(&placement(&b, &host, "different rustc", &config))
+        );
+        assert_ne!(
+            shared,
+            lane(&placement(&b, &host, &compiler, br#"{"build":{"jobs":1}}"#))
+        );
+        maintain(Maintenance::Clean).unwrap();
+    });
+    race((&a, &first, "bool"), (&b, &other, "other::Bytes"));
+}
+
+fn race(a: (&Path, &Placement, &str), b: (&Path, &Placement, &str)) {
     let policy = containment();
-    let contending = |workspace| {
+    let prove = |(workspace, placement, ty): (&Path, &Placement, &str)| {
         let inputs = native_inputs(workspace);
         ProjectionOracle::new(
             workspace,
             proof_graph_identity(&inputs, policy, &[]),
             policy,
         )
-        .with_build_lease(inputs, collect_during_check)
+        .with_build_lease(inputs, &CollectDuringCheck(placement))
         .with_proof_lease(proof_slot)
+        .prove_bounds(&[copy(ty)])
     };
-    let first = contending(&a);
-    let second = contending(&b);
     std::thread::scope(|scope| {
-        let left =
-            scope.spawn(|| crate::with_compilation_cache(|| first.prove_bounds(&[copy("bool")])));
-        let right = scope.spawn(|| {
-            crate::with_compilation_cache(|| second.prove_bounds(&[copy("witness::Value")]))
-        });
+        let left = scope.spawn(|| crate::with_compilation_cache(|| prove(a)));
+        let right = scope.spawn(|| crate::with_compilation_cache(|| prove(b)));
         assert_eq!(
             left.join().unwrap().unwrap().evidence[0].answer,
             ProbeAnswer::Yes
@@ -343,23 +405,29 @@ fn probe_contention() {
     assert_eq!(collected.usage["native"].0, 0);
 }
 
-fn collect_during_check(
-    graph: &str,
-    policy: Containment,
-) -> std::io::Result<Option<(fs::File, PathBuf)>> {
-    static BOTH: Barrier = Barrier::new(2);
-    let lease = probe_build(graph, policy);
-    let collected = BOTH
-        .wait()
-        .is_leader()
-        .then(|| maintain(Maintenance::Clean));
-    BOTH.wait();
-    if let Some(report) = collected {
-        let report = report.unwrap();
-        assert_eq!(report.busy, 4);
-        assert_eq!(report.usage["proofs"].0, 2);
-        assert_eq!(report.usage["native"].0, 2);
-        assert_eq!(report.removed, 0);
+#[derive(Debug)]
+struct CollectDuringCheck<'a>(&'a Placement);
+
+impl ProbeBuildLease for CollectDuringCheck<'_> {
+    fn acquire(
+        &self,
+        graph: &str,
+        policy: Containment,
+    ) -> std::io::Result<Option<(fs::File, PathBuf)>> {
+        static BOTH: Barrier = Barrier::new(2);
+        let lease = self.0.acquire(graph, policy);
+        let collected = BOTH
+            .wait()
+            .is_leader()
+            .then(|| maintain(Maintenance::Clean));
+        BOTH.wait();
+        if let Some(report) = collected {
+            let report = report.unwrap();
+            assert_eq!(report.busy, 4);
+            assert_eq!(report.usage["proofs"].0, 2);
+            assert_eq!(report.usage["native"].0, 2);
+            assert_eq!(report.removed, 0);
+        }
+        lease
     }
-    lease
 }

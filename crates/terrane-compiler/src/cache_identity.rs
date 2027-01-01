@@ -89,6 +89,16 @@ pub(crate) fn local_rust_inputs_from_metadata(
     metadata: &Metadata,
 ) -> Result<LocalRustInputs, String> {
     let manifests = mutable_rust_manifests(metadata);
+    let configuration = cargo_configuration(workspace)?;
+    let identity = local_source_identity(&configuration, &manifests)?;
+    Ok(LocalRustInputs {
+        identity,
+        configuration,
+        manifests,
+    })
+}
+
+pub(crate) fn cargo_configuration(workspace: &Path) -> Result<Vec<u8>, String> {
     // Hash effective configuration, including included config files and environment overrides.
     let configuration = cargo_config_command(workspace)
         .args(["--format", "json"])
@@ -100,12 +110,7 @@ pub(crate) fn local_rust_inputs_from_metadata(
             String::from_utf8_lossy(&configuration.stderr).trim()
         ));
     }
-    let identity = local_source_identity(&configuration.stdout, &manifests)?;
-    Ok(LocalRustInputs {
-        identity,
-        configuration: configuration.stdout,
-        manifests,
-    })
+    Ok(configuration.stdout)
 }
 
 fn mutable_rust_manifests(metadata: &Metadata) -> Vec<PathBuf> {

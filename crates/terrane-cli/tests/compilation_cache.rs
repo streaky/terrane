@@ -283,6 +283,78 @@ fn evict_projections() {
 }
 
 #[test]
+fn overlapping_aliases_preserve_cold_diagnostics_and_history() {
+    if private_cache::run() {
+        return;
+    }
+    let home = std::env::home_dir().unwrap();
+    let fixture = || Package::native_fixture("projected-static-associated-owner");
+    let original = fixture();
+    let renamed = fixture();
+    let manifest = renamed.0.join("package.toml");
+    let text = fs::read_to_string(&manifest).unwrap().replace(
+        "[rust-dependencies.bytes]",
+        "[rust-dependencies.renamed]\npackage = 'bytes'",
+    );
+    fs::write(
+        manifest,
+        format!("{text}\n[rust-dependencies.itoa]\nversion = '=1.0.18'\n"),
+    )
+    .unwrap();
+    let source = fs::read_to_string(original.0.join("src/main.trn")).unwrap();
+    let check = |package: &Package, cache: &str| {
+        Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .env("TERRANE_CACHE_DIR", home.join(cache))
+            .env("CARGO_NET_OFFLINE", "true")
+            .arg("check")
+            .arg(&package.0)
+            .output()
+            .unwrap()
+    };
+    let history = || {
+        let bytes = fs::read(renamed.0.join(".trn/projection-cache.json")).unwrap();
+        let record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        (
+            record["content_hash"].as_str().unwrap().to_owned(),
+            record["removed"].clone(),
+        )
+    };
+    // The original spelling is unavailable in the second project, even if
+    // the first just produced the document that declares the requested item.
+    let rejection = |cache| {
+        let failed = check(&renamed, cache);
+        let message = String::from_utf8(failed.stderr).unwrap();
+        assert!(
+            !failed.status.success()
+                && message.contains("error[S2027]: Rust dependency `bytes` is not declared"),
+            "{message}"
+        );
+        let errors = message
+            .lines()
+            .filter(|line| line.contains("error["))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        (errors, history())
+    };
+    let cold = rejection("cold");
+    let warm = check(&original, "shared");
+    assert!(
+        warm.status.success(),
+        "{}",
+        String::from_utf8_lossy(&warm.stderr)
+    );
+    assert_eq!(rejection("shared"), cold);
+    renamed.source(&source.replace("/deps/bytes/", "/deps/renamed/"));
+    let recovered = check(&renamed, "shared");
+    assert!(
+        recovered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&recovered.stderr)
+    );
+    assert_eq!(history(), cold.1);
+}
+
+#[test]
 fn native_generic_contracts_survive_projection_cache_reloads() {
     if private_cache::run() {
         return;

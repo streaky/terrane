@@ -9,6 +9,8 @@ use std::process::{Command, Output};
 use crate::native_hydration::{Scratch, verify_generated_lock};
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
 
+mod overlap;
+
 #[derive(Debug)]
 pub struct NativeBuildError(String);
 
@@ -487,7 +489,18 @@ fn intermediate_directory(
     root: &Path,
     compilation: &crate::Compilation,
     contained: bool,
+    tool: bool,
 ) -> std::io::Result<(crate::shared_cache::Entry, std::path::PathBuf)> {
+    if !tool
+        && std::env::var_os("TERRANE_COVERAGE_DIR").is_none()
+        && let Some(snapshot) = compilation.dependency_snapshot.as_deref()
+        && let crate::shared_cache::overlap::Placement::Registry { configuration, .. } =
+            &snapshot.placement
+        && let Some(scope) = overlap::scope(root, contained, configuration)
+        && let Some(build) = snapshot.placement.try_build(&scope)?
+    {
+        return Ok(build);
+    }
     let mut identity = crate::cache_io::HashWriter::new();
     identity.part(crate::BUILD_TOOLCHAIN.as_bytes());
     identity.part(if contained { b"contained" } else { b"host" });
@@ -583,7 +596,7 @@ fn prepare_cargo_command_in(
         }
     }
     let (lease, intermediates) =
-        intermediate_directory(cwd, compilation, contained).map_err(|error| {
+        intermediate_directory(cwd, compilation, contained, tool.is_some()).map_err(|error| {
             NativeBuildError::backend(format!("cannot access native build cache: {error}"))
         })?;
     // Cargo links its final output into the target directory. Keep those
@@ -763,17 +776,18 @@ fn require_cargo_success(output: Output, operation: &str) -> Result<Output, Stri
     }
 }
 
-fn configure_generated_toolchain(command: &mut Command, crate_dir: &Path) {
-    let Ok(metadata) = fs::read_to_string(crate_dir.join("terrane-build.toml")) else {
-        return;
-    };
-    let Some(toolchain) = metadata.lines().find_map(|line| {
+fn generated_toolchain(crate_dir: &Path) -> Option<String> {
+    let metadata = fs::read_to_string(crate_dir.join("terrane-build.toml")).ok()?;
+    metadata.lines().find_map(|line| {
         line.strip_prefix("rust-toolchain = ")
-            .map(|value| value.trim_matches('"'))
-    }) else {
-        return;
-    };
-    if toolchain != "system" {
+            .map(|value| value.trim_matches('"').to_owned())
+    })
+}
+
+fn configure_generated_toolchain(command: &mut Command, crate_dir: &Path) {
+    if let Some(toolchain) = generated_toolchain(crate_dir)
+        && toolchain != "system"
+    {
         command
             .arg(format!("+{toolchain}"))
             .env("RUSTUP_AUTO_INSTALL", "0");
@@ -804,6 +818,61 @@ mod tests {
             ".cargo-checksum.json",
             &format!(r#"{{"files":{{}},"package":"{}"}}"#, "a".repeat(64)),
         );
+    }
+
+    #[test]
+    fn generated_host_inputs() {
+        use sha2::{Digest as _, Sha256};
+        let fixture = Scratch::create(&std::env::temp_dir()).unwrap();
+        let root = fixture.path();
+        write(root, "src/main.rs", "fn main() {}\n");
+        write(
+            root,
+            "terrane-build.toml",
+            &format!("rust-toolchain = \"{}\"\n", crate::BUILD_TOOLCHAIN),
+        );
+        let configuration: [u8; 32] =
+            Sha256::digest(crate::cache_identity::cargo_configuration(root).unwrap()).into();
+        let fingerprint = || {
+            overlap::scope(root, true, &configuration).map(crate::cache_io::HashWriter::finish_hex)
+        };
+        let graph = |dependencies, debug| {
+            write(
+                root,
+                "Cargo.toml",
+                &format!(
+                    "[package]\nname='app'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[profile.dev]\ndebug={debug}\n[dependencies]\n{dependencies}\n"
+                ),
+            );
+            let locked =
+                run_workspace_cargo(root, root, root, &["generate-lockfile", "--offline"]).unwrap();
+            assert!(
+                locked.status.success(),
+                "{}",
+                String::from_utf8_lossy(&locked.stderr)
+            );
+            fingerprint().unwrap()
+        };
+        let base = graph("serde_core='=1.0.228'", 1);
+        assert_eq!(base, graph("serde_core='=1.0.228'\nitoa='=1.0.18'", 1));
+        assert_ne!(base, graph("serde_core='=1.0.228'", 0));
+        assert_ne!(
+            base,
+            graph("serde_core={version='=1.0.228',default-features=false}", 1)
+        );
+        assert_ne!(
+            base,
+            graph("serde_core='=1.0.228'\nserde_derive='=1.0.228'", 1)
+        );
+        write(
+            root,
+            ".cargo/config.toml",
+            "[build]\nrustflags=['--cfg=other']\n",
+        );
+        assert!(fingerprint().is_none());
+        fs::remove_file(root.join(".cargo/config.toml")).unwrap();
+        write(root, "terrane-build.toml", "rust-toolchain = \"system\"\n");
+        assert!(fingerprint().is_none());
     }
 
     #[test]
@@ -845,6 +914,7 @@ mod tests {
             }]),
             build_identity: "fixture".to_owned(),
             shared_probe_inputs: None,
+            placement: crate::shared_cache::overlap::Placement::Exact,
         };
         let assert_locked = |lock: &str, name: &str, version: &str| {
             let lock: toml::Value = lock.parse().unwrap();

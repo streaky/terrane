@@ -14,10 +14,14 @@ use terrane_rust_analysis::cargo_graph::{Graph, Metadata, MetadataNode, Metadata
 use super::{
     CargoExecution, CargoToolchain, Containment, DeclinedItem, ProjectedDependency, ProjectedItem,
     ProjectedKind, ProjectionError, RUSTDOC_TOOLCHAIN, RustDependency, canonicalize_rust_path,
-    collect_foreign_function, dependency_namespace, run_cargo, rustdoc_public_paths,
-    source_rendering, write_cache_atomically,
+    collect_foreign_function, dependency_namespace, rustdoc_public_paths, source_rendering,
+    write_cache_atomically,
 };
 use crate::cache_io::HashWriter;
+use crate::shared_cache::overlap::Placement;
+
+mod portable;
+
 pub(super) struct ReexportRustdoc {
     pub(super) package_id: String,
     pub(super) document: RustdocCrate,
@@ -301,19 +305,14 @@ struct GeneratedRustdoc {
     artifacts: BTreeMap<PathBuf, String>,
 }
 
-fn generate_rustdoc(
-    workspace: &Path,
+fn rustdoc_cargo(
+    inputs: &RustdocInputs<'_>,
     package_spec: &str,
-    crate_name: &str,
-    package_name: &str,
     target: Option<&str>,
     containment: Containment,
     retain_hidden_definitions: bool,
-) -> Result<GeneratedRustdoc, ProjectionError> {
-    #[cfg(test)]
-    super::work::rustdoc_generation();
-    let generation =
-        crate::compilation_progress::start("generating Rustdoc metadata", package_spec);
+    plan: bool,
+) -> Result<Vec<u8>, ProjectionError> {
     let mut rustdoc_args = vec![
         "rustdoc",
         "-p",
@@ -325,6 +324,9 @@ fn generate_rustdoc(
         "--frozen",
         "--message-format=json",
     ];
+    if plan {
+        rustdoc_args.extend(["-Z", "unstable-options", "--unit-graph"]);
+    }
     if let Some(target) = target {
         rustdoc_args.extend(["--target", target]);
     }
@@ -333,8 +335,8 @@ fn generate_rustdoc(
     if retain_hidden_definitions {
         rustdoc_args.push("--document-hidden-items");
     }
-    let stdout = run_cargo(
-        workspace,
+    super::cargo_workspace::run_cargo_in(
+        inputs.workspace,
         &rustdoc_args,
         CargoToolchain::RustdocNightly,
         if containment == Containment::Enforced {
@@ -342,10 +344,35 @@ fn generate_rustdoc(
         } else {
             CargoExecution::Host
         },
+        None,
+        (!plan).then_some(inputs.placement),
+    )
+}
+
+fn generate_rustdoc(
+    inputs: &RustdocInputs<'_>,
+    package_spec: &str,
+    crate_name: &str,
+    package_name: &str,
+    target: Option<&str>,
+    containment: Containment,
+    retain_hidden_definitions: bool,
+) -> Result<GeneratedRustdoc, ProjectionError> {
+    #[cfg(test)]
+    super::work::rustdoc_generation();
+    let generation =
+        crate::compilation_progress::start("generating Rustdoc metadata", package_spec);
+    let stdout = rustdoc_cargo(
+        inputs,
+        package_spec,
+        target,
+        containment,
+        retain_hidden_definitions,
+        false,
     )?;
     generation.finish();
     let loading = crate::compilation_progress::start("loading Rustdoc metadata", package_spec);
-    let rustdoc_path = rustdoc_output_path(workspace, target, crate_name);
+    let rustdoc_path = rustdoc_output_path(inputs.workspace, target, crate_name);
     let bytes = fs::read(&rustdoc_path).map_err(|error| ProjectionError {
         message: format!(
             "cannot read rustdoc projection `{}`: {error}",
@@ -374,6 +401,10 @@ pub(super) struct RustdocInputs<'a> {
     pub(super) workspace: &'a Path,
     pub(super) graph: Graph<'a>,
     shared: OnceCell<String>,
+    portable_base: OnceCell<String>,
+    checksums: OnceCell<Option<BTreeMap<&'a str, String>>>,
+    pub(super) placement: &'a Placement,
+    portable_config: bool,
     package_digests: RefCell<BTreeMap<&'a str, PackageDigest>>,
     local: &'a crate::cache_identity::LocalRustInputs,
     slots: RefCell<BTreeSet<PathBuf>>,
@@ -396,6 +427,11 @@ impl<'a> RustdocInputs<'a> {
             workspace,
             graph: metadata.graph(),
             shared: OnceCell::new(),
+            portable_base: OnceCell::new(),
+            checksums: OnceCell::new(),
+            placement: &Placement::Exact,
+            portable_config: crate::shared_cache::active()
+                && super::resolution_batch::portable_configuration(local),
             package_digests: RefCell::new(BTreeMap::new()),
             local,
             slots: RefCell::new(BTreeSet::new()),
@@ -494,9 +530,16 @@ impl<'a> RustdocInputs<'a> {
                     .map_err(super::io_error("fingerprint Rustdoc input"))?,
             );
         }
+        hash.part(self.portable_base()?.as_bytes());
+        Ok(self.shared.get_or_init(|| hash.finish_hex()))
+    }
+
+    fn portable_base(&self) -> Result<&str, ProjectionError> {
+        if let Some(identity) = self.portable_base.get() {
+            return Ok(identity);
+        }
+        let mut hash = HashWriter::new();
         hash.part(&self.local.configuration);
-        // The configured channel name doesn't identify the installed executable.
-        // Keep the actual version in the fingerprint even for the pinned nightly.
         let version = std::process::Command::new("rustup")
             .args(["run", RUSTDOC_TOOLCHAIN, "rustdoc", "--version"])
             .env("RUSTUP_AUTO_INSTALL", "0")
@@ -512,8 +555,6 @@ impl<'a> RustdocInputs<'a> {
             });
         }
         hash.part(&version.stdout);
-        // Fingerprint the environment seen by build scripts, not the random
-        // per-run timing filename that the conformance harness alone consumes.
         let mut environment = std::env::vars_os()
             .filter(|(name, _)| name != super::cargo_workspace::TIMING_FILE)
             .collect::<Vec<_>>();
@@ -525,7 +566,7 @@ impl<'a> RustdocInputs<'a> {
             hash.part(name.as_encoded_bytes());
             hash.part(value.as_encoded_bytes());
         }
-        Ok(self.shared.get_or_init(|| hash.finish_hex()))
+        Ok(self.portable_base.get_or_init(|| hash.finish_hex()))
     }
 }
 
@@ -565,7 +606,7 @@ pub(super) fn cached_rustdoc(
         .get(package_spec)
         .ok_or_else(|| missing_rustdoc_package(package_spec))?;
     let target = rustdoc_target(package, crate_name, target);
-    let fingerprint = rustdoc_fingerprint(
+    let (fingerprint, portable) = rustdoc_fingerprint(
         inputs,
         package_spec,
         crate_name,
@@ -580,7 +621,7 @@ pub(super) fn cached_rustdoc(
         "checking dependency Rustdoc cache"
     };
     let shared = if crate::shared_cache::active() {
-        let key = managed_rustdoc_key(workspace, &fingerprint, inputs.portable)?;
+        let key = managed_rustdoc_key(workspace, &fingerprint, portable)?;
         Some(
             crate::shared_cache::lock(crate::shared_cache::Kind::Rustdoc, key.as_bytes())
                 .map_err(super::io_error("lock Rustdoc cache"))?,
@@ -633,7 +674,7 @@ pub(super) fn cached_rustdoc(
         bytes,
         artifacts,
     } = generate_rustdoc(
-        workspace,
+        inputs,
         package_spec,
         crate_name,
         package_name,
@@ -814,33 +855,48 @@ fn rustdoc_fingerprint(
     target: Option<&str>,
     containment: Containment,
     retain_hidden_definitions: bool,
-) -> Result<String, ProjectionError> {
+) -> Result<(String, bool), ProjectionError> {
     let mut hash = HashWriter::new();
-    hash.part(b"terrane-package-rustdoc-v1");
-    hash.part(inputs.shared_identity()?.as_bytes());
-    if let Some(target) = target.filter(|target| {
-        Path::new(target)
-            .extension()
-            .is_some_and(|ext| ext == "json")
-    }) {
-        hash.part(
-            &fs::read(inputs.workspace.join(target))
-                .map_err(super::io_error("fingerprint custom Rustdoc target"))?,
-        );
-    }
-    let mut has_mutable_source = false;
-    inputs.graph.try_closure(identity, |id, node| {
-        let node = node.ok_or_else(|| missing_rustdoc_package(id))?;
-        // Include all platform/kind variants conservatively; cross-target builds
-        // can still compile host build dependencies and proc macros.
-        has_mutable_source |= inputs.hash_package(&mut hash, &node.id, node)?;
-        Ok::<(), ProjectionError>(())
-    })?;
-    if has_mutable_source {
-        // A path/build input may refer to another local package without a
-        // Cargo edge (for example, include! or a build script). Preserve the
-        // existing aggregate local-source boundary for mutable closures.
-        hash.part(inputs.local.identity.as_bytes());
+    let units = portable::fingerprint(
+        inputs,
+        identity,
+        crate_name,
+        target,
+        containment,
+        retain_hidden_definitions,
+    );
+    let portable = units.is_some() || inputs.portable;
+    if let Some(units) = units {
+        hash.part(b"terrane-portable-rustdoc-v1");
+        hash.part(inputs.portable_base()?.as_bytes());
+        hash.part(units.as_bytes());
+    } else {
+        hash.part(b"terrane-package-rustdoc-v1");
+        hash.part(inputs.shared_identity()?.as_bytes());
+        if let Some(target) = target.filter(|target| {
+            Path::new(target)
+                .extension()
+                .is_some_and(|ext| ext == "json")
+        }) {
+            hash.part(
+                &fs::read(inputs.workspace.join(target))
+                    .map_err(super::io_error("fingerprint custom Rustdoc target"))?,
+            );
+        }
+        let mut has_mutable_source = false;
+        inputs.graph.try_closure(identity, |id, node| {
+            let node = node.ok_or_else(|| missing_rustdoc_package(id))?;
+            // Include all platform/kind variants conservatively; cross-target builds
+            // can still compile host build dependencies and proc macros.
+            has_mutable_source |= inputs.hash_package(&mut hash, &node.id, node)?;
+            Ok::<(), ProjectionError>(())
+        })?;
+        if has_mutable_source {
+            // A path/build input may refer to another local package without a
+            // Cargo edge (for example, include! or a build script). Preserve the
+            // existing aggregate local-source boundary for mutable closures.
+            hash.part(inputs.local.identity.as_bytes());
+        }
     }
     for input in [
         identity,
@@ -861,7 +917,7 @@ fn rustdoc_fingerprint(
     for argument in terrane_rust_analysis::RUSTDOC_JSON_ARGS {
         hash.part(argument.as_bytes());
     }
-    Ok(hash.finish_hex())
+    Ok((hash.finish_hex(), portable))
 }
 pub(super) fn prefer_alias(current: &mut String, candidate: &str) {
     if prefers_public_path(current, candidate, "::") {

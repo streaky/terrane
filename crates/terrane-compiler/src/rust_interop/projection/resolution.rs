@@ -12,6 +12,7 @@ use terrane_rust_analysis::cargo_graph::Metadata;
 use crate::cache_identity::LocalRustInputs;
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
 use crate::shared_cache;
+use crate::shared_cache::overlap::Placement;
 
 use super::cache_identity::{selected_target, stable_rustc_verbose};
 use super::cargo_workspace::fetch_offline;
@@ -99,6 +100,7 @@ pub(crate) fn resolve_observing(
         mut local_inputs,
         metadata: base_metadata,
         native_inputs,
+        placement,
         prepared,
         publication,
     } = resolve_dependencies(root, &workspace, dependencies, demands, sandbox)?;
@@ -134,13 +136,18 @@ pub(crate) fn resolve_observing(
         ] {
             fingerprint.part(input);
         }
+        let same_units = projection.bound_dependencies.is_empty()
+            || dependency_nodes(&base_metadata).eq(dependency_nodes(metadata));
         projection.dependency_snapshot = Some(std::sync::Arc::new(DependencySnapshot {
             lock,
             local_manifests,
             build_identity: fingerprint.finish_hex(),
-            shared_probe_inputs: (projection.bound_dependencies.is_empty()
-                || dependency_nodes(&base_metadata).eq(dependency_nodes(metadata)))
-            .then_some(native_inputs),
+            shared_probe_inputs: same_units.then_some(native_inputs),
+            placement: if same_units {
+                placement
+            } else {
+                Placement::Exact
+            },
         }));
         // Never promote a project file, or a generation rejected by history or finalization.
         if let Some((producer, bytes)) = publication {
@@ -174,6 +181,7 @@ struct ResolvedDependencies {
     local_inputs: LocalRustInputs,
     metadata: Metadata,
     native_inputs: String,
+    placement: Placement,
     prepared: Option<Rc<PreparedProjection>>,
     publication: Option<(storage::Producer, Rc<Vec<u8>>)>,
 }
@@ -257,6 +265,20 @@ fn resolve_dependencies(
         .is_some();
     let managed = demands.is_none() && shared_cache::active();
     let portable = (in_batch || managed) && can_share_generated(&metadata, &local_inputs);
+    let placement = if managed && portable {
+        let lock = fs::read_to_string(workspace.join("Cargo.lock"))
+            .map_err(super::io_error("read native placement lock"))?;
+        Placement::registry(
+            &metadata,
+            &lock,
+            &local_inputs.configuration,
+            &target,
+            &rustc_verbose,
+        )
+        .unwrap_or_default()
+    } else {
+        Placement::Exact
+    };
     let (cached, producer) = storage::Request {
         workspace,
         identity: &identity,
@@ -283,6 +305,7 @@ fn resolve_dependencies(
             local_inputs,
             metadata,
             native_inputs,
+            placement,
             prepared: hit.prepared,
             publication: None,
         });
@@ -333,6 +356,7 @@ fn resolve_dependencies(
                 local_inputs,
                 metadata,
                 native_inputs,
+                placement,
                 prepared: None,
                 publication: None,
             });
@@ -345,7 +369,9 @@ fn resolve_dependencies(
     // Producer proofs run in the base native workspace. Interface selection
     // and projection schema change the questions, not their Cargo graph.
     let proof_identity = proof_graph_identity(&native_inputs, sandbox, &[]);
-    let rustdoc_inputs = super::reexports::RustdocInputs::new(workspace, &metadata, &local_inputs);
+    let mut rustdoc_inputs =
+        super::reexports::RustdocInputs::new(workspace, &metadata, &local_inputs);
+    rustdoc_inputs.placement = &placement;
     let packages = rustdoc_inputs.packages();
     let overlays = namespace_overlays_from_metadata(&packages, dependencies)?;
     let mut rustdocs = Vec::with_capacity(dependencies.len());
@@ -424,9 +450,10 @@ fn resolve_dependencies(
     let package_id = rustdoc_inputs.graph.root.ok_or_else(|| ProjectionError {
         message: "Rust dependency workspace has no resolved root package".to_owned(),
     })?;
+    // Only Cargo placement, never proof answers, can span overlapping graphs.
     let oracle = || {
         crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
-            .with_build_lease(&native_inputs, super::cargo_workspace::probe_build)
+            .with_build_lease(&native_inputs, &placement)
             .with_proof_lease(super::cargo_workspace::proof_slot)
     };
     let mut future_probes = FutureProbes::new(
@@ -844,6 +871,7 @@ fn resolve_dependencies(
         local_inputs,
         metadata,
         native_inputs,
+        placement,
         prepared,
         publication,
     })

@@ -63,6 +63,37 @@ fn can_share_generated_with_env(
     local: &crate::cache_identity::LocalRustInputs,
     env_is_set: impl FnMut(&str) -> bool,
 ) -> bool {
+    if !portable_configuration_with_env(local, env_is_set) {
+        return false;
+    }
+    let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
+    metadata.packages.iter().all(|package| {
+        let pinned_source = if package.source.is_none() {
+            package.manifest_path == workspace_manifest
+                || local.covers_manifest(&package.manifest_path)
+        } else {
+            package.is_registry_archive()
+        };
+        pinned_source
+            && !package.targets.iter().any(|target| {
+                target
+                    .kind
+                    .iter()
+                    .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
+            })
+    })
+}
+
+pub(super) fn portable_configuration(local: &crate::cache_identity::LocalRustInputs) -> bool {
+    portable_configuration_with_env(local, |key| {
+        std::env::var_os(key).is_some_and(|value| key == ARTIFACT_URL_ENV || !value.is_empty())
+    })
+}
+
+fn portable_configuration_with_env(
+    local: &crate::cache_identity::LocalRustInputs,
+    env_is_set: impl FnMut(&str) -> bool,
+) -> bool {
     if [
         ARTIFACT_URL_ENV,
         "RUSTC",
@@ -91,11 +122,11 @@ fn can_share_generated_with_env(
             })
         })
     });
-    if target_overrides
-        || ["source", "paths", "env"]
+    !target_overrides
+        && ["source", "paths", "env"]
             .iter()
-            .any(|key| config.get(key).is_some())
-        || [
+            .all(|key| config.get(key).is_none())
+        && [
             "rustc",
             "rustc-wrapper",
             "rustc-workspace-wrapper",
@@ -104,28 +135,7 @@ fn can_share_generated_with_env(
             "rustdocflags",
         ]
         .iter()
-        .any(|key| config["build"].get(key).is_some())
-    {
-        return false;
-    }
-    let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
-    metadata.packages.iter().all(|package| {
-        let pinned_source = if package.source.is_none() {
-            // Includes the synthetic workspace itself, whose manifest was
-            // generated from the already hashed dependency declarations.
-            package.manifest_path == workspace_manifest
-                || local.covers_manifest(&package.manifest_path)
-        } else {
-            package.is_registry_archive()
-        };
-        pinned_source
-            && !package.targets.iter().any(|target| {
-                target
-                    .kind
-                    .iter()
-                    .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
-            })
-    })
+        .all(|key| config["build"].get(key).is_none())
 }
 
 /// An incompatible header must go through ordinary local recovery, not

@@ -12,6 +12,8 @@ pub(crate) struct DependencySnapshot {
     /// Base Cargo inputs when adding direct owner aliases left all dependencies intact.
     /// Otherwise only the final, fully bound build is compatible.
     pub(crate) shared_probe_inputs: Option<String>,
+    /// A placement hint for Cargo, never the artifact or proof identity.
+    pub(crate) placement: crate::shared_cache::overlap::Placement,
 }
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]

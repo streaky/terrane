@@ -403,7 +403,15 @@ impl OracleCache {
 /// Acquires a private, exclusive Cargo build directory for a batch of misses.
 /// The returned file keeps the directory leased until evidence has been consumed
 /// and the generated package has been removed. `None` selects workspace-local storage.
-pub type ProbeBuildLease = fn(&str, Containment) -> std::io::Result<Option<(fs::File, PathBuf)>>;
+pub trait ProbeBuildLease: std::fmt::Debug + Sync {
+    /// # Errors
+    /// Reports failures opening or exclusively locking the selected directory.
+    fn acquire(
+        &self,
+        graph: &str,
+        containment: Containment,
+    ) -> std::io::Result<Option<(fs::File, PathBuf)>>;
+}
 /// Acquires the answer slot for a workspace and proof role, if managed.
 pub type ProofLease = fn(&Path, &str) -> std::io::Result<Option<(fs::File, PathBuf)>>;
 
@@ -414,7 +422,7 @@ pub struct ProjectionOracle<'a> {
     cache_file: &'static str,
     containment: Containment,
     package_id: Option<&'a str>,
-    lease: Option<(Cow<'a, str>, ProbeBuildLease)>,
+    lease: Option<(Cow<'a, str>, &'a dyn ProbeBuildLease)>,
     proof_lease: Option<ProofLease>,
 }
 
@@ -467,7 +475,7 @@ impl<'a> ProjectionOracle<'a> {
     pub fn with_build_lease(
         mut self,
         graph: impl Into<Cow<'a, str>>,
-        lease: ProbeBuildLease,
+        lease: &'a dyn ProbeBuildLease,
     ) -> Self {
         self.lease = Some((graph.into(), lease));
         self

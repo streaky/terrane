@@ -1,5 +1,6 @@
 //! User-owned cache slots. The slot selects *where* to look. A caller must
 //! still validate all inputs after acquiring the lock and before publication.
+pub(crate) mod overlap;
 mod policy;
 pub mod project;
 mod references;
@@ -146,6 +147,19 @@ pub struct Entry {
 }
 
 impl Entry {
+    fn record_use(&self, kind: Kind, held: &fs::Metadata) -> io::Result<()> {
+        let touch_after = settings()?.interval.min(Duration::from_hours(24));
+        if held
+            .modified()?
+            .elapsed()
+            .is_ok_and(|age| age >= touch_after)
+        {
+            self.guard.set_modified(SystemTime::now())?;
+        }
+        references::record(kind, &self.path);
+        Ok(())
+    }
+
     pub(crate) fn into_guard(self) -> File {
         self.guard
     }
@@ -302,13 +316,14 @@ enum Access {
     Read,
     Write,
     TryWrite,
+    // Do not renew an incompatible candidate or attribute it to this project.
+    Inspect,
 }
 
 fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
     let parent = root()?.join(kind.name());
     let path = directory(kind, key)?;
     let marker = path.join(".lock");
-    let touch_after = settings()?.interval.min(Duration::from_hours(24));
     match check_directory(&parent) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => private_directory(&parent)?,
         result => result?,
@@ -325,7 +340,7 @@ fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
         match access {
             Access::Read => guard.lock_shared()?,
             Access::Write => guard.lock()?,
-            Access::TryWrite => guard.try_lock()?,
+            Access::TryWrite | Access::Inspect => guard.try_lock()?,
         }
         // A collector may have retired this slot while we waited on the old
         // inode. Never write to a replacement directory under the old lock.
@@ -336,14 +351,10 @@ fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         }
-        if held
-            .modified()?
-            .elapsed()
-            .is_ok_and(|age| age >= touch_after)
-        {
-            guard.set_modified(SystemTime::now())?;
+        let entry = Entry { path, guard };
+        if !matches!(access, Access::Inspect) {
+            entry.record_use(kind, &held)?;
         }
-        references::record(kind, &path);
-        return Ok(Entry { path, guard });
+        return Ok(entry);
     }
 }

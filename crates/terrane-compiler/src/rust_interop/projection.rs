@@ -290,8 +290,12 @@ impl Projection {
             .as_deref()
             .and_then(|snapshot| snapshot.shared_probe_inputs.as_deref())
             .unwrap_or_else(|| self.native_artifact_identity());
+        let placement = self.dependency_snapshot.as_deref().map_or(
+            &crate::shared_cache::overlap::Placement::Exact,
+            |snapshot| &snapshot.placement,
+        );
         crate::rust_interop::ProjectionOracle::for_program(workspace, identity, self.containment)
-            .with_build_lease(graph, cargo_workspace::probe_build)
+            .with_build_lease(graph, placement)
             .with_proof_lease(cargo_workspace::proof_slot)
     }
 

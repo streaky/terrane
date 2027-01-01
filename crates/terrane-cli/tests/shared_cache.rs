@@ -427,6 +427,141 @@ fn portable_projection_replays_and_recovers_offline() {
     assert_eq!(fs::read(b.join("terrane-dependencies.lock")).unwrap(), lock);
 }
 
+#[cfg(unix)]
+fn cache_stamps(
+    root: &Path,
+    matches: &impl Fn(&Path) -> bool,
+) -> Vec<(PathBuf, u64, u64, SystemTime)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() && matches(&entry.path()) {
+                let metadata = entry.metadata().unwrap();
+                files.push((
+                    entry.path(),
+                    metadata.dev(),
+                    metadata.ino(),
+                    metadata.modified().unwrap(),
+                ));
+            }
+        }
+    }
+    files.sort_unstable();
+    files
+}
+
+#[cfg(unix)]
+#[test]
+fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
+    // Rustdoc's sandbox must be able to see both the isolated home and projects.
+    let exe = std::env::current_exe().unwrap();
+    let fixture = Fixture::under(exe.parent().unwrap());
+    let case = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance/run/projected-static-associated-owner");
+    let [a, b] = ["first", "second"].map(|name| {
+        let root = fixture.0.join(name);
+        fixture::copy_project(&case, &root);
+        root
+    });
+    let manifest = b.join("package.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap().replace(
+        "[rust-dependencies.bytes]",
+        "[rust-dependencies.wire]\npackage = 'bytes'",
+    );
+    text.push_str("\n[rust-dependencies.itoa]\nversion = \"=1.0.18\"\n");
+    fs::write(manifest, text).unwrap();
+    fs::write(
+        b.join("src/main.trn"),
+        "namespace app
+from /deps/wire import BytesMut
+function main;
+    buffer = BytesMut::with_capacity; 8
+    remaining = buffer.remaining_mut;
+    print; remaining > 0
+",
+    )
+    .unwrap();
+    let expected = fs::read_to_string(case.join("stdout.txt")).unwrap();
+    let run = |root: &Path, expected: &str| {
+        let output = success(
+            fixture
+                .command()
+                .env("CARGO_NET_OFFLINE", "true")
+                .env_remove("TERRANE_COVERAGE_DIR")
+                .arg("run")
+                .arg(root)
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(output, expected);
+    };
+    let store = fixture.0.join("store/terrane-v1");
+    let native = || {
+        cache_stamps(&store.join("native"), &|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with("libbytes")
+                && matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("rlib" | "rmeta")
+                )
+        })
+    };
+    let rustdoc = || {
+        cache_stamps(&store.join("rustdoc"), &|path| {
+            path.file_name().is_some_and(|name| name == "bytes.json")
+        })
+    };
+
+    run(&a, &expected);
+    let native_stamps = native();
+    for extension in ["rlib", "rmeta"] {
+        assert!(
+            native_stamps
+                .iter()
+                .any(|stamp| stamp.0.extension().unwrap() == extension)
+        );
+    }
+    let doc_stamps = rustdoc();
+    assert_eq!(doc_stamps.len(), 1, "{doc_stamps:?}");
+    run(&b, "true\n");
+    let first_lock = fs::read_to_string(a.join("terrane-dependencies.lock")).unwrap();
+    let second_lock = fs::read_to_string(b.join("terrane-dependencies.lock")).unwrap();
+    assert!(!first_lock.contains("itoa"));
+    assert!(second_lock.contains("itoa"));
+    let reference = |root: &Path| fs::read(root.join(".trn/dependencies/projection.ref")).unwrap();
+    assert_ne!(reference(&a), reference(&b));
+    assert_eq!(native(), native_stamps);
+    assert_eq!(rustdoc(), doc_stamps);
+
+    // Removing payloads rather than references forces reconstruction of each
+    // project's distinct composition without collecting shared native work.
+    let projections = store.join("projections");
+    for slot in fs::read_dir(projections).unwrap() {
+        let payload = slot.unwrap().path().join("projection.bin");
+        if payload.is_file() {
+            fs::remove_file(payload).unwrap();
+        }
+    }
+    run(&b, "true\n");
+    run(&a, &expected);
+    assert_eq!(native(), native_stamps);
+    assert_eq!(rustdoc(), doc_stamps);
+    assert_eq!(
+        fs::read_to_string(a.join("terrane-dependencies.lock")).unwrap(),
+        first_lock
+    );
+    assert_eq!(
+        fs::read_to_string(b.join("terrane-dependencies.lock")).unwrap(),
+        second_lock
+    );
+}
+
 #[test]
 fn known_proofs_survive_native_cache_collection() {
     // Rustdoc masks host /tmp. Keep the isolated home and patch visible to it.

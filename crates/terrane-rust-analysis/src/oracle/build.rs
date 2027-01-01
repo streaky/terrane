@@ -89,7 +89,7 @@ impl ProjectionOracle<'_> {
         let lease = self
             .lease
             .as_ref()
-            .map(|(graph, acquire)| acquire(graph, self.containment))
+            .map(|(graph, lease)| lease.acquire(graph, self.containment))
             .transpose()
             .map_err(io_error("lease projection probe build directory"))?
             .flatten();
