@@ -380,6 +380,17 @@ fn rustdoc(root: &File, path: &Path, rest: &str) -> bool {
     document.format_version > 0
 }
 
+fn rustdoc_cache_tag(rest: &str) -> bool {
+    let Some(name) = rest.strip_prefix("target/rustdoc-57/") else {
+        return false;
+    };
+    // Cargo tags the staging root and the selected target, not its doc subtree.
+    name == "CACHEDIR.TAG"
+        || name
+            .strip_suffix("/CACHEDIR.TAG")
+            .is_some_and(|target| target.contains('-') && target.split('.').all(legacy::crate_name))
+}
+
 fn dependencies(root: &File, path: &Path, rest: &str) -> io::Result<Class> {
     Ok(match rest {
         "projection.json" => (
@@ -395,6 +406,7 @@ fn dependencies(root: &File, path: &Path, rest: &str) -> io::Result<Class> {
             Category::Rebuildable,
             "dependency workspace and projection reference",
         ),
+        _ if rustdoc_cache_tag(rest) => (Category::Rebuildable, "Rustdoc cache directory marker"),
         "oracle.json" | "program-oracle.json" => {
             let valid =
                 legacy::read_json::<Proofs>(files::regular(root, path)?)?.is_some_and(|proofs| {
@@ -471,57 +483,51 @@ mod tests {
         let project = File::open(&directory).unwrap();
         let storage = directory.join(".trn");
         let root = File::open(&storage).unwrap();
-        let cases = [
+        let cases: &[(Category, &[&str])] = &[
             (
-                "dependencies/target/rustdoc-57/.rustc_info.json",
                 Category::Rebuildable,
+                &[
+                    "dependencies/target/rustdoc-57/.rustc_info.json",
+                    "dependencies/target/rustdoc-57/CACHEDIR.TAG",
+                    "dependencies/target/rustdoc-57/x86_64-unknown-linux-gnu/CACHEDIR.TAG",
+                    "dependencies/target/rustdoc-57/wasm32-wasip1/CACHEDIR.TAG",
+                    "dependencies/target/rustdoc-57/thumbv8m.main-none-eabi/CACHEDIR.TAG",
+                    "build/application/terrane-debug.json",
+                    "build/application/terrane-debug-disassembly-v2.json",
+                ],
             ),
             (
-                "build/application/artifacts/debug/libterrane_program.rlib",
                 Category::Deliverable,
+                &[
+                    "build/application/artifacts/debug/libterrane_program.rlib",
+                    "build/application/artifacts/debug/libterrane_program.rlib.terrane-debug.json",
+                    "build/application/artifacts/debug/libterrane_program_application.so.terrane-debug.json",
+                ],
             ),
             (
-                "build/application/artifacts/debug/libterrane_program.rlib.terrane-debug.json",
-                Category::Deliverable,
-            ),
-            (
-                "build/application/artifacts/debug/libterrane_program_application.so.terrane-debug.json",
-                Category::Deliverable,
-            ),
-            (
-                "build/application/terrane-debug.json",
-                Category::Rebuildable,
-            ),
-            (
-                "build/application/terrane-debug-disassembly-v2.json",
-                Category::Rebuildable,
-            ),
-            (
-                "dependencies/target/rustdoc-58/.rustc_info.json",
                 Category::Unclassified,
-            ),
-            (
-                "dependencies/target/rustdoc-57/doc/.rustc_info.json",
-                Category::Unclassified,
-            ),
-            (
-                "build/application/artifacts/debug/libother.rlib.terrane-debug.json",
-                Category::Unclassified,
-            ),
-            (
-                "build/application/terrane-debug-notes.json",
-                Category::Unclassified,
+                &[
+                    "dependencies/target/rustdoc-58/.rustc_info.json",
+                    "dependencies/target/rustdoc-57/doc/.rustc_info.json",
+                    "dependencies/target/rustdoc-58/CACHEDIR.TAG",
+                    "dependencies/target/rustdoc-57/doc/CACHEDIR.TAG",
+                    "dependencies/target/rustdoc-57/x86_64-unknown-linux-gnu/doc/CACHEDIR.TAG",
+                    "build/application/artifacts/debug/libother.rlib.terrane-debug.json",
+                    "build/application/terrane-debug-notes.json",
+                ],
             ),
         ];
-        for (name, category) in cases {
-            let path = storage.join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, b"retain").unwrap();
-            assert_eq!(
-                classify(&root, Path::new(name)).unwrap().0,
-                category,
-                "{name}"
-            );
+        for &(category, names) in cases {
+            for &name in names {
+                let path = storage.join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, b"retain").unwrap();
+                assert_eq!(
+                    classify(&root, Path::new(name)).unwrap().0,
+                    category,
+                    "{name}"
+                );
+            }
         }
         let inventory = |action| {
             let mut report = Report::default();
@@ -538,13 +544,13 @@ mod tests {
             report
         };
         let info = inventory(Action::Info);
-        assert_eq!(info.local[&Category::Rebuildable].files, 3);
-        assert_eq!(info.local[&Category::Deliverable].files, 3);
-        assert_eq!(info.local[&Category::Unclassified].files, 4);
         let report = inventory(Action::Clean);
         assert_eq!(report.selected.files, 0);
-        for (name, _) in cases {
-            assert_eq!(fs::read(storage.join(name)).unwrap(), b"retain", "{name}");
+        for &(category, names) in cases {
+            assert_eq!(info.local[&category].files, names.len() as u64);
+            for &name in names {
+                assert_eq!(fs::read(storage.join(name)).unwrap(), b"retain", "{name}");
+            }
         }
         fs::remove_dir_all(directory).unwrap();
     }

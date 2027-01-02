@@ -48,7 +48,7 @@ security:
       detail: Confined opens, ownership, locks, final identity checks and single-file unlink.
     - path: crates/terrane-compiler/src/shared_cache/project/ownership.rs
       role: enforcement
-      detail: Generated workspace checks, exact legacy role fingerprints, hash-named dependency records, protected outputs, proof of independent executable publication, and focused current-output classification and cleanup coverage.
+      detail: Generated workspace checks, exact legacy role fingerprints, hash-named dependency records, protected outputs, proof of independent executable publication, and cleanup tests preserving current outputs including host and target Rustdoc cache markers.
     - path: crates/terrane-compiler/src/shared_cache/project/legacy.rs
       role: enforcement
       detail: Checksummed snapshot and Cargo layout recognizers with boundary witnesses.

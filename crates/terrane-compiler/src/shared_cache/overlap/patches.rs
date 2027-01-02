@@ -20,8 +20,18 @@ impl PatchedGraph {
     /// Only source contents can vary within the lane. Keep all path packages
     /// and their reverse closure private, even across inactive target edges.
     pub(super) fn new(graph: &Graph<'_>, lock: &str) -> Option<Self> {
+        // A registry graph can exceed the overlap roster limit. Its generated
+        // root is local in every checkout, but does not make it a patched graph.
+        let root = graph.root?;
+        if !graph
+            .packages
+            .iter()
+            .any(|(&id, package)| id != root && package.source.is_none())
+        {
+            return None;
+        }
         let mut shape = HashWriter::new();
-        shape.part(graph.root?.as_bytes());
+        shape.part(root.as_bytes());
         shape.part(lock.as_bytes());
         let mut parents = BTreeMap::<&str, Vec<&str>>::new();
         let mut pending = Vec::new();
