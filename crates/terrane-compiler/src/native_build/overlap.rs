@@ -16,6 +16,7 @@ fn generated(
     root: &Path,
     contained: bool,
     configuration: &[u8; 32],
+    verified: Option<Metadata>,
 ) -> Option<(HashWriter, Metadata, String)> {
     if super::generated_toolchain(root).as_deref() != Some(crate::BUILD_TOOLCHAIN) {
         return None;
@@ -27,17 +28,21 @@ fn generated(
     if &actual != configuration {
         return None;
     }
-    let output = super::run_workspace_cargo(
-        root,
-        root,
-        root,
-        &["metadata", "--format-version", "1", "--frozen"],
-    )
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
+    let metadata = if let Some(metadata) = verified {
+        metadata
+    } else {
+        let output = super::run_workspace_cargo(
+            root,
+            root,
+            root,
+            &["metadata", "--format-version", "1", "--frozen"],
+        )
+        .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        serde_json::from_slice(&output.stdout).ok()?
+    };
     let lock = fs::read_to_string(root.join("Cargo.lock")).ok()?;
     let manifest: toml::Value =
         toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).ok()?).ok()?;
@@ -56,7 +61,7 @@ fn generated(
 }
 
 pub(super) fn scope(root: &Path, contained: bool, configuration: &[u8; 32]) -> Option<HashWriter> {
-    let (mut scope, metadata, lock) = generated(root, contained, configuration)?;
+    let (mut scope, metadata, lock) = generated(root, contained, configuration, None)?;
     host_inputs(&mut scope, &metadata.graph(), &lock, root)?;
     Some(scope)
 }
@@ -66,10 +71,11 @@ pub(super) fn attach(
     plan: &Mixed,
     build: &mut terrane_rust_analysis::CargoBuild,
     profile: &str,
+    verified: Option<Metadata>,
 ) -> std::io::Result<()> {
     // Support dependencies can add host code and change feature selection.
     // Never project the base graph's package partition onto a generated role.
-    if let Some((scope, metadata, lock)) = generated(root, true, &plan.configuration)
+    if let Some((scope, metadata, lock)) = generated(root, true, &plan.configuration, verified)
         && let Some(libraries) = independent(&metadata.graph(), &lock)
     {
         plan.attach(build, &scope, profile, Some(&libraries))?;

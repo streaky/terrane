@@ -232,7 +232,9 @@ fn resolve_dependencies(
     write_workspace(workspace, dependencies)?;
     dependency_workspace.finish();
     let rustc_verbose = stable_rustc_verbose()?;
-    let target = selected_target(workspace, &rustc_verbose)?;
+    let configuration = crate::cache_identity::cargo_configuration(workspace)
+        .map_err(|message| ProjectionError { message })?;
+    let target = selected_target(&configuration, &rustc_verbose)?;
     let dependency_fetch = crate::compilation_progress::start(
         "resolving and fetching Rust dependencies",
         root.display(),
@@ -252,7 +254,7 @@ fn resolve_dependencies(
     let cache_check =
         crate::compilation_progress::start("validating projection cache", root.display());
     let metadata = resolved_dependency_metadata(workspace)?;
-    let local_inputs = crate::cache_identity::local_rust_inputs_from_metadata(workspace, &metadata)
+    let local_inputs = LocalRustInputs::new(&metadata, configuration)
         .map_err(|message| ProjectionError { message })?;
     let local_sources = &local_inputs.identity;
     let native_inputs = native_input_identity(workspace, local_sources, &target, &rustc_verbose)?;
@@ -465,7 +467,7 @@ fn resolve_dependencies(
     let package_id = rustdoc_inputs.graph.root.ok_or_else(|| ProjectionError {
         message: "Rust dependency workspace has no resolved root package".to_owned(),
     })?;
-    // Only Cargo placement, never proof answers, can span overlapping graphs.
+    // Reuse requires the exact proof graph, never just an overlapping build directory.
     let oracle = || {
         crate::rust_interop::ProjectionOracle::new(workspace, &proof_identity, sandbox)
             .with_build_lease(&native_inputs, &placement)

@@ -101,7 +101,7 @@ pub(super) fn proof_graph_identity(
 }
 
 pub(super) fn selected_target(
-    workspace: &Path,
+    configuration: &[u8],
     rustc_verbose_version: &str,
 ) -> Result<String, ProjectionError> {
     let target = terrane_rust_analysis::cargo_target_override()
@@ -110,7 +110,10 @@ pub(super) fn selected_target(
                 .ok()
                 .filter(|target| !target.is_empty())
         })
-        .map_or_else(|| configured_target(workspace, rustc_verbose_version), Ok)?;
+        .map_or_else(
+            || configured_target(configuration, rustc_verbose_version),
+            Ok,
+        )?;
     #[expect(
         clippy::case_sensitive_file_extension_comparisons,
         reason = "Cargo recognizes the literal lowercase .json suffix"
@@ -126,51 +129,30 @@ pub(super) fn selected_target(
 }
 
 fn configured_target(
-    workspace: &Path,
+    configuration: &[u8],
     rustc_verbose_version: &str,
 ) -> Result<String, ProjectionError> {
-    let output = crate::cache_identity::cargo_config_command(workspace)
-        .args(["build.target", "--format", "json"])
-        .output()
-        .map_err(|error| ProjectionError {
-            message: format!("cannot inspect Cargo build target configuration: {error}"),
-        })?;
-    if output.status.success() {
-        let config =
-            serde_json::from_slice::<serde_json::Value>(&output.stdout).map_err(|error| {
-                ProjectionError {
-                    message: format!("cannot decode Cargo build target configuration: {error}"),
-                }
-            })?;
-        let target = config
-            .get("build.target")
-            .or_else(|| config.get("build").and_then(|build| build.get("target")));
-        return match target {
-            Some(serde_json::Value::String(target)) => Ok(target.to_owned()),
-            Some(serde_json::Value::Array(targets)) if targets.len() == 1 => {
-                let target = targets[0].as_str().ok_or_else(|| ProjectionError {
-                    message: "Cargo build target configuration is not a string".to_owned(),
-                })?;
-                Ok(target.to_owned())
-            }
-            Some(serde_json::Value::Array(_)) => Err(ProjectionError {
-                message: "dependency projection requires exactly one Cargo build target".to_owned(),
+    let config = serde_json::from_slice::<serde_json::Value>(configuration).map_err(|error| {
+        ProjectionError {
+            message: format!("cannot decode Cargo build target configuration: {error}"),
+        }
+    })?;
+    match config.get("build").and_then(|build| build.get("target")) {
+        None => host_target(rustc_verbose_version),
+        Some(serde_json::Value::String(target)) => Ok(target.to_owned()),
+        Some(serde_json::Value::Array(targets)) if targets.len() == 1 => targets[0]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| ProjectionError {
+                message: "Cargo build target configuration is not a string".to_owned(),
             }),
-            _ => Err(ProjectionError {
-                message: "Cargo returned no usable build target configuration".to_owned(),
-            }),
-        };
+        Some(serde_json::Value::Array(_)) => Err(ProjectionError {
+            message: "dependency projection requires exactly one Cargo build target".to_owned(),
+        }),
+        Some(_) => Err(ProjectionError {
+            message: "Cargo returned no usable build target configuration".to_owned(),
+        }),
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !stderr.contains("config value `build.target` is not set") {
-        return Err(ProjectionError {
-            message: format!(
-                "cannot inspect Cargo build target configuration: {}; if the pinned projection toolchain or its Cargo component is missing, run `terrane toolchain install`",
-                stderr.trim()
-            ),
-        });
-    }
-    host_target(rustc_verbose_version)
 }
 
 fn host_target(rustc_verbose_version: &str) -> Result<String, ProjectionError> {

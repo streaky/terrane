@@ -642,6 +642,10 @@ fn mixed_graph_reuses_bytes_and_refreshes_host_inputs() {
     };
 
     invoke("check", &a);
+    let payload = fs::read(fixture.projection().join("projection.bin")).unwrap();
+    let projection: serde_json::Value =
+        serde_json::from_slice(&payload[..payload.len() - 32]).unwrap();
+    let contained = projection["containment"] == "Enforced";
     let checked_bytes = native();
     assert!(
         checked_bytes
@@ -663,10 +667,19 @@ fn mixed_graph_reuses_bytes_and_refreshes_host_inputs() {
             "{bytes:?}"
         );
     }
+    let check_storage = || {
+        let after = native();
+        if contained {
+            assert_eq!(after, bytes);
+        } else {
+            // Without bind isolation the two distinct graphs need private builds.
+            assert!(after.len() > bytes.len() && bytes.iter().all(|stamp| after.contains(stamp)));
+        }
+    };
     invoke("check", &b);
-    assert_eq!(native(), bytes);
+    check_storage();
     assert_eq!(invoke("run", &b), "true\n12\n22\n");
-    assert_eq!(native(), bytes);
+    check_storage();
 
     // Same-version edits independently affect the generated program, while
     // the unrelated registry library remains reusable.
@@ -675,13 +688,13 @@ fn mixed_graph_reuses_bytes_and_refreshes_host_inputs() {
     set_macro(&b, "{ 22 }", "{ 23 }");
     assert_eq!(invoke("run", &b), "true\n13\n23\n");
     assert_eq!(invoke("run", &a), "true\n11\n21\n");
-    assert_eq!(native(), bytes);
+    check_storage();
 
     // Discard the published application so the offline replay goes through
     // Cargo again rather than merely executing the previous binary.
     fs::remove_dir_all(b.join(".trn/build/application/artifacts")).unwrap();
     assert_eq!(invoke("run", &b), "true\n13\n23\n");
-    assert_eq!(native(), bytes);
+    check_storage();
 }
 
 #[test]

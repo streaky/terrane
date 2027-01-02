@@ -1,4 +1,8 @@
+mod artifacts;
+mod bounds;
 mod build;
+
+pub use bounds::{BoundSnapshot, BoundStore};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -450,6 +454,11 @@ impl CargoBuild {
 /// The returned guards keep the directories leased until evidence has been consumed
 /// and the generated package has been removed. `None` selects workspace-local storage.
 pub trait ProbeBuildLease: std::fmt::Debug + Sync {
+    /// Opt in only for managed graphs with verified compiler configuration.
+    fn shared_bounds(&self, _identity: &str, _role: &str) -> Option<Box<dyn BoundStore>> {
+        None
+    }
+
     /// # Errors
     /// Reports failures opening or exclusively locking the selected directory.
     fn acquire(&self, graph: &str, containment: Containment)
@@ -598,31 +607,16 @@ impl<'a> ProjectionOracle<'a> {
         }
 
         let started = Instant::now();
-        let bin_directory = build::sources(self.workspace)?;
-        let mut names = BTreeMap::new();
-        for (index, (_, question)) in missing.iter().enumerate() {
-            let name = format!("{BOUND_PROBE_PREFIX}{index}");
-            let (source, assertion) = bound_probe_source(question);
-            names.insert(
-                name.clone(),
-                Target {
-                    bound_assertion: Some(assertion),
-                    ..Target::call(index)
-                },
-            );
-            build::write_source(&bin_directory, &name, &source)?;
-        }
-
-        let answers = self.check_probes(self.package_id, &names)?;
+        let (answers, compiled_probe_count) = self.observe_bounds(&missing)?;
         let mut changed = false;
         evidence.extend(
             missing
                 .into_iter()
                 .zip(answers)
-                .map(|((key, question), observed)| {
+                .map(|((key, question), answer)| {
                     let item = ProbeEvidence {
                         question: question.clone(),
-                        answer: observed.answer(),
+                        answer,
                     };
                     if item.answer.is_known() {
                         cache.bounds.insert(key, item.clone());
@@ -637,7 +631,7 @@ impl<'a> ProjectionOracle<'a> {
         evidence.sort_by(|a, b| a.question.cmp(&b.question));
         let report = ProbeReport {
             evidence,
-            compiled_probe_count: names.len(),
+            compiled_probe_count,
             wall_time_ms: started.elapsed().as_millis(),
         };
         Ok(report)
@@ -722,7 +716,7 @@ impl<'a> ProjectionOracle<'a> {
             None
         };
         let package_id = self.package_id.or(package_id.as_deref());
-        let answers = self.check_probes(package_id, &names)?;
+        let (answers, _) = self.check_probes(package_id, &names, false)?;
 
         if record_call_evidence(&mut cache.calls, &mut evidence, missing, answers) {
             save_cache(&cache_path, &cache)?;
@@ -1045,6 +1039,7 @@ fn classify_probe_answers(
     workspace: &Path,
     package_id: Option<&str>,
     targets: &BTreeMap<String, Target>,
+    mut inputs: Option<&mut artifacts::Inputs<'_>>,
 ) -> Result<Vec<Observation>, ProjectionError> {
     let workspace = workspace
         .canonicalize()
@@ -1060,6 +1055,11 @@ fn classify_probe_answers(
         if message["reason"] == "build-finished" {
             finished = message["success"].as_bool();
             continue;
+        }
+        if message["reason"] == "compiler-artifact"
+            && let Some(inputs) = inputs.as_deref_mut()
+        {
+            inputs.observe(&message, &manifest);
         }
         let Some(observed_package_id) = message["package_id"]
             .as_str()
@@ -1122,7 +1122,10 @@ fn classify_probe_answers(
             );
         }
     }
-    if finished != Some(output.status.success()) || answers.iter().any(Option::is_none) {
+    if finished != Some(output.status.success())
+        || (targets.is_empty() && !output.status.success())
+        || answers.iter().any(Option::is_none)
+    {
         return Err(probe_execution_error(output));
     }
     for probe in targets.values() {
@@ -2043,6 +2046,7 @@ mod tests {
                 &workspace,
                 Some("probe-package-id"),
                 &targets,
+                None,
             )
             .ok()
             .and_then(|answers| answers.into_iter().next())

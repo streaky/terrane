@@ -12,7 +12,7 @@ pub(crate) const COMPILER: &str = env!("TERRANE_COMPILER_CACHE_ID");
 
 /// Query effective Cargo configuration, including includes and overrides.
 /// Cargo gates this read-only command on nightly even when validating a cache hit.
-pub(crate) fn cargo_config_command(workspace: &Path) -> Command {
+fn cargo_config_command(workspace: &Path) -> Command {
     let mut command = Command::new("rustup");
     command
         .args(["run", crate::RUSTDOC_TOOLCHAIN, "cargo"])
@@ -31,6 +31,16 @@ pub(crate) struct LocalRustInputs {
 }
 
 impl LocalRustInputs {
+    pub(crate) fn new(metadata: &Metadata, configuration: Vec<u8>) -> Result<Self, String> {
+        let manifests = mutable_rust_manifests(metadata);
+        let identity = local_source_identity(&configuration, &manifests)?;
+        Ok(Self {
+            identity,
+            configuration,
+            manifests,
+        })
+    }
+
     pub(crate) fn covers_manifest(&self, manifest: &Path) -> bool {
         self.manifests
             .binary_search_by(|path| path.as_path().cmp(manifest))
@@ -88,14 +98,7 @@ pub(crate) fn local_rust_inputs_from_metadata(
     workspace: &Path,
     metadata: &Metadata,
 ) -> Result<LocalRustInputs, String> {
-    let manifests = mutable_rust_manifests(metadata);
-    let configuration = cargo_configuration(workspace)?;
-    let identity = local_source_identity(&configuration, &manifests)?;
-    Ok(LocalRustInputs {
-        identity,
-        configuration,
-        manifests,
-    })
+    LocalRustInputs::new(metadata, cargo_configuration(workspace)?)
 }
 
 pub(crate) fn cargo_configuration(workspace: &Path) -> Result<Vec<u8>, String> {

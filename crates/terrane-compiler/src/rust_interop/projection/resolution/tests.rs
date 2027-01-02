@@ -1359,7 +1359,8 @@ fn future_batch_recovers() {
     let lock = fs::read(workspace.join("Cargo.lock")).unwrap();
     let sources = fs::read_to_string(workspace.join("local-source-identity")).unwrap();
     let rustc_verbose = stable_rustc_verbose().unwrap();
-    let target = selected_target(&workspace, &rustc_verbose).unwrap();
+    let config = crate::cache_identity::cargo_configuration(&workspace).unwrap();
+    let target = selected_target(&config, &rustc_verbose).unwrap();
     let native_inputs =
         native_input_identity(&workspace, &sources, &target, &rustc_verbose).unwrap();
     let failed_identity =

@@ -402,6 +402,7 @@ pub(super) struct RustdocInputs<'a> {
     pub(super) graph: Graph<'a>,
     shared: OnceCell<String>,
     portable_base: OnceCell<String>,
+    plan_base: OnceCell<Option<String>>,
     checksums: OnceCell<Option<BTreeMap<&'a str, String>>>,
     pub(super) placement: &'a Placement,
     portable_config: bool,
@@ -428,6 +429,7 @@ impl<'a> RustdocInputs<'a> {
             graph: metadata.graph(),
             shared: OnceCell::new(),
             portable_base: OnceCell::new(),
+            plan_base: OnceCell::new(),
             checksums: OnceCell::new(),
             placement: &Placement::Exact,
             portable_config: crate::shared_cache::active()

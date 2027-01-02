@@ -169,21 +169,25 @@ fn select(scope: &str, packages: &Packages) -> io::Result<Option<Entry>> {
     let mut graph = HashWriter::new();
     serde_json::to_writer(&mut graph, packages)?;
     let graph = graph.finish_hex();
-    let mut empty = None;
+    let mut empty = [const { None }; LANES as usize];
     for lane in 0..LANES {
         let key = format!("{scope}:{lane}");
         if !super::directory(Kind::Native, key.as_bytes())?.try_exists()? {
-            empty.get_or_insert(key);
+            empty[usize::from(lane)] = Some(key);
             continue;
         }
         if let Some(entry) = claim(&key, packages, &graph)? {
             return Ok(Some(entry));
         }
     }
-    match empty {
-        Some(key) => claim(&key, packages, &graph),
-        None => Ok(None),
+    // Two cold builds can observe the same first vacancy. If another
+    // writer took it during the scan, try the remaining vacancies in order.
+    for key in empty.into_iter().flatten() {
+        if let Some(entry) = claim(&key, packages, &graph)? {
+            return Ok(Some(entry));
+        }
     }
+    Ok(None)
 }
 
 fn claim(key: &str, packages: &Packages, graph: &str) -> io::Result<Option<Entry>> {

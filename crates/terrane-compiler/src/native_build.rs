@@ -491,6 +491,7 @@ fn intermediate_directory(
     compilation: &crate::Compilation,
     contained: bool,
     profile: Option<&str>,
+    verified: Option<terrane_rust_analysis::cargo_graph::Metadata>,
 ) -> std::io::Result<CargoBuild> {
     let placement = compilation
         .dependency_snapshot
@@ -528,7 +529,7 @@ fn intermediate_directory(
         && let (Some(crate::shared_cache::overlap::Placement::Mixed(plan)), Some(profile)) =
             (placement, profile)
     {
-        overlap::attach(root, plan, &mut build, profile)?;
+        overlap::attach(root, plan, &mut build, profile, verified)?;
     }
     Ok(build)
 }
@@ -590,9 +591,10 @@ fn prepare_cargo_command_in(
         NativeBuildError::backend(format!("cannot canonicalize generated crate: {error}"))
     })?;
     let cwd = tool.map_or(root.as_path(), |(cwd, _)| cwd);
+    let mut verified = None;
     if has_rust_dependencies {
         if let Some(snapshot) = &compilation.dependency_snapshot {
-            prepare_locked_workspace(&root, cwd, role, snapshot)
+            verified = prepare_locked_workspace(&root, cwd, role, snapshot)
                 .map_err(NativeBuildError::backend)?;
         } else {
             require_cargo_success(
@@ -616,6 +618,7 @@ fn prepare_cargo_command_in(
         compilation,
         contained,
         tool.is_none().then_some(profile),
+        verified,
     )
     .map_err(|error| {
         NativeBuildError::backend(format!("cannot access native build cache: {error}"))
@@ -684,7 +687,7 @@ fn prepare_locked_workspace(
     cwd: &Path,
     role: GeneratedCrateRole,
     snapshot: &DependencySnapshot,
-) -> Result<(), String> {
+) -> Result<Option<terrane_rust_analysis::cargo_graph::Metadata>, String> {
     let lock_path = root.join("Cargo.lock");
     let existing = match fs::read_to_string(&lock_path) {
         Ok(lock) => Some(lock),
@@ -723,6 +726,7 @@ fn prepare_locked_workspace(
     verify_generated_lock(&snapshot.lock, &resolved, role.cargo_name())?;
     verify_local_manifests(cwd, root, stage, snapshot)?;
     fs::rename(staged_lock, lock_path)
+        .map(|()| None) // Staged metadata is not the final workspace's resolution.
         .map_err(|error| format!("cannot publish generated dependency lock: {error}"))
 }
 
@@ -731,9 +735,9 @@ fn verify_local_manifests(
     root: &Path,
     workspace: &Path,
     snapshot: &DependencySnapshot,
-) -> Result<(), String> {
+) -> Result<Option<terrane_rust_analysis::cargo_graph::Metadata>, String> {
     if snapshot.local_manifests.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let output = require_cargo_success(
         run_workspace_cargo(
@@ -756,7 +760,7 @@ fn verify_local_manifests(
             changed.manifest_path.display(),
         ));
     }
-    Ok(())
+    Ok(Some(metadata))
 }
 
 fn run_workspace_cargo(
@@ -973,7 +977,9 @@ mod tests {
         assert_locked(&reconciled, "runtime-pin", "1.0.0");
 
         write(&root, "Cargo.toml", &manifest);
-        let error = prepare_locked_workspace(&root, &root, role, &snapshot).unwrap_err();
+        let Err(error) = prepare_locked_workspace(&root, &root, role, &snapshot) else {
+            panic!("changed local manifest was accepted");
+        };
         assert!(error.contains("`projected 1.0.0`"), "{error}");
         assert_eq!(fs::read_to_string(lock_path).unwrap(), reconciled);
     }

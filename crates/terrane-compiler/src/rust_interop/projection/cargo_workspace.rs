@@ -1,4 +1,6 @@
 //! Owns generated Cargo workspaces, execution, metadata, and resolved dependency locks.
+mod bounds;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -52,6 +54,10 @@ pub(super) fn write_workspace_with_bound_dependencies(
     dependencies: &[RustDependency],
     bound_dependencies: &[ProjectedBoundDependency],
 ) -> Result<(), ProjectionError> {
+    // The base manifest was already written and resolved under this lock.
+    if bound_dependencies.is_empty() {
+        return Ok(());
+    }
     let mut dependencies = dependencies.to_vec();
     for dependency in bound_dependencies {
         if let Some(existing) = dependencies
@@ -192,6 +198,17 @@ pub(super) fn proof_slot(
 /// effective configuration and mutable source fingerprints. An explicit host
 /// target still needs a different Cargo layout from an implicit host build.
 impl terrane_rust_analysis::ProbeBuildLease for Placement {
+    fn shared_bounds(
+        &self,
+        graph: &str,
+        role: &str,
+    ) -> Option<Box<dyn terrane_rust_analysis::BoundStore>> {
+        if matches!(self, Self::Exact) || !crate::shared_cache::active() {
+            return None;
+        }
+        bounds::lease(graph, role)
+    }
+
     fn acquire(
         &self,
         graph: &str,
@@ -231,6 +248,43 @@ pub(super) fn run_cargo(
     run_cargo_in(directory, arguments, toolchain, execution, None, None)
 }
 
+// Stage raw JSON in the workspace, but share dependency compilation.
+// Separate contained build scripts by graph and sandbox policy.
+fn rustdoc_build(
+    directory: &Path,
+    placement: &Placement,
+    sandboxed: bool,
+) -> Result<terrane_rust_analysis::CargoBuild, ProjectionError> {
+    let mut hash = crate::cache_io::HashWriter::new();
+    hash.part(RUSTDOC_TOOLCHAIN.as_bytes());
+    hash.part(&[u8::from(sandboxed)]);
+    if let Some(lease) = placement
+        .try_build(&hash)
+        .map_err(io_error("lease shared Rustdoc dependencies"))?
+    {
+        return Ok(lease);
+    }
+    let mut exact = hash.clone();
+    if let Placement::Mixed(plan) = placement {
+        // Include mutable source fingerprints, not just relative patch paths.
+        exact.part(plan.native_inputs.as_bytes());
+    } else {
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            exact.part(
+                &fs::read(directory.join(file))
+                    .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
+            );
+        }
+    }
+    let mut build = crate::shared_cache::native_build(exact.finish_hex())
+        .map_err(io_error("prepare Rustdoc build directory"))?;
+    if sandboxed && let Placement::Mixed(plan) = placement {
+        plan.attach(&mut build, &hash, "debug", None)
+            .map_err(io_error("lease Rustdoc library directories"))?;
+    }
+    Ok(build)
+}
+
 pub(super) fn run_cargo_in(
     directory: &Path,
     arguments: &[&str],
@@ -255,42 +309,10 @@ pub(super) fn run_cargo_in(
         .map(|_| terrane_rust_analysis::TestBuild::acquire())
         .transpose()
         .map_err(io_error("schedule Rustdoc build"))?;
-    // Stage raw JSON in the workspace, but share dependency compilation.
-    // Separate contained build scripts by graph and sandbox policy.
-    let build = if let Some(placement) = rustdoc.filter(|_| crate::shared_cache::active()) {
-        let mut hash = crate::cache_io::HashWriter::new();
-        hash.part(super::RUSTDOC_TOOLCHAIN.as_bytes());
-        hash.part(&[u8::from(sandboxed)]);
-        let lease = if let Some(lease) = placement
-            .try_build(&hash)
-            .map_err(io_error("lease shared Rustdoc dependencies"))?
-        {
-            lease
-        } else {
-            let mut exact = hash.clone();
-            if let Placement::Mixed(plan) = placement {
-                // Include mutable source fingerprints, not just relative patch paths.
-                exact.part(plan.native_inputs.as_bytes());
-            } else {
-                for file in ["Cargo.toml", "Cargo.lock"] {
-                    exact.part(
-                        &std::fs::read(working_directory.join(file))
-                            .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
-                    );
-                }
-            }
-            let mut build = crate::shared_cache::native_build(exact.finish_hex())
-                .map_err(io_error("prepare Rustdoc build directory"))?;
-            if sandboxed && let Placement::Mixed(plan) = placement {
-                plan.attach(&mut build, &hash, "debug", None)
-                    .map_err(io_error("lease Rustdoc library directories"))?;
-            }
-            build
-        };
-        Some(lease)
-    } else {
-        None
-    };
+    let build = rustdoc
+        .filter(|_| crate::shared_cache::active())
+        .map(|placement| rustdoc_build(working_directory, placement, sandboxed))
+        .transpose()?;
     let mut command = if sandboxed {
         let mut command = Command::new("bwrap");
         command.args([

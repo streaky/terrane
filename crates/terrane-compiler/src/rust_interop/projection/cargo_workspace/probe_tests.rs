@@ -54,7 +54,7 @@ fn native_inputs(workspace: &Path) -> String {
     let graph = resolved_dependency_metadata(workspace).unwrap();
     let local = crate::cache_identity::local_rust_inputs_from_metadata(workspace, &graph).unwrap();
     let rustc = stable_rustc_verbose().unwrap();
-    let target = selected_target(workspace, &rustc).unwrap();
+    let target = selected_target(&local.configuration, &rustc).unwrap();
     native_input_identity(workspace, &local.identity, &target, &rustc).unwrap()
 }
 
@@ -341,13 +341,13 @@ fn overlap_inputs() {
         "other={package='bytes',version='=1.12.1'}\nitoa='=1.0.18'",
     );
     let c = workspace("c", "bytes={version='=1.12.1', default-features=false}");
-    let host = selected_target(&a, &compiler).unwrap();
+    let config = crate::cache_identity::cargo_configuration(&a).unwrap();
+    let host = selected_target(&config, &compiler).unwrap();
     let placement = |root: &Path, target: &str, rustc: &str, config: &[u8]| {
         let metadata = resolved_dependency_metadata(root).unwrap();
         let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
         Placement::registry(&metadata, &lock, config, target, rustc).unwrap()
     };
-    let config = crate::cache_identity::cargo_configuration(&a).unwrap();
     let first = placement(&a, &host, &compiler, &config);
     let other = placement(&b, &host, &compiler, &config);
     crate::with_compilation_cache(|| {
@@ -375,6 +375,134 @@ fn overlap_inputs() {
     race((&a, &first, "bool"), (&b, &other, "other::Bytes"));
 }
 
+fn mixed_plan(root: &Path, features: &str) -> Placement {
+    manifest(root, features);
+    let path = root.join("Cargo.toml");
+    let contents = fs::read_to_string(&path).unwrap();
+    fs::write(
+        path,
+        format!("{contents}\n[dependencies.bytes]\nversion='=1.12.1'\n"),
+    )
+    .unwrap();
+    super::fetch_offline(root, root).unwrap();
+    let graph = resolved_dependency_metadata(root).unwrap();
+    let rustc = stable_rustc_verbose().unwrap();
+    let config = crate::cache_identity::cargo_configuration(root).unwrap();
+    Placement::Mixed(
+        crate::shared_cache::overlap::Mixed::new(
+            &graph,
+            &fs::read_to_string(root.join("Cargo.lock")).unwrap(),
+            &config,
+            &selected_target(&config, &rustc).unwrap(),
+            &rustc,
+            &native_inputs(root),
+        )
+        .unwrap(),
+    )
+}
+
+#[test]
+fn closed_bounds() {
+    if crate::private_cache::run() || containment() != Containment::Enforced {
+        return;
+    }
+    let [a, b] = pair();
+    // An input outside the package changes what the build script produces
+    // without changing the graph, compiler environment or assertion.
+    let home = a.parent().unwrap();
+    let switch = home.join("switch");
+    fs::write(&switch, "no").unwrap();
+    fs::write(
+        home.join("witness/build.rs"),
+        r#"fn main() {
+        println!("cargo:rerun-if-changed=../switch");
+        println!("cargo:rustc-check-cfg=cfg(script_copy)");
+        if std::fs::read_to_string("../switch").unwrap() == "yes" {
+            println!("cargo:rustc-cfg=script_copy");
+        }
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        home.join("witness/src/lib.rs"),
+        "#[cfg_attr(script_copy, derive(Clone, Copy))] pub struct Value;",
+    )
+    .unwrap();
+    let left = mixed_plan(&a, "");
+    let right = mixed_plan(&b, "");
+    let inputs = native_inputs(&a);
+    assert_eq!(inputs, native_inputs(&b));
+    let policy = Containment::Enforced;
+    let first = oracle(&a, policy).with_build_lease(&inputs, &left);
+    let second = oracle(&b, policy).with_build_lease(&inputs, &right);
+    let questions = [
+        copy("bool"),
+        copy("witness::Value"),
+        copy("witness :: Value"),
+        copy("witness::Missing"),
+    ];
+    let forget = |workspace| {
+        let (_lock, path) = proof_slot(workspace, "oracle.json").unwrap().unwrap();
+        fs::remove_file(path.join("oracle.json")).unwrap();
+    };
+    crate::with_compilation_cache(|| {
+        let fresh = first.prove_bounds(&questions).unwrap();
+        assert_eq!(fresh.compiled_probe_count, 3);
+        let warm = second.prove_bounds(&questions).unwrap();
+        assert_eq!(warm.compiled_probe_count, 1);
+        for item in warm.evidence {
+            match item.question.rust_type.as_str() {
+                "bool" => assert_eq!(item.answer, ProbeAnswer::Yes),
+                "witness::Missing" => assert!(matches!(item.answer, ProbeAnswer::Unknown { .. })),
+                _ => assert_eq!(item.answer, ProbeAnswer::No),
+            }
+        }
+        assert_eq!(
+            second
+                .prove_bounds(&questions)
+                .unwrap()
+                .compiled_probe_count,
+            1
+        );
+        forget(&b);
+        let validated = second.prove_bounds(&questions[..3]).unwrap();
+        assert_eq!(validated.compiled_probe_count, 0);
+        assert_eq!(
+            validated.evidence,
+            first.prove_bounds(&questions[..3]).unwrap().evidence
+        );
+        forget(&a);
+        forget(&b);
+        let slot = fs::read_dir(home.join("cache/terrane-v1/proofs"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path().join("bounds.json"))
+            .find(|path| path.is_file())
+            .unwrap();
+        fs::write(slot, "{partial").unwrap();
+        let prove = |oracle: &ProjectionOracle<'_>| {
+            crate::with_compilation_cache(|| oracle.prove_bounds(&questions[..3]).unwrap())
+        };
+        std::thread::scope(|scope| {
+            let other = scope.spawn(|| prove(&first));
+            let right = prove(&second);
+            let left = other.join().unwrap();
+            assert_eq!(left.compiled_probe_count + right.compiled_probe_count, 2);
+            assert_eq!(left.evidence, validated.evidence);
+            assert_eq!(right.evidence, validated.evidence);
+        });
+        forget(&b);
+        fs::write(&switch, "yes").unwrap();
+        assert_eq!(inputs, native_inputs(&b));
+        let changed = second.prove_bounds(&questions[1..2]).unwrap();
+        assert_eq!(changed.compiled_probe_count, 1);
+        assert_eq!(changed.evidence[0].answer, ProbeAnswer::Yes);
+        forget(&b);
+        fs::remove_file(switch).unwrap();
+        assert!(second.prove_bounds(&questions[1..2]).is_err());
+        assert!(!b.join("src/bin").exists());
+    });
+}
+
 #[test]
 fn mixed_leases() {
     if crate::private_cache::run() || containment() != Containment::Enforced {
@@ -397,32 +525,8 @@ fn mixed_leases() {
         "#[cfg_attr(script_copy, derive(Clone, Copy))] pub struct Value;",
     )
     .unwrap();
-    let plan = |root: &Path, features| {
-        manifest(root, features);
-        let path = root.join("Cargo.toml");
-        let contents = fs::read_to_string(&path).unwrap();
-        fs::write(
-            path,
-            format!("{contents}\n[dependencies.bytes]\nversion='=1.12.1'\n"),
-        )
-        .unwrap();
-        super::fetch_offline(root, root).unwrap();
-        let graph = resolved_dependency_metadata(root).unwrap();
-        let rustc = stable_rustc_verbose().unwrap();
-        Placement::Mixed(
-            crate::shared_cache::overlap::Mixed::new(
-                &graph,
-                &fs::read_to_string(root.join("Cargo.lock")).unwrap(),
-                &crate::cache_identity::cargo_configuration(root).unwrap(),
-                &selected_target(root, &rustc).unwrap(),
-                &rustc,
-                &native_inputs(root),
-            )
-            .unwrap(),
-        )
-    };
-    let first = plan(&a, "'copy'");
-    let second = plan(&b, "");
+    let first = mixed_plan(&a, "'copy'");
+    let second = mixed_plan(&b, "");
     let policy = Containment::Enforced;
     race(
         (&a, &first, "witness::Value"),

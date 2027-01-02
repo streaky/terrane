@@ -355,6 +355,82 @@ fn overlapping_aliases_preserve_cold_diagnostics_and_history() {
 }
 
 #[test]
+fn damaged_plans_and_proofs_preserve_cold_diagnostics() {
+    if private_cache::run() {
+        return;
+    }
+    let cache = std::env::home_dir().unwrap().join("cache/terrane-v1");
+    let reject = || {
+        let package = Package::native_fixture("projected-static-associated-owner");
+        let source = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
+        package.source(&source.replace("/deps/bytes/", "/deps/undeclared/"));
+        let result = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .env("CARGO_NET_OFFLINE", "true")
+            .arg("check")
+            .arg(&package.0)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            !result.status.success() && stderr.contains("error[S2027]"),
+            "{stderr}"
+        );
+        let diagnostics = stderr
+            .lines()
+            .filter(|line| line.contains("error["))
+            // Each invocation must diagnose its own tree. Compare the
+            // relative path, location, code and message across checkouts.
+            .map(|line| {
+                line.strip_prefix(package.0.to_str().unwrap())
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
+        (
+            diagnostics,
+            fs::read(package.0.join("terrane-dependencies.lock")).unwrap(),
+            fs::read(package.0.join(".trn/projection-cache.json")).unwrap(),
+        )
+    };
+    let cold = reject();
+    let mut records = Vec::new();
+    for category in ["rustdoc", "proofs"] {
+        for slot in fs::read_dir(cache.join(category)).unwrap() {
+            for file in fs::read_dir(slot.unwrap().path()).unwrap() {
+                let path = file.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "plan")
+                    || path.ends_with("bounds.json")
+                {
+                    records.push((path.clone(), fs::read(&path).unwrap()));
+                }
+            }
+        }
+    }
+    assert!(
+        records
+            .iter()
+            .any(|(path, _)| path.extension().unwrap() == "plan")
+    );
+    // The projects must resolve from the shared evidence, not the completed
+    // projection. An uncontained platform can have plans but no shared bounds.
+    for damage in [false, true] {
+        evict_projections();
+        if damage {
+            for (path, _) in &records {
+                fs::write(path, "{truncated").unwrap();
+            }
+        }
+        let (diagnostics, lock, history) = reject();
+        assert_eq!(diagnostics, cold.0);
+        assert_eq!(lock, cold.1);
+        assert_eq!(history, cold.2);
+        for (path, original) in &records {
+            assert_eq!(&fs::read(path).unwrap(), original);
+        }
+    }
+}
+
+#[test]
 fn native_generic_contracts_survive_projection_cache_reloads() {
     if private_cache::run() {
         return;

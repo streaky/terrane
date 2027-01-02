@@ -85,7 +85,8 @@ impl ProjectionOracle<'_> {
         &self,
         package_id: Option<&str>,
         names: &BTreeMap<String, Target>,
-    ) -> Result<Vec<Observation>, ProjectionError> {
+        capture: bool,
+    ) -> Result<(Vec<Observation>, Option<[u8; 32]>), ProjectionError> {
         let permit = crate::TestBuild::acquire().map_err(io_error("schedule projection probes"))?;
         let lease = self
             .lease
@@ -121,7 +122,7 @@ impl ProjectionOracle<'_> {
             .env("CARGO_BUILD_BUILD_DIR", directory)
             .args([
                 "check",
-                "--bins",
+                if names.is_empty() { "--lib" } else { "--bins" },
                 "--keep-going",
                 "--offline",
                 "--frozen",
@@ -129,17 +130,23 @@ impl ProjectionOracle<'_> {
             ]);
         #[cfg(feature = "work-observation")]
         super::COMPILED_PROBES.set(super::COMPILED_PROBES.get() + names.len());
+        let mut inputs = lease
+            .as_ref()
+            .filter(|_| capture)
+            .map(super::artifacts::Inputs::new);
         let result = command
             .output()
             .map_err(io_error("cannot run projection probe"))
-            .and_then(|output| classify_probe_answers(&output, &workspace, package_id, names));
+            .and_then(|output| {
+                classify_probe_answers(&output, &workspace, package_id, names, inputs.as_mut())
+            });
         // Also retire rejected targets and incomplete batches. Never let a recycled
         // name's diagnostics, fingerprint or metadata become input to another check.
         let cleanup =
             clear_package(directory, &package).map_err(io_error("retire projection probes"));
         let answers = result?;
         cleanup?;
-        Ok(answers)
+        Ok((answers, inputs.and_then(|inputs| inputs.finish(&workspace))))
     }
 }
 
