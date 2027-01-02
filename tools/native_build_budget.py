@@ -13,8 +13,8 @@ from typing import NamedTuple
 DEFAULT_JOBS = 8
 
 
-def _positive(name, default):
-    value = os.environ.get(name)
+def _positive(environment, name, default):
+    value = environment.get(name)
     if value is None:
         return default
     if not value.isascii() or not value.isdecimal() or int(value) < 1:
@@ -28,19 +28,28 @@ class BuildBudget(NamedTuple):
     cargo_build_jobs: str
 
     @classmethod
-    def from_environment(cls):
-        cpus = getattr(os, "process_cpu_count", os.cpu_count)() or 1
-        cargo = os.environ.get("CARGO_BUILD_JOBS")
+    def from_environment(cls, environment=None):
+        if environment is None:
+            environment = os.environ
+        if hasattr(os, "process_cpu_count"):
+            cpus = os.process_cpu_count() or 1
+        else:
+            cpus = len(os.sched_getaffinity(0))
+        cargo = environment.get("CARGO_BUILD_JOBS")
         # An inherited jobserver supersedes Cargo's per-process job setting.
         # Never silently turn an explicit small cap into a larger shared pool.
-        if cargo is not None and "TERRANE_TEST_BUILD_JOBS" in os.environ:
+        if cargo is not None and "TERRANE_TEST_BUILD_JOBS" in environment:
             raise ValueError("set either TERRANE_TEST_BUILD_JOBS or CARGO_BUILD_JOBS, not both")
-        jobs = _positive("TERRANE_TEST_BUILD_JOBS", min(DEFAULT_JOBS, cpus)) if cargo is None else None
-        builds = _positive("TERRANE_TEST_BUILDS", min(2, jobs or cpus))
+        jobs = _positive(environment, "TERRANE_TEST_BUILD_JOBS", None)
+        builds = _positive(environment, "TERRANE_TEST_BUILDS", min(2, jobs or cpus))
         if jobs is not None and builds > jobs:
             raise ValueError("TERRANE_TEST_BUILDS exceeds the shared job budget")
-        # Outer test discovery can link many binaries before any test runs.
-        return cls(builds, jobs, cargo if cargo is not None else str(min(DEFAULT_JOBS, jobs)))
+        # A fixed allowance multiplies across builds. Divide available CPUs
+        # first, unless the caller explicitly sized each Cargo invocation.
+        if cargo is None:
+            available = jobs if jobs is not None else max(1, cpus // builds)
+            cargo = str(min(DEFAULT_JOBS, available))
+        return cls(builds, jobs, cargo)
 
     @contextmanager
     def session(self):

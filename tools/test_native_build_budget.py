@@ -73,6 +73,16 @@ class BuildBudgetTests(unittest.TestCase):
         self.assertEqual(second.recv(1), b'-')
         self.assertFalse((root / 'jobs').exists())
 
+    def test_fixed_jobs_fit_small_hosts_without_rounding_up_or_starving_a_build(self):
+        for cpus in (1, 3, 7):
+            with self.subTest(cpus=cpus), patch.object(os, 'process_cpu_count', return_value=cpus, create=True):
+                fixed = BuildBudget.from_environment({})
+                self.assertIsNone(fixed.shared_jobs)
+                self.assertGreaterEqual(int(fixed.cargo_build_jobs), 1)
+                self.assertLessEqual(fixed.native_builds * int(fixed.cargo_build_jobs), cpus)
+                single = BuildBudget.from_environment({'TERRANE_TEST_BUILDS': '1'})
+                self.assertEqual(int(single.cargo_build_jobs), cpus)
+
     def test_invalid_or_ambiguous_limits_are_not_silently_relaxed(self):
         for overrides in (
             {'TERRANE_TEST_BUILDS': '0'},

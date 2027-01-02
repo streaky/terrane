@@ -66,15 +66,23 @@ python docs/measure-test-times.py -- --workspace
 
 The collector lists tests for the selected Cargo arguments before timing them and rejects fully qualified Rust test names longer than 80 characters, including module prefixes. Discovery may build the test targets; discovery time is not included in the measurements. The collector returns Cargo's exit status and still validates the collected rows before publishing, even with `--no-html`. It uses bounded parallelism; reduce `TERRANE_SCORECARD_JOBS` or `TERRANE_CONFORMANCE_JOBS` on constrained hosts. Commit the changes under `docs/published/scoreboards/tests/` together, including new and expired snapshots. The viewer itself only changes when its template, script or descriptive text changes.
 
-The timing and Rust coverage drivers limit native builds separately from test workers. By default, up to two builds share up to eight Cargo jobs, reduced on smaller hosts. A single busy build can borrow all the jobs. A queued build waits before claiming a native cache directory, so it can reuse dependencies from a build that just finished. Test execution, source checks and Cargo metadata queries do not occupy build slots.
+The timing and Rust coverage drivers limit native builds separately from test workers. The default is **2 × 8**: up to two builds with up to eight Cargo jobs **each**. On smaller hosts the drivers divide available CPUs between builds, rounding down to at least one job per build. On a single CPU they run one build at a time. Queued builds wait before claiming a native cache directory, so they can reuse freshly built dependencies. Test execution, source checks and Cargo metadata queries do not occupy build slots.
 
-Set `TERRANE_TEST_BUILD_JOBS` for the total number of jobs and `TERRANE_TEST_BUILDS` for the maximum number of simultaneous builds. Both take positive integers; the build limit must fit within the job budget. If many tests need the same cold dependencies, try `TERRANE_TEST_BUILDS=1` to avoid compiling multiple copies. To let two builds share six jobs:
+Set `TERRANE_TEST_BUILDS` for the maximum simultaneous builds and `CARGO_BUILD_JOBS` for jobs per Cargo invocation, including discovery. For example, `TERRANE_TEST_BUILDS=1` can avoid duplicate work when many tests need the same cold dependencies. Alternatively, set `TERRANE_TEST_BUILD_JOBS` **instead of** `CARGO_BUILD_JOBS` to share jobs dynamically. A single busy build can borrow the entire pool. The outer Cargo build then uses at most eight jobs or the pool size, whichever is smaller. Use positive integers and keep the build count within the shared budget:
 
 ```sh
 TERRANE_TEST_BUILD_JOBS=6 TERRANE_TEST_BUILDS=2 python docs/measure-test-times.py -- --workspace
 ```
 
-The outer Cargo build, including discovery, defaults to at most eight jobs and respects a smaller shared budget. To use a fixed limit **per Cargo invocation** instead of sharing jobs, set `CARGO_BUILD_JOBS` instead of `TERRANE_TEST_BUILD_JOBS`. The simultaneous-build limit still applies. The drivers record these settings in `runs.yaml` or `run.json`. Compare like settings and cache states. These limits apply to one driver run, not to unrelated commands, plain `cargo test`, or individual linker threads.
+The drivers record the settings in `runs.yaml` or `run.json`. These limits apply to one driver run, not to unrelated commands, plain `cargo test`, or individual linker threads.
+
+To compare budgets locally, run the following from a checkout with the Cargo dependencies available offline. `2x8` means eight jobs per build; `2@8` means eight shared jobs. With no arguments the script compares the host-sized default with a shared pool of the same per-build size. Explicit configurations ignore ambient job limits. Use `--workers` to vary the number of simultaneous requests (default eight), `--repeat` for more samples, or `--json` for machine-readable results.
+
+```sh
+python tools/compare-test-builds.py 2x8 2@8 4x4
+```
+
+The script builds the checkout's debug CLI once outside the measurements. Each configuration runs the same debugger builds and small applications, checking their outputs. Each workload starts with a private empty Terrane cache under `temp-files/`, then builds new projects against that warmed cache. It does not clear your cache, flush the OS page cache or update the scoreboard. Compare wall time, child CPU time, dependency compilations, allocated native cache space and sampled peak `rust-lld` processes. A short link or a different linker can escape the samples. Timings vary with machine load; keep the machine otherwise idle.
 
 On Btrfs, many linker threads waiting in `reserve_bytes` can indicate metadata pressure even when `df` shows ample data space. Check [device unallocated space and metadata usage](https://btrfs.readthedocs.io/en/latest/btrfs-filesystem.html) on the volumes holding the Cargo target and Terrane cache before retrying. Free bytes inside data block groups are not necessarily available to grow metadata. Clearing warm caches changes the workload and does not guarantee more unallocated space.
 
