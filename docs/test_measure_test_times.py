@@ -189,28 +189,41 @@ class NameLimitPreflightTests(unittest.TestCase):
         name = "module::" + "x" * 72
         cargo_args = ["--offline", "-p", "fixture", "--lib", "module::"]
         cargo_command = ["cargo", "test", *cargo_args]
-        measured = active_measurement()
-        measured[0]["name"] = name
-        measured[0]["id"] = f"unit::{name}"
+        launches = []
+
+        def cargo(command, *, env, **_):
+            pool = Path(env["TERRANE_TEST_BUILD_POOL"])
+            self.assertTrue((pool / "admit").is_socket())
+            self.assertEqual(env["CARGO_BUILD_JOBS"], "4")
+            launches.append((command, pool))
+            return subprocess.Popen.return_value
+
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "scoreboard"
             argv = [str(SCRIPT), "--output", str(output), "--no-html", "--", *cargo_args]
             with (
                 patch("sys.argv", argv),
+                patch.dict("os.environ", {"TERRANE_TEST_BUILD_JOBS": "4"}, clear=True),
                 patch.object(MEASURE, "subprocess") as subprocess,
-                patch.object(
-                    MEASURE,
-                    "run_tests",
-                    return_value=(0, 1.0, measured, [*cargo_command, "--", "--test-threads=8"]),
-                ),
                 patch.object(MEASURE, "command_text", return_value="fixture"),
             ):
+                subprocess.Popen.side_effect = cargo
                 process = subprocess.Popen.return_value.__enter__.return_value
                 process.stdout = StringIO(f"{name}: test\n\n1 test, 0 benchmarks\n")
                 process.wait.return_value = 0
+                run = subprocess.Popen.return_value
+                run.stdout = StringIO(f"running 1 test\ntest {name} ... ok\n")
+                run.wait.return_value = 0
                 self.assertEqual(MEASURE.main(), 0)
             published = MEASURE.load_scoreboard(output)
             self.assertEqual(published["tests"][0]["name"], name)
+            (discovery, first_pool), (measurement, run_pool) = launches
+            self.assertEqual(discovery, [*cargo_command, "--", "--list"])
+            self.assertEqual(measurement[:-1], [*cargo_command, "--"])
+            self.assertEqual(first_pool, run_pool)
+            summary = published["runs"][0]
+            self.assertEqual(summary["command"], measurement)
+            self.assertEqual(summary["environment"]["cargo_build_jobs"], "4")
 
 
 class NameLimitPublicationTests(unittest.TestCase):
