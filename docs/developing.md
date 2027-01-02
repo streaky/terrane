@@ -74,6 +74,10 @@ Set `TERRANE_TEST_BUILDS` for the maximum simultaneous builds and `CARGO_BUILD_J
 TERRANE_TEST_BUILD_JOBS=6 TERRANE_TEST_BUILDS=2 python docs/measure-test-times.py -- --workspace
 ```
 
+The drivers set `CARGO_BUILD_JOBS` even when it was not supplied, so their calculated or explicitly selected limit overrides `[build] jobs` in Cargo configuration. Set `CARGO_BUILD_JOBS` explicitly to preserve a lower per-Cargo cap; it cannot be combined with the shared job pool.
+
+In a shared pool, an abrupt build exit returns its admission job but may lose additional borrowed tokens for the rest of the run. The drivers warn at session end if tokens are unavailable; they may instead still be held by running descendants. Lost tokens are not replenished because an orphaned Cargo process could still hold them, making a refill exceed the budget. Restart the driver after stopping any remaining builds to restore the full pool.
+
 The drivers record the settings in `runs.yaml` or `run.json`. These limits apply to one driver run, not to unrelated commands, plain `cargo test`, or individual linker threads.
 
 To compare budgets locally, run the following from a checkout with the Cargo dependencies available offline. `2x8` means eight jobs per build; `2@8` means eight shared jobs. With no arguments the script compares the host-sized default with a shared pool of the same per-build size. Explicit configurations ignore ambient job limits. Use `--workers` to vary the number of simultaneous requests (default eight), `--repeat` for more samples, or `--json` for machine-readable results.

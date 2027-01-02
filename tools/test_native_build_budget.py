@@ -1,4 +1,6 @@
 """Contention and cancellation at the test drivers' cross-process boundary."""
+from contextlib import redirect_stderr
+import io
 import os
 from pathlib import Path
 import select
@@ -42,7 +44,9 @@ class BuildBudgetTests(unittest.TestCase):
         self.assertFalse(select.select([third], [], [], 0.05)[0])
         second.close()
         self.assertEqual(third.recv(1), b'+')
-        self.assertEqual(len(tokens.read(8)), 1)
+        last = tokens.read(8)
+        self.assertEqual(len(last), 1)
+        tokens.write(last)
 
     def test_abrupt_exit_and_cancelled_waiter_do_not_strand_the_only_job(self):
         with BuildBudget(1, 1, '1').session() as settings:
@@ -58,8 +62,47 @@ class BuildBudgetTests(unittest.TestCase):
                 str(root / 'admit'),
             ], timeout=5)
             self.assertEqual(result.returncode, 7)
-            self.assertEqual(self.request(root).recv(1), b'+')
+            with self.request(root) as final:
+                self.assertEqual(final.recv(1), b'+')
         self.assertFalse(root.exists())
+
+    def test_returned_borrowed_jobs_do_not_warn(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), BuildBudget(2, 4, '4').session() as settings:
+            root = Path(settings['TERRANE_TEST_BUILD_POOL'])
+            with (root / 'jobs').open('r+b', buffering=0) as tokens:
+                first = self.request(root)
+                self.assertEqual(first.recv(1), b'+')
+                borrowed = tokens.read(3)
+                self.assertEqual(len(borrowed), 3)
+                tokens.write(borrowed)
+                first.close()
+        self.assertEqual(stderr.getvalue(), '')
+
+    def test_abrupt_exit_reports_lost_borrowed_jobs_without_refilling(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), BuildBudget(2, 4, '4').session() as settings:
+            root = Path(settings['TERRANE_TEST_BUILD_POOL'])
+            surviving = self.enterContext((root / 'jobs').open('r+b', buffering=0))
+            os.set_blocking(surviving.fileno(), False)
+            result = subprocess.run([
+                sys.executable, '-c',
+                'import os, socket, sys; '
+                's = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1] + "/admit"); '
+                'assert s.recv(1) == b"+"; '
+                'f = os.open(sys.argv[1] + "/jobs", os.O_RDWR); '
+                'assert len(os.read(f, 3)) == 3; os._exit(7)',
+                str(root),
+            ], timeout=5)
+            self.assertEqual(result.returncode, 7)
+            first = self.request(root)
+            self.assertEqual(first.recv(1), b'+')
+            second = self.request(root)
+            self.assertFalse(select.select([second], [], [], 0.05)[0])
+            second.close()
+            first.close()
+        self.assertIn('3 of 4 tokens unavailable', stderr.getvalue())
+        self.assertEqual(surviving.read(4), b'+')
 
     def test_explicit_per_cargo_override_still_queues_builds(self):
         with patch.dict(os.environ, {'CARGO_BUILD_JOBS': '2', 'TERRANE_TEST_BUILDS': '1'}, clear=True):

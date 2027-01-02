@@ -1,13 +1,17 @@
 """Run-local admission and Cargo job sharing for the Rust test drivers."""
 from __future__ import annotations
 
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
+import fcntl
 import os
 from pathlib import Path
 import select
 import socket
+import sys
 import tempfile
+import termios
 from typing import NamedTuple
 
 DEFAULT_JOBS = 8
@@ -79,6 +83,18 @@ class BuildBudget(NamedTuple):
             finally:
                 wake.close()
                 serving.result()
+                if tokens is not None:
+                    # Observe without consuming jobs a surviving child could use.
+                    available = array("i", [0])
+                    fcntl.ioctl(tokens, termios.FIONREAD, available)
+                    missing = self.shared_jobs - available[0]
+                    if missing:
+                        print(
+                            f"warning: test build job pool ended with {missing} of "
+                            f"{self.shared_jobs} tokens unavailable; jobs may still be "
+                            "running or borrowed tokens may have been lost",
+                            file=sys.stderr,
+                        )
 
 
 def _serve(listener, stop, limit, tokens):
@@ -97,13 +113,14 @@ def _serve(listener, stop, limit, tokens):
             elif len(active) < limit:
                 readers.append(listener)
             ready, _, _ = select.select(readers, [], [])
-            if stop in ready:
-                return
+            stopping = stop in ready
             for client in active.intersection(ready):
                 active.remove(client)
                 client.close()
                 if tokens is not None:
                     tokens.write(b"+")
+            if stopping:
+                return
             if listener in ready:
                 waiting, _ = listener.accept()
             # Another Cargo may have taken the job since select returned.
