@@ -86,6 +86,7 @@ impl ProjectionOracle<'_> {
         package_id: Option<&str>,
         names: &BTreeMap<String, Target>,
     ) -> Result<Vec<Observation>, ProjectionError> {
+        let permit = crate::TestBuild::acquire().map_err(io_error("schedule projection probes"))?;
         let lease = self
             .lease
             .as_ref()
@@ -117,6 +118,7 @@ impl ProjectionOracle<'_> {
             self.containment,
             lease.as_ref().map(|(_, path)| path.as_path()),
         )?;
+        permit.configure(&mut command);
         command
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_TARGET_DIR", target)

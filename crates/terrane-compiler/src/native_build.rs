@@ -529,6 +529,7 @@ pub struct NativeOutputs {
     pub target: PathBuf,
     pub intermediates: PathBuf,
     _lease: crate::shared_cache::Entry,
+    _permit: terrane_rust_analysis::TestBuild,
 }
 
 /// Prepare a native Cargo process using the same fetch, containment and toolchain
@@ -595,6 +596,9 @@ fn prepare_cargo_command_in(
             );
         }
     }
+    let permit = terrane_rust_analysis::TestBuild::acquire().map_err(|error| {
+        NativeBuildError::backend(format!("cannot schedule native build: {error}"))
+    })?;
     let (lease, intermediates) =
         intermediate_directory(cwd, compilation, contained, tool.is_some()).map_err(|error| {
             NativeBuildError::backend(format!("cannot access native build cache: {error}"))
@@ -647,6 +651,7 @@ fn prepare_cargo_command_in(
         Command::new("cargo")
     };
     crate::rust_interop::configure_cargo_command(&mut cargo);
+    permit.configure(&mut cargo);
     configure_generated_toolchain(&mut cargo, crate_dir);
     cargo
         .current_dir(cwd)
@@ -658,6 +663,7 @@ fn prepare_cargo_command_in(
             target,
             intermediates,
             _lease: lease,
+            _permit: permit,
         },
     ))
 }

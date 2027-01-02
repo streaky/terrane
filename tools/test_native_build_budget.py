@@ -1,0 +1,85 @@
+"""Contention and cancellation at the test drivers' cross-process boundary."""
+import os
+from pathlib import Path
+import select
+import socket
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+if __package__:
+    from .native_build_budget import BuildBudget
+else:
+    from native_build_budget import BuildBudget
+
+
+class BuildBudgetTests(unittest.TestCase):
+    def request(self, root):
+        client = self.enterContext(socket.socket(socket.AF_UNIX))
+        client.settimeout(5)
+        client.connect(str(root / 'admit'))
+        return client
+
+    def test_idle_capacity_can_be_borrowed_but_cannot_be_counted_twice(self):
+        settings = self.enterContext(BuildBudget(2, 3, '3').session())
+        root = Path(settings['TERRANE_TEST_BUILD_POOL'])
+        tokens = self.enterContext((root / 'jobs').open('r+b', buffering=0))
+        os.set_blocking(tokens.fileno(), False)
+        first = self.request(root)
+        self.assertEqual(first.recv(1), b'+')
+        # One implicit job is in use. Let this build borrow all remaining work.
+        spare = tokens.read(8)
+        self.assertEqual(len(spare), 2)
+        second = self.request(root)
+        self.assertFalse(select.select([second], [], [], 0.05)[0])
+        tokens.write(spare[:1])
+        self.assertEqual(second.recv(1), b'+')
+        self.assertIsNone(tokens.read(1))
+        tokens.write(spare[1:])
+        # A free compiler job does not entitle a third build to a cache lane.
+        third = self.request(root)
+        self.assertFalse(select.select([third], [], [], 0.05)[0])
+        second.close()
+        self.assertEqual(third.recv(1), b'+')
+        self.assertEqual(len(tokens.read(8)), 1)
+
+    def test_abrupt_exit_and_cancelled_waiter_do_not_strand_the_only_job(self):
+        with BuildBudget(1, 1, '1').session() as settings:
+            root = Path(settings['TERRANE_TEST_BUILD_POOL'])
+            first = self.request(root)
+            self.assertEqual(first.recv(1), b'+')
+            self.request(root).close()
+            first.close()
+            result = subprocess.run([
+                sys.executable, '-c',
+                'import os, socket, sys; s = socket.socket(socket.AF_UNIX); '
+                's.connect(sys.argv[1]); os._exit(7 if s.recv(1) == b"+" else 1)',
+                str(root / 'admit'),
+            ], timeout=5)
+            self.assertEqual(result.returncode, 7)
+            self.assertEqual(self.request(root).recv(1), b'+')
+        self.assertFalse(root.exists())
+
+    def test_explicit_per_cargo_override_still_queues_builds(self):
+        with patch.dict(os.environ, {'CARGO_BUILD_JOBS': '2', 'TERRANE_TEST_BUILDS': '1'}, clear=True):
+            settings = self.enterContext(BuildBudget.from_environment().session())
+        root = Path(settings['TERRANE_TEST_BUILD_POOL'])
+        first = self.request(root)
+        self.assertEqual(first.recv(1), b'-')
+        second = self.request(root)
+        self.assertFalse(select.select([second], [], [], 0.05)[0])
+        first.close()
+        self.assertEqual(second.recv(1), b'-')
+        self.assertFalse((root / 'jobs').exists())
+
+    def test_invalid_or_ambiguous_limits_are_not_silently_relaxed(self):
+        for overrides in (
+            {'TERRANE_TEST_BUILDS': '0'},
+            {'TERRANE_TEST_BUILD_JOBS': 'off'},
+            {'TERRANE_TEST_BUILDS': '3', 'TERRANE_TEST_BUILD_JOBS': '2'},
+            {'CARGO_BUILD_JOBS': '1', 'TERRANE_TEST_BUILD_JOBS': '8'},
+        ):
+            with self.subTest(overrides=overrides), patch.dict(os.environ, overrides, clear=True):
+                with self.assertRaisesRegex(ValueError, 'TERRANE_TEST_BUILD'):
+                    BuildBudget.from_environment()

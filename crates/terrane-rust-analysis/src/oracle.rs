@@ -1261,10 +1261,14 @@ pub(crate) fn cargo_output(
     arguments: &[&str],
     containment: Containment,
 ) -> Result<std::process::Output, ProjectionError> {
-    cargo_command(directory, containment, None)?
-        .args(arguments)
-        .output()
-        .map_err(io_error("cannot run projection probe"))
+    let mut command = cargo_command(directory, containment, None)?;
+    command.args(arguments);
+    if arguments.first() == Some(&"rustdoc") {
+        crate::TestBuild::output(&mut command)
+    } else {
+        command.output()
+    }
+    .map_err(io_error("cannot run projection probe"))
 }
 
 fn cargo_command(

@@ -454,7 +454,8 @@ fn load_core_rustdoc_from_source(
             .map_err(io_error("remove obsolete core survey cache"))?;
     }
     fs::create_dir_all(&output_directory).map_err(io_error("create core survey directory"))?;
-    let output = Command::new("rustdoc")
+    let mut command = Command::new("rustdoc");
+    command
         .arg(format!("+{RUSTDOC_TOOLCHAIN}"))
         .env("RUSTUP_AUTO_INSTALL", "0")
         .args([
@@ -473,8 +474,8 @@ fn load_core_rustdoc_from_source(
         .arg(&output_directory)
         .arg(&source)
         .env_remove("RUSTFLAGS")
-        .env_remove("RUSTDOCFLAGS")
-        .output()
+        .env_remove("RUSTDOCFLAGS");
+    let output = crate::TestBuild::output(&mut command)
         .map_err(io_error("run pinned Rustdoc for core survey"))?;
     if !output.status.success() {
         return Err(AnalysisError {

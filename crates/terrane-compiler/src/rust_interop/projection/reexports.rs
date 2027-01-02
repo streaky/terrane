@@ -556,7 +556,10 @@ impl<'a> RustdocInputs<'a> {
         }
         hash.part(&version.stdout);
         let mut environment = std::env::vars_os()
-            .filter(|(name, _)| name != super::cargo_workspace::TIMING_FILE)
+            .filter(|(name, _)| {
+                name != super::cargo_workspace::TIMING_FILE
+                    && name != terrane_rust_analysis::TestBuild::POOL
+            })
             .collect::<Vec<_>>();
         if let Some(log) = super::cargo_workspace::default_registry_log() {
             environment.push(("CARGO_LOG".into(), log.into()));

@@ -5,6 +5,7 @@ pub mod cargo_graph;
 mod cargo_toolchain;
 mod oracle;
 mod survey;
+mod test_build;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +26,7 @@ pub use survey::{
     core_rustdoc, survey_complete_package_for_target, survey_core_declarations, survey_package,
     survey_package_for_target, survey_package_for_target_with_probes, survey_package_with_policy,
 };
+pub use test_build::TestBuild;
 
 /// Stable Rust release used to build generated Terrane applications.
 pub const BUILD_TOOLCHAIN: &str = env!("CARGO_PKG_RUST_VERSION");

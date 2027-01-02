@@ -935,7 +935,7 @@ fn build_generated_binaries(
     if let Some(profile) = coverage_profile_file() {
         command.env("LLVM_PROFILE_FILE", profile);
     }
-    let output = command.output().unwrap();
+    let output = terrane_rust_analysis::TestBuild::output(&mut command).unwrap();
     if output.status.success() {
         for name in binary_names {
             preserve_coverage_object(&binary_path(name, build));
@@ -1040,7 +1040,7 @@ fn compile_and_maybe_run(
         if let Some(profile) = coverage_profile_file() {
             command.env("LLVM_PROFILE_FILE", profile);
         }
-        let output = command.output().unwrap();
+        let output = terrane_rust_analysis::TestBuild::output(&mut command).unwrap();
         let deps = build.target.join("debug/deps");
         if let Ok(entries) = fs::read_dir(deps) {
             for entry in entries.flatten() {

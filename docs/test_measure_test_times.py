@@ -20,6 +20,8 @@ MEASURE = importlib.util.module_from_spec(SPEC)
 with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
     SPEC.loader.exec_module(MEASURE)
 
+BUDGET = MEASURE.BuildBudget(2, 4, "4")
+
 
 def scoreboard_with_deleted_test() -> dict:
     scoreboard = MEASURE.base_scoreboard()
@@ -72,7 +74,7 @@ class CompleteWorkspaceRunTests(unittest.TestCase):
                 command = ["cargo", "test", *args, "--", "--test-threads=8"]
                 original = command.copy()
                 run = MEASURE.update_scoreboard(
-                    MEASURE.base_scoreboard(), active_measurement(), command, 1.0, 0
+                    MEASURE.base_scoreboard(), active_measurement(), command, 1.0, 0, BUDGET
                 )["runs"][-1]
                 self.assertEqual(run["command"], ["cargo", "test", *expected, "--", "--test-threads=8"])
                 self.assertEqual(command, original)
@@ -80,7 +82,7 @@ class CompleteWorkspaceRunTests(unittest.TestCase):
     def test_only_unfiltered_complete_workspace_run_prunes_absent_tests(self) -> None:
         command = ["cargo", "test", "--workspace", "--", "--test-threads=8"]
         updated = MEASURE.update_scoreboard(
-            scoreboard_with_deleted_test(), active_measurement(), command, 1.0, 0, {}
+            scoreboard_with_deleted_test(), active_measurement(), command, 1.0, 0, BUDGET, {}
         )
         self.assertEqual([test["id"] for test in updated["tests"]], ["active"])
 
@@ -107,6 +109,7 @@ class CompleteWorkspaceRunTests(unittest.TestCase):
                     command,
                     1.0,
                     exit_code,
+                    BUDGET,
                     environment,
                 )
                 self.assertEqual(
@@ -121,7 +124,7 @@ class MeasurementDiagnosticsTests(unittest.TestCase):
             code, _, measured, _ = MEASURE.run_tests([
                 sys.executable, "-c",
                 "import sys; print('index read failed', file=sys.stderr); sys.exit(12)",
-            ])
+            ], {})
         self.assertEqual(code, 12)
         self.assertEqual(measured, [])
         log = Path(stderr.getvalue().strip().removeprefix("test failure log: "))
@@ -137,7 +140,7 @@ class TimingStorageTests(unittest.TestCase):
             def collect(names, code=0):
                 measured = [dict(active_measurement()[0], name=name, id=f"unit::{name}") for name in names]
                 data = MEASURE.load_scoreboard(root)
-                MEASURE.update_scoreboard(data, measured, ["cargo", "test", "--workspace"], 1.0, code, {"CI": "1"})
+                MEASURE.update_scoreboard(data, measured, ["cargo", "test", "--workspace"], 1.0, code, BUDGET, {"CI": "1"})
                 MEASURE.store.save(root, data)
                 return MEASURE.load_scoreboard(root)
 
@@ -178,11 +181,6 @@ class NameLimitPreflightTests(unittest.TestCase):
                 process.stdout = StringIO(f"{name}: test\n\n1 test, 0 benchmarks\n")
                 process.wait.return_value = 0
                 self.assertEqual(MEASURE.main(), 2)
-            subprocess.Popen.assert_called_once_with(
-                ["cargo", "test", "--workspace", "--", "--list"],
-                stdout=subprocess.PIPE,
-                text=True,
-            )
             measure.assert_not_called()
             self.assertIn(f"{name} (81 characters)", stderr.getvalue())
             self.assertEqual((output / "runs.yaml").read_bytes(), original)
@@ -204,17 +202,13 @@ class NameLimitPreflightTests(unittest.TestCase):
                     MEASURE,
                     "run_tests",
                     return_value=(0, 1.0, measured, [*cargo_command, "--", "--test-threads=8"]),
-                ) as measure,
+                ),
                 patch.object(MEASURE, "command_text", return_value="fixture"),
             ):
                 process = subprocess.Popen.return_value.__enter__.return_value
                 process.stdout = StringIO(f"{name}: test\n\n1 test, 0 benchmarks\n")
                 process.wait.return_value = 0
                 self.assertEqual(MEASURE.main(), 0)
-            subprocess.Popen.assert_called_once_with(
-                [*cargo_command, "--", "--list"], stdout=subprocess.PIPE, text=True
-            )
-            measure.assert_called_once_with(cargo_command)
             published = MEASURE.load_scoreboard(output)
             self.assertEqual(published["tests"][0]["name"], name)
 

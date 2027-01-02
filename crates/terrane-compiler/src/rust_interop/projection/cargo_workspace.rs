@@ -245,6 +245,11 @@ pub(super) fn run_cargo_in(
         None
     };
     let working_directory = canonical_directory.as_deref().unwrap_or(directory);
+    // Metadata and unit-plan queries don't compile any targets.
+    let permit = rustdoc
+        .map(|_| terrane_rust_analysis::TestBuild::acquire())
+        .transpose()
+        .map_err(io_error("schedule Rustdoc build"))?;
     // Stage raw JSON in the workspace, but share dependency compilation.
     // Separate contained build scripts by graph and sandbox policy.
     let build = if let Some(placement) = rustdoc.filter(|_| crate::shared_cache::active()) {
@@ -300,6 +305,11 @@ pub(super) fn run_cargo_in(
     }
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
+        if let Some(permit) = &permit {
+            permit.configure(&mut command);
+        } else {
+            command.env_remove(terrane_rust_analysis::TestBuild::POOL);
+        }
         command.env_remove(TIMING_FILE);
         if let Some(log) = default_registry_log() {
             command.env("CARGO_LOG", log);

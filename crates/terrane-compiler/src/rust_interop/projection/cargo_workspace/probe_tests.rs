@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Barrier;
+use std::sync::{Barrier, Mutex};
 
 use super::{containment, proof_key, proof_slot, resolved_dependency_metadata};
 use crate::rust_interop::projection::cache_identity::{
@@ -378,13 +378,16 @@ fn race(a: (&Path, &Placement, &str), b: (&Path, &Placement, &str)) {
     let policy = containment();
     let prove = |(workspace, placement, ty): (&Path, &Placement, &str)| {
         let inputs = native_inputs(workspace);
+        // Race the real leases, not the number of available Cargo jobs. Both
+        // lanes must be held during collection even on a one-job test run.
+        let lane = ReservedLane(Mutex::new(placement.acquire(&inputs, policy).unwrap()));
         ProjectionOracle::new(
             workspace,
             proof_graph_identity(&inputs, policy, &[]),
             policy,
         )
-        .with_build_lease(inputs, &CollectDuringCheck(placement))
-        .with_proof_lease(proof_slot)
+        .with_build_lease(inputs, &lane)
+        .with_proof_lease(collect_during_check)
         .prove_bounds(&[copy(ty)])
     };
     std::thread::scope(|scope| {
@@ -406,28 +409,35 @@ fn race(a: (&Path, &Placement, &str), b: (&Path, &Placement, &str)) {
 }
 
 #[derive(Debug)]
-struct CollectDuringCheck<'a>(&'a Placement);
+struct ReservedLane(Mutex<Option<(fs::File, PathBuf)>>);
 
-impl ProbeBuildLease for CollectDuringCheck<'_> {
+impl ProbeBuildLease for ReservedLane {
     fn acquire(
         &self,
-        graph: &str,
-        policy: Containment,
+        _graph: &str,
+        _policy: Containment,
     ) -> std::io::Result<Option<(fs::File, PathBuf)>> {
-        static BOTH: Barrier = Barrier::new(2);
-        let lease = self.0.acquire(graph, policy);
-        let collected = BOTH
-            .wait()
-            .is_leader()
-            .then(|| maintain(Maintenance::Clean));
-        BOTH.wait();
-        if let Some(report) = collected {
-            let report = report.unwrap();
-            assert_eq!(report.busy, 4);
-            assert_eq!(report.usage["proofs"].0, 2);
-            assert_eq!(report.usage["native"].0, 2);
-            assert_eq!(report.removed, 0);
-        }
-        lease
+        Ok(self.0.lock().unwrap().take())
     }
+}
+
+fn collect_during_check(
+    workspace: &Path,
+    filename: &str,
+) -> std::io::Result<Option<(fs::File, PathBuf)>> {
+    static BOTH: Barrier = Barrier::new(2);
+    let lease = proof_slot(workspace, filename);
+    let collected = BOTH
+        .wait()
+        .is_leader()
+        .then(|| maintain(Maintenance::Clean));
+    BOTH.wait();
+    if let Some(report) = collected {
+        let report = report.unwrap();
+        assert_eq!(report.busy, 4);
+        assert_eq!(report.usage["proofs"].0, 2);
+        assert_eq!(report.usage["native"].0, 2);
+        assert_eq!(report.removed, 0);
+    }
+    lease
 }

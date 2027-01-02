@@ -19,6 +19,10 @@ from typing import Any
 
 import test_scoreboard_store as store
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from native_build_budget import BuildBudget
+sys.path.pop(0)
+
 RUNNING_RE = re.compile(
     r"^\s*Running (.+?) \((?:.*[/\\])?([^/\\]+?)-[0-9a-f]+\)\s*$"
 )
@@ -151,9 +155,11 @@ def inferred_parallel_timings(
     return measured
 
 
-def check_test_names(cargo_command: list[str], max_length: int) -> int:
+def check_test_names(cargo_command: list[str], max_length: int, environment: Mapping[str, str]) -> int:
     oversized = []
-    with subprocess.Popen([*cargo_command, "--", "--list"], stdout=subprocess.PIPE, text=True) as process:
+    with subprocess.Popen(
+        [*cargo_command, "--", "--list"], stdout=subprocess.PIPE, text=True, env=environment
+    ) as process:
         assert process.stdout is not None
         for line in process.stdout:
             name, _, kind = line.rstrip("\n").rpartition(": ")
@@ -168,13 +174,14 @@ def check_test_names(cargo_command: list[str], max_length: int) -> int:
     return exit_code
 
 
-def run_tests(cargo_command: list[str]) -> tuple[int, float, list[dict[str, Any]], list[str]]:
+def run_tests(
+    cargo_command: list[str], environment: dict[str, str]
+) -> tuple[int, float, list[dict[str, Any]], list[str]]:
     jobs = scorecard_jobs()
     command = [*cargo_command, "--", f"--test-threads={jobs}"]
     timing_file = tempfile.NamedTemporaryFile(prefix="terrane-test-timings-", delete=False)
     timing_path = Path(timing_file.name)
     timing_file.close()
-    environment = os.environ.copy()
     environment["TERRANE_TEST_TIMING_FILE"] = str(timing_path)
     started = time.monotonic()
     measured: list[dict[str, Any]] = []
@@ -296,6 +303,7 @@ def update_scoreboard(
     command: list[str],
     elapsed: float,
     exit_code: int,
+    budget: BuildBudget,
     environment: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     metadata = base_scoreboard()["metadata"]
@@ -341,6 +349,7 @@ def update_scoreboard(
             "platform": platform.platform(),
             "rustc": command_text(["rustc", "-V"]),
             "revision": command_text(["git", "rev-parse", "--short", "HEAD"]),
+            **budget._asdict(),
         },
         "exit_code": exit_code,
         "cargo_seconds": round(elapsed, 6),
@@ -365,11 +374,14 @@ def main() -> int:
     try:
         data = load_scoreboard(args.output)
         cargo_command = ["cargo", "test", *(cargo_args or ["--workspace"])]
-        exit_code = check_test_names(cargo_command, store.MAX_TEST_NAME_LENGTH)
-        if exit_code != 0:
-            return exit_code
-        exit_code, elapsed, measured, command = run_tests(cargo_command)
-        data = update_scoreboard(data, measured, command, elapsed, exit_code)
+        budget = BuildBudget.from_environment()
+        with budget.session() as settings:
+            environment = {**os.environ, **settings}
+            exit_code = check_test_names(cargo_command, store.MAX_TEST_NAME_LENGTH, environment)
+            if exit_code != 0:
+                return exit_code
+            exit_code, elapsed, measured, command = run_tests(cargo_command, environment)
+        data = update_scoreboard(data, measured, command, elapsed, exit_code, budget)
         store.save(args.output, data)
         print(f"updated {args.output} with {len(measured)} test timings")
         if not args.no_html:

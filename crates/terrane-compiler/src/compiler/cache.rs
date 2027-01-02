@@ -72,7 +72,11 @@ pub(super) fn capture(package: &Package, expected_sources: Option<&str>) -> Opti
     // Consumers are executed before compilation lookup; their actual generated output is part
     // of the expanded package key, so arbitrary consumer environment is not cached here.
     // Shell/tool environment is still relevant to Cargo and Rust dependency resolution.
-    let mut environment = std::env::vars_os().collect::<Vec<_>>();
+    // The driver's private admission address changes on every run and is
+    // removed before invoking the native toolchain.
+    let mut environment = std::env::vars_os()
+        .filter(|(name, _)| name != terrane_rust_analysis::TestBuild::POOL)
+        .collect::<Vec<_>>();
     environment.sort();
     let include_all_environment = !package.rust_dependencies.is_empty();
     for (name, value) in environment.into_iter().filter(|(name, _)| {
