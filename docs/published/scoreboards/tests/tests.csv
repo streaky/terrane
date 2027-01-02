@@ -3187,7 +3187,6 @@ id,target,kind,name,active
 3251,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::aliases::tests::required_binders_survive,1
 3252,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::aliases::tests::unknown_args_decline_selection,1
 3253,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::artifacts::tests::atomic_cache_cleanup,1
-3254,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::artifacts::tests::cache_removes_only_legacy_records,1
 3255,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::artifacts::tests::remote_requires_exact_inputs,1
 3256,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cache_identity::tests::missing_rustc_host_is_an_error,1
 3257,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cache_identity::tests::rejects_json_target_config,1
@@ -3694,7 +3693,6 @@ id,target,kind,name,active
 3762,unittests src/main.rs [terrane],libtest,tests::release_is_available_only_for_native_build_and_run,1
 3763,unittests src/main.rs [terrane],libtest,tests::run_and_debug_require_program_argument_separator,1
 3764,unittests src/main.rs [terrane],libtest,tests::source_path_dispatches_to_run_and_forwards_arguments,1
-3765,unittests src/main.rs [terrane],libtest,tests::windows_import_library_cache_copies_the_dll_companion,1
 3766,conformance cases [terrane_compiler],nested,reject/aggregate-loan-concrete-join,1
 3767,conformance cases [terrane_compiler],nested,reject/aggregate-loan-concrete-relay,1
 3768,conformance cases [terrane_compiler],nested,reject/aggregate-loan-direct-sibling,1
@@ -4226,3 +4224,54 @@ id,target,kind,name,active
 4297,conformance cases [terrane_compiler],nested,reject/projected-base-assignment,1
 4298,conformance cases [terrane_compiler],nested,reject/projected-base-optional-reassignment,1
 4299,tests/semantics.rs [semantics],libtest,optional_reassignment_checks_constructor_and_method_results,1
+4300,tests/compilation_cache.rs [compilation_cache],libtest,overlapping_aliases_preserve_cold_diagnostics_and_history,1
+4301,tests/shared_cache.rs [shared_cache],libtest,known_proofs_survive_native_cache_collection,1
+4302,tests/shared_cache.rs [shared_cache],libtest,overlapping_graphs_reuse_common_native_and_rustdoc_work,1
+4303,tests/shared_cache.rs [shared_cache],libtest,portable_projection_replays_and_recovers_offline,1
+4304,tests/shared_cache.rs [shared_cache],libtest,project_cleanup_is_selective_and_repeatable_offline,1
+4305,tests/shared_cache.rs [shared_cache],libtest,project_cleanup_rechecks_cargo_locks_and_skips_ambiguous_files,1
+4306,tests/shared_cache.rs [shared_cache],libtest,project_cleanup_requires_build_script_receipts,1
+4307,tests/shared_cache.rs [shared_cache],libtest,project_commands_never_fall_back_to_global_clean,1
+4308,tests/shared_cache.rs [shared_cache],libtest,rebuilding_preserves_running_images_and_other_profiles,1
+4309,unittests src/lib.rs [terrane_compiler],libtest,native_build::tests::generated_host_inputs,1
+4310,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::overlap_inputs,1
+4311,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::probe_contention,1
+4312,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::probe_inputs,1
+4313,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::probe_reuse,1
+4314,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::interrupted_publication_keeps_raw,1
+4315,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::managed_keys_isolate_workspaces,1
+4316,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::portable_rustdoc_crosses_workspaces,1
+4317,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::private_managed_rustdoc_reuses,1
+4318,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::retirement_skips_symlinks,1
+4319,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::reuse_with_host_code,1
+4320,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::selected_units,1
+4321,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::reexports::tests::warm_restores_package_provenance,1
+4322,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::resolution::tests::managed_publication_recovers,1
+4323,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::resolution::tests::promoted_owner_reuse,1
+4324,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::work::open_owners_wait_for_selection,1
+4325,unittests src/lib.rs [terrane_compiler],libtest,semantics::capabilities::tests::scoped_view_proofs,1
+4326,unittests src/lib.rs [terrane_compiler],libtest,shared_cache::overlap::tests::bounded_working_set,1
+4327,unittests src/lib.rs [terrane_compiler],libtest,shared_cache::overlap::tests::lease_isolation_and_recovery,1
+4328,unittests src/lib.rs [terrane_compiler],libtest,shared_cache::project::legacy::tests::cargo_boundaries,1
+4329,unittests src/lib.rs [terrane_compiler],libtest,shared_cache::project::legacy::tests::snapshots,1
+4330,unittests src/lib.rs [terrane_rust_analysis],libtest,oracle::tests::declared_bounds_do_not_assume_the_query,1
+4331,unittests src/lib.rs [terrane_rust_analysis],libtest,oracle::tests::identity_change_retires_answers,1
+4332,unittests src/main.rs [terrane],libtest,artifact_publication::tests::failed_publication_preserves_previous_artifact,1
+4333,unittests src/main.rs [terrane],libtest,artifact_publication::tests::failed_rename_retains_cargo_output_and_cleans_stage,1
+4334,unittests src/main.rs [terrane],libtest,artifact_publication::tests::independent_staging_keeps_unproven_intermediate,1
+4335,unittests src/main.rs [terrane],libtest,artifact_publication::tests::publishes_and_retires_library_companion,1
+4336,unittests src/main.rs [terrane],libtest,artifact_publication::tests::replaces_open_artifact_and_retires_cargo_links,1
+4337,unittests src/main.rs [terrane],libtest,artifact_publication::tests::unknown_alias_is_not_exposed_or_removed,1
+4338,tests/shared_cache.rs [shared_cache],libtest,project_cleanup_verifies_hash_named_records_and_keeps_ownership_evidence,1
+4339,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::resolution::tests::versioned_signature_owners,1
+4340,tests/shared_cache.rs [shared_cache],libtest,project_cleanup_requires_exact_fingerprints_in_generated_roles,1
+4341,tests/compilation_cache.rs [compilation_cache],libtest,damaged_plans_and_proofs_preserve_cold_diagnostics,1
+4342,tests/shared_cache.rs [shared_cache],libtest,mixed_graph_reuses_bytes_and_refreshes_host_inputs,1
+4343,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::closed_bounds,1
+4344,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::mixed_leases,1
+4345,tests/shared_cache.rs [shared_cache],libtest,portable_patch_edits_reuse_independent_native_units,1
+4346,unittests src/lib.rs [terrane_compiler],libtest,rust_interop::projection::cargo_workspace::probe_tests::bound_lane_handoff,1
+4347,unittests src/lib.rs [terrane_compiler],libtest,shared_cache::project::ownership::tests::current_outputs_survive_clean,1
+4348,unittests src/lib.rs [terrane_rust_analysis],libtest,oracle::tests::inferred_database_preserves_named_lifetime_relationships,1
+4349,unittests src/main.rs [terrane],libtest,artifact_publication::tests::interrupted_stages_preserve_unrelated_objects,1
+4350,unittests src/lib.rs [terrane_compiler],libtest,shared_cache::overlap::tests::oversized_registry_graph_shares_exact_directory,1
