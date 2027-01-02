@@ -8,6 +8,7 @@ use std::process::{Command, Output};
 
 use crate::native_hydration::{Scratch, verify_generated_lock};
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
+use terrane_rust_analysis::CargoBuild;
 
 mod overlap;
 
@@ -489,15 +490,17 @@ fn intermediate_directory(
     root: &Path,
     compilation: &crate::Compilation,
     contained: bool,
-    tool: bool,
-) -> std::io::Result<(crate::shared_cache::Entry, std::path::PathBuf)> {
-    if !tool
-        && std::env::var_os("TERRANE_COVERAGE_DIR").is_none()
-        && let Some(snapshot) = compilation.dependency_snapshot.as_deref()
-        && let crate::shared_cache::overlap::Placement::Registry { configuration, .. } =
-            &snapshot.placement
+    profile: Option<&str>,
+) -> std::io::Result<CargoBuild> {
+    let placement = compilation
+        .dependency_snapshot
+        .as_deref()
+        .filter(|_| profile.is_some() && std::env::var_os("TERRANE_COVERAGE_DIR").is_none())
+        .map(|snapshot| &snapshot.placement);
+    if let Some(policy @ crate::shared_cache::overlap::Placement::Registry { configuration, .. }) =
+        placement
         && let Some(scope) = overlap::scope(root, contained, configuration)
-        && let Some(build) = snapshot.placement.try_build(&scope)?
+        && let Some(build) = policy.try_build(&scope)?
     {
         return Ok(build);
     }
@@ -520,15 +523,21 @@ fn intermediate_directory(
             }
         }
     }
-    crate::shared_cache::native_build(identity.finish_hex())
+    let mut build = crate::shared_cache::native_build(identity.finish_hex())?;
+    if contained
+        && let (Some(crate::shared_cache::overlap::Placement::Mixed(plan)), Some(profile)) =
+            (placement, profile)
+    {
+        overlap::attach(root, plan, &mut build, profile)?;
+    }
+    Ok(build)
 }
 
 /// Cargo's two output trees are writable only while the lane is leased.
 #[derive(Debug)]
 pub struct NativeOutputs {
     pub target: PathBuf,
-    pub intermediates: PathBuf,
-    _lease: crate::shared_cache::Entry,
+    pub intermediates: CargoBuild,
     _permit: terrane_rust_analysis::TestBuild,
 }
 
@@ -544,8 +553,9 @@ pub fn prepare_cargo_command(
     crate_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
+    profile: &str,
 ) -> Result<(Command, NativeOutputs), NativeBuildError> {
-    prepare_cargo_command_in(crate_dir, compilation, role, None)
+    prepare_cargo_command_in(crate_dir, compilation, role, profile, None)
 }
 
 /// The tool slot, not the source package, owns the generated crate and its
@@ -560,6 +570,7 @@ pub(crate) fn prepare_tool_cargo_command(
         crate_dir,
         compilation,
         GeneratedCrateRole::ConsumerTool,
+        "debug",
         Some((cwd, target_dir)),
     )
 }
@@ -568,6 +579,7 @@ fn prepare_cargo_command_in(
     crate_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
+    profile: &str,
     tool: Option<(&Path, &Path)>,
 ) -> Result<(Command, NativeOutputs), NativeBuildError> {
     let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
@@ -599,17 +611,22 @@ fn prepare_cargo_command_in(
     let permit = terrane_rust_analysis::TestBuild::acquire().map_err(|error| {
         NativeBuildError::backend(format!("cannot schedule native build: {error}"))
     })?;
-    let (lease, intermediates) =
-        intermediate_directory(cwd, compilation, contained, tool.is_some()).map_err(|error| {
-            NativeBuildError::backend(format!("cannot access native build cache: {error}"))
-        })?;
+    let intermediates = intermediate_directory(
+        cwd,
+        compilation,
+        contained,
+        tool.is_none().then_some(profile),
+    )
+    .map_err(|error| {
+        NativeBuildError::backend(format!("cannot access native build cache: {error}"))
+    })?;
     // Cargo links its final output into the target directory. Keep those
     // links on the same filesystem even when the project is on another mount.
     // Consumer tools retain their own staged workspace and executable.
     let target = if let Some((_, target_dir)) = tool {
         fs::create_dir_all(target_dir).and_then(|()| target_dir.canonicalize())
     } else {
-        lease.target_directory()
+        crate::shared_cache::native_target(&intermediates)
     }
     .map_err(|error| {
         NativeBuildError::backend(format!("cannot prepare Cargo target directory: {error}"))
@@ -633,13 +650,8 @@ fn prepare_cargo_command_in(
             // The private /tmp otherwise hides the provider's Cargo config.
             command.arg("--ro-bind").arg(cwd).arg(cwd);
         }
-        command
-            .arg("--bind")
-            .arg(&root)
-            .arg(&root)
-            .arg("--bind")
-            .arg(&intermediates)
-            .arg(&intermediates);
+        command.arg("--bind").arg(&root).arg(&root);
+        intermediates.bind(&mut command);
         // Separate bind mounts break hard links even on one filesystem.
         // Only the consumer's target lives outside the leased build tree.
         if tool.is_some() {
@@ -656,13 +668,12 @@ fn prepare_cargo_command_in(
     cargo
         .current_dir(cwd)
         .env("CARGO_TARGET_DIR", &target)
-        .env("CARGO_BUILD_BUILD_DIR", &intermediates);
+        .env("CARGO_BUILD_BUILD_DIR", &intermediates.directory);
     Ok((
         cargo,
         NativeOutputs {
             target,
             intermediates,
-            _lease: lease,
             _permit: permit,
         },
     ))

@@ -22,6 +22,10 @@ impl HashWriter {
         self.0.update(bytes);
     }
 
+    pub(crate) fn finish(self) -> [u8; 32] {
+        self.0.finalize().into()
+    }
+
     pub(crate) fn finish_hex(self) -> String {
         format!("{:x}", self.0.finalize())
     }

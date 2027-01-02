@@ -1,0 +1,15 @@
+package = "mixed-native"
+
+[profile]
+name = "mixed-native"
+capabilities = ["build"]
+
+[namespaces]
+app = "src"
+
+[rust-dependencies.bytes]
+version = "=1.12.1"
+
+[rust-dependencies.terrane-mixed-witness]
+version = "=0.1.0"
+effects = ["build"]

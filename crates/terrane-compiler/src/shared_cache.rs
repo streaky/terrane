@@ -15,6 +15,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest as _, Sha256};
+use terrane_rust_analysis::CargoBuild;
 
 pub use policy::{Maintenance, Report, maintain, set_gc_launcher};
 pub use references::track_project;
@@ -174,16 +175,21 @@ impl Entry {
         path.canonicalize()
     }
 
-    pub(crate) fn target_directory(&self) -> io::Result<PathBuf> {
-        let path = self.path.join("build/terrane-target");
-        private_directory(&path)?;
-        path.canonicalize()
+    pub(crate) fn into_build(self) -> io::Result<CargoBuild> {
+        let directory = self.build_directory()?;
+        Ok(CargoBuild::new(self.guard, directory))
     }
 
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+pub(crate) fn native_target(build: &CargoBuild) -> io::Result<PathBuf> {
+    let path = build.directory.join("terrane-target");
+    private_directory(&path)?;
+    path.canonicalize()
 }
 
 fn settings() -> io::Result<&'static policy::Settings> {
@@ -288,7 +294,7 @@ pub fn lock(kind: Kind, key: &[u8]) -> io::Result<Entry> {
 /// Prefer the warmest lane. Cargo holds its own build-directory lock through
 /// linking, so concurrent builds need separate directories even when their
 /// dependency inputs agree. Only create overflow lanes under contention.
-pub(crate) fn native_build(mut key: String) -> io::Result<(Entry, PathBuf)> {
+pub(crate) fn native_build(mut key: String) -> io::Result<CargoBuild> {
     const LANES: u8 = 8;
     let primary = key.len();
     for lane in 0..LANES {
@@ -298,17 +304,12 @@ pub(crate) fn native_build(mut key: String) -> io::Result<(Entry, PathBuf)> {
             key.push(char::from(b'0' + lane));
         }
         match acquire(Kind::Native, key.as_bytes(), Access::TryWrite) {
-            Ok(slot) => {
-                let directory = slot.build_directory()?;
-                return Ok((slot, directory));
-            }
+            Ok(slot) => return slot.into_build(),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
     }
-    let slot = lock(Kind::Native, &key.as_bytes()[..primary])?;
-    let directory = slot.build_directory()?;
-    Ok((slot, directory))
+    lock(Kind::Native, &key.as_bytes()[..primary])?.into_build()
 }
 
 #[derive(Clone, Copy)]

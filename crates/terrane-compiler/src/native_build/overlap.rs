@@ -10,9 +10,13 @@ use std::path::Path;
 use terrane_rust_analysis::cargo_graph::{Graph, Metadata, MetadataPackage};
 
 use crate::cache_io::HashWriter;
-use crate::shared_cache::overlap::checksums;
+use crate::shared_cache::overlap::{Mixed, checksums, independent};
 
-pub(super) fn scope(root: &Path, contained: bool, configuration: &[u8; 32]) -> Option<HashWriter> {
+fn generated(
+    root: &Path,
+    contained: bool,
+    configuration: &[u8; 32],
+) -> Option<(HashWriter, Metadata, String)> {
     if super::generated_toolchain(root).as_deref() != Some(crate::BUILD_TOOLCHAIN) {
         return None;
     }
@@ -34,7 +38,6 @@ pub(super) fn scope(root: &Path, contained: bool, configuration: &[u8; 32]) -> O
         return None;
     }
     let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
-    let graph = metadata.graph();
     let lock = fs::read_to_string(root.join("Cargo.lock")).ok()?;
     let manifest: toml::Value =
         toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).ok()?).ok()?;
@@ -49,8 +52,29 @@ pub(super) fn scope(root: &Path, contained: bool, configuration: &[u8; 32]) -> O
             .as_bytes(),
     );
     scope.part(manifest.get("profile")?.to_string().as_bytes());
-    host_inputs(&mut scope, &graph, &lock, root)?;
+    Some((scope, metadata, lock))
+}
+
+pub(super) fn scope(root: &Path, contained: bool, configuration: &[u8; 32]) -> Option<HashWriter> {
+    let (mut scope, metadata, lock) = generated(root, contained, configuration)?;
+    host_inputs(&mut scope, &metadata.graph(), &lock, root)?;
     Some(scope)
+}
+
+pub(super) fn attach(
+    root: &Path,
+    plan: &Mixed,
+    build: &mut terrane_rust_analysis::CargoBuild,
+    profile: &str,
+) -> std::io::Result<()> {
+    // Support dependencies can add host code and change feature selection.
+    // Never project the base graph's package partition onto a generated role.
+    if let Some((scope, metadata, lock)) = generated(root, true, &plan.configuration)
+        && let Some(libraries) = independent(&metadata.graph(), &lock)
+    {
+        plan.attach(build, &scope, profile, Some(&libraries))?;
+    }
+    Ok(())
 }
 
 fn has_target(package: &MetadataPackage, kind: &str) -> bool {

@@ -101,8 +101,8 @@ impl ProjectionOracle<'_> {
         let target = workspace.join("target");
         ensure_directory(&target).map_err(io_error("prepare projection target directory"))?;
         let local;
-        let directory = if let Some((_, path)) = &lease {
-            path
+        let directory = if let Some(build) = &lease {
+            &build.directory
         } else {
             // Standalone surveys and uncached compiler sessions still keep dependency
             // work, but must never clean a caller's configured build directory.
@@ -113,11 +113,7 @@ impl ProjectionOracle<'_> {
         let package = workspace_package(&workspace)?;
         clear_package(directory, &package)
             .map_err(io_error("clear interrupted projection probes"))?;
-        let mut command = cargo_command(
-            &workspace,
-            self.containment,
-            lease.as_ref().map(|(_, path)| path.as_path()),
-        )?;
+        let mut command = cargo_command(&workspace, self.containment, lease.as_ref())?;
         permit.configure(&mut command);
         command
             .env("CARGO_INCREMENTAL", "0")

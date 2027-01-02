@@ -12,12 +12,12 @@ use terrane_rust_analysis::cargo_graph::Metadata;
 use crate::cache_identity::LocalRustInputs;
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
 use crate::shared_cache;
-use crate::shared_cache::overlap::Placement;
+use crate::shared_cache::overlap::{Mixed, Placement};
 
 use super::cache_identity::{selected_target, stable_rustc_verbose};
 use super::cargo_workspace::fetch_offline;
 use super::future_probes::FutureProbes;
-use super::resolution_batch::{PreparedProjection, can_share_generated};
+use super::resolution_batch::{PreparedProjection, can_share_generated, portable_configuration};
 use super::storage;
 use super::{
     CargoExecution, CargoToolchain, DeclinedItem, ProjectedDependency, ProjectedKind, Projection,
@@ -265,16 +265,31 @@ fn resolve_dependencies(
         .is_some();
     let managed = demands.is_none() && shared_cache::active();
     let portable = (in_batch || managed) && can_share_generated(&metadata, &local_inputs);
-    let placement = if managed && portable {
+    let placement = if managed
+        && (portable
+            || (sandbox == super::Containment::Enforced && portable_configuration(&local_inputs)))
+    {
         let lock = fs::read_to_string(workspace.join("Cargo.lock"))
             .map_err(super::io_error("read native placement lock"))?;
-        Placement::registry(
-            &metadata,
-            &lock,
-            &local_inputs.configuration,
-            &target,
-            &rustc_verbose,
-        )
+        if portable {
+            Placement::registry(
+                &metadata,
+                &lock,
+                &local_inputs.configuration,
+                &target,
+                &rustc_verbose,
+            )
+        } else {
+            Mixed::new(
+                &metadata,
+                &lock,
+                &local_inputs.configuration,
+                &target,
+                &rustc_verbose,
+                &native_inputs,
+            )
+            .map(Placement::Mixed)
+        }
         .unwrap_or_default()
     } else {
         Placement::Exact

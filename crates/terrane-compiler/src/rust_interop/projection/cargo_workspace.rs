@@ -196,7 +196,7 @@ impl terrane_rust_analysis::ProbeBuildLease for Placement {
         &self,
         graph: &str,
         containment: Containment,
-    ) -> std::io::Result<Option<(fs::File, std::path::PathBuf)>> {
+    ) -> std::io::Result<Option<terrane_rust_analysis::CargoBuild>> {
         if !crate::shared_cache::active() {
             return Ok(None);
         }
@@ -207,13 +207,18 @@ impl terrane_rust_analysis::ProbeBuildLease for Placement {
         let target = terrane_rust_analysis::cargo_target_override()
             .or_else(|| std::env::var("CARGO_BUILD_TARGET").ok());
         hash.part(target.as_deref().unwrap_or_default().as_bytes());
-        let (entry, directory) = if let Some(build) = self.try_build(&hash)? {
-            build
-        } else {
-            hash.part(graph.as_bytes());
-            crate::shared_cache::native_build(hash.finish_hex())?
-        };
-        Ok(Some((entry.into_guard(), directory)))
+        if let Some(build) = self.try_build(&hash)? {
+            return Ok(Some(build));
+        }
+        let mut exact = hash.clone();
+        exact.part(graph.as_bytes());
+        let mut build = crate::shared_cache::native_build(exact.finish_hex())?;
+        if containment == Containment::Enforced
+            && let Self::Mixed(plan) = self
+        {
+            plan.attach(&mut build, &hash, "debug", None)?;
+        }
+        Ok(Some(build))
     }
 }
 
@@ -262,14 +267,25 @@ pub(super) fn run_cargo_in(
         {
             lease
         } else {
-            for file in ["Cargo.toml", "Cargo.lock"] {
-                hash.part(
-                    &std::fs::read(working_directory.join(file))
-                        .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
-                );
+            let mut exact = hash.clone();
+            if let Placement::Mixed(plan) = placement {
+                // Include mutable source fingerprints, not just relative patch paths.
+                exact.part(plan.native_inputs.as_bytes());
+            } else {
+                for file in ["Cargo.toml", "Cargo.lock"] {
+                    exact.part(
+                        &std::fs::read(working_directory.join(file))
+                            .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
+                    );
+                }
             }
-            crate::shared_cache::native_build(hash.finish_hex())
-                .map_err(io_error("prepare Rustdoc build directory"))?
+            let mut build = crate::shared_cache::native_build(exact.finish_hex())
+                .map_err(io_error("prepare Rustdoc build directory"))?;
+            if sandboxed && let Placement::Mixed(plan) = placement {
+                plan.attach(&mut build, &hash, "debug", None)
+                    .map_err(io_error("lease Rustdoc library directories"))?;
+            }
+            build
         };
         Some(lease)
     } else {
@@ -292,16 +308,16 @@ pub(super) fn run_cargo_in(
             "--bind",
         ]);
         command.arg(working_directory).arg(working_directory);
-        if let Some((_, build_dir)) = &build {
-            command.arg("--bind").arg(build_dir).arg(build_dir);
+        if let Some(build) = &build {
+            build.bind(&mut command);
         }
         command.args(["--", "cargo"]);
         command
     } else {
         Command::new("cargo")
     };
-    if let Some((_, build_dir)) = &build {
-        command.env("CARGO_BUILD_BUILD_DIR", build_dir);
+    if let Some(build) = &build {
+        command.env("CARGO_BUILD_BUILD_DIR", &build.directory);
     }
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {

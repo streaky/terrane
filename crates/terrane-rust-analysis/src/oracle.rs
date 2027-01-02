@@ -400,17 +400,60 @@ impl OracleCache {
     }
 }
 
+/// A graph-specific Cargo directory and any independent package directories
+/// it may use. Keep both leases until Cargo and its output readers finish.
+#[derive(Debug)]
+pub struct CargoBuild {
+    pub directory: PathBuf,
+    _guard: fs::File,
+    libraries: Option<LibraryMounts>,
+}
+
+#[derive(Debug)]
+struct LibraryMounts {
+    _guard: fs::File,
+    paths: Vec<(PathBuf, PathBuf)>,
+}
+
+impl CargoBuild {
+    #[must_use]
+    pub fn new(guard: fs::File, directory: PathBuf) -> Self {
+        Self {
+            directory,
+            _guard: guard,
+            libraries: None,
+        }
+    }
+
+    pub fn mount_libraries(&mut self, guard: fs::File, paths: Vec<(PathBuf, PathBuf)>) {
+        self.libraries = Some(LibraryMounts {
+            _guard: guard,
+            paths,
+        });
+    }
+
+    /// Add only the leased writable paths to the read-only host mount.
+    pub fn bind(&self, sandbox: &mut Command) {
+        sandbox
+            .arg("--bind")
+            .arg(&self.directory)
+            .arg(&self.directory);
+        if let Some(libraries) = &self.libraries {
+            for (source, destination) in &libraries.paths {
+                sandbox.arg("--bind").arg(source).arg(destination);
+            }
+        }
+    }
+}
+
 /// Acquires a private, exclusive Cargo build directory for a batch of misses.
-/// The returned file keeps the directory leased until evidence has been consumed
+/// The returned guards keep the directories leased until evidence has been consumed
 /// and the generated package has been removed. `None` selects workspace-local storage.
 pub trait ProbeBuildLease: std::fmt::Debug + Sync {
     /// # Errors
     /// Reports failures opening or exclusively locking the selected directory.
-    fn acquire(
-        &self,
-        graph: &str,
-        containment: Containment,
-    ) -> std::io::Result<Option<(fs::File, PathBuf)>>;
+    fn acquire(&self, graph: &str, containment: Containment)
+    -> std::io::Result<Option<CargoBuild>>;
 }
 /// Acquires the answer slot for a workspace and proof role, if managed.
 pub type ProofLease = fn(&Path, &str) -> std::io::Result<Option<(fs::File, PathBuf)>>;
@@ -1274,7 +1317,7 @@ pub(crate) fn cargo_output(
 fn cargo_command(
     directory: &Path,
     containment: Containment,
-    build: Option<&Path>,
+    build: Option<&CargoBuild>,
 ) -> Result<Command, ProjectionError> {
     let sandboxed = containment == Containment::Enforced;
     let canonical = sandboxed
@@ -1299,8 +1342,8 @@ fn cargo_command(
             "--bind",
         ]);
         command.arg(working_directory).arg(working_directory);
-        if let Some(directory) = build {
-            command.arg("--bind").arg(directory).arg(directory);
+        if let Some(build) = build {
+            build.bind(&mut command);
         }
         command.args(["--", "cargo"]);
         command

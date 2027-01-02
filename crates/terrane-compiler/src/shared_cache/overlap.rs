@@ -1,12 +1,16 @@
 //! Placement only. Cargo owns the directory and validates each actual host/target
 //! unit. Neither the roster nor a matching unit is a successful compilation.
+mod mixed;
+
+pub(crate) use mixed::{Mixed, independent};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use terrane_rust_analysis::CargoBuild;
 use terrane_rust_analysis::cargo_graph::{Graph, Metadata};
 
 use super::{Access, Entry, Kind};
@@ -29,6 +33,7 @@ pub(crate) enum Placement {
         platform: String,
         packages: Packages,
     },
+    Mixed(Mixed),
 }
 
 /// Index frozen checksums by Cargo's *opaque* metadata IDs. A package name
@@ -106,7 +111,7 @@ impl Placement {
         })
     }
 
-    pub(crate) fn try_build(&self, prefix: &HashWriter) -> io::Result<Option<(Entry, PathBuf)>> {
+    pub(crate) fn try_build(&self, prefix: &HashWriter) -> io::Result<Option<CargoBuild>> {
         if let Self::Registry {
             configuration,
             platform,
@@ -122,8 +127,7 @@ impl Placement {
             // workspace. Cargo tracks flags and declared environment inputs;
             // a new shell or timing file must not duplicate every dependency.
             if let Some(entry) = select(&scope.finish_hex(), packages)? {
-                let path = entry.build_directory()?;
-                return Ok(Some((entry, path)));
+                return entry.into_build().map(Some);
             }
         }
         Ok(None)

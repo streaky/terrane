@@ -980,7 +980,7 @@ fn prepare_artifact(
             artifact_publication::publish(
                 &built.with_extension("dll.lib"),
                 &artifact.with_extension("dll.lib"),
-                &outputs.intermediates,
+                &outputs.intermediates.directory,
                 profile_directory,
                 role.cargo_name(),
             )
@@ -991,7 +991,7 @@ fn prepare_artifact(
         artifact_publication::publish(
             &built,
             &artifact,
-            &outputs.intermediates,
+            &outputs.intermediates.directory,
             profile_directory,
             role.cargo_name(),
         )
@@ -1160,8 +1160,12 @@ fn run_cargo(
     profile: CargoProfile,
 ) -> Result<terrane_compiler::native_build::NativeOutputs, CliFailure> {
     let rustflags = std::env::var_os("RUSTFLAGS").unwrap_or_default();
-    let (mut cargo, outputs) =
-        terrane_compiler::native_build::prepare_cargo_command(crate_dir, compilation, role)?;
+    let (mut cargo, outputs) = terrane_compiler::native_build::prepare_cargo_command(
+        crate_dir,
+        compilation,
+        role,
+        profile.directory(),
+    )?;
     cargo.args([
         command,
         "--quiet",

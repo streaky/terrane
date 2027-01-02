@@ -1103,7 +1103,8 @@ fn standalone_test_tier_preserves_authored_rust_at_runtime() {
         },
     )
     .unwrap();
-    let (mut cargo, outputs) = prepare_cargo_command(&crate_dir, &compilation, role).unwrap();
+    let (mut cargo, outputs) =
+        prepare_cargo_command(&crate_dir, &compilation, role, "debug").unwrap();
     let built = cargo
         .args(["build", "--offline", "--quiet"])
         .output()

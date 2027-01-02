@@ -82,7 +82,7 @@ fn build_path(workspace: &Path, policy: Containment) -> PathBuf {
         .acquire(&native_inputs(workspace), policy)
         .unwrap()
         .unwrap()
-        .1
+        .directory
 }
 
 fn check_clean(directory: &Path) {
@@ -351,7 +351,8 @@ fn overlap_inputs() {
     let first = placement(&a, &host, &compiler, &config);
     let other = placement(&b, &host, &compiler, &config);
     crate::with_compilation_cache(|| {
-        let path = |policy: &Placement, tier| policy.acquire("exact", tier).unwrap().unwrap().1;
+        let path =
+            |policy: &Placement, tier| policy.acquire("exact", tier).unwrap().unwrap().directory;
         let lane = |policy: &Placement| path(policy, Containment::Unavailable);
         let shared = lane(&first);
         assert_eq!(shared, lane(&other));
@@ -374,6 +375,92 @@ fn overlap_inputs() {
     race((&a, &first, "bool"), (&b, &other, "other::Bytes"));
 }
 
+#[test]
+fn mixed_leases() {
+    if crate::private_cache::run() || containment() != Containment::Enforced {
+        return;
+    }
+    let [a, b] = pair();
+    let witness = a.parent().unwrap().join("witness");
+    fs::write(
+        witness.join("build.rs"),
+        r#"fn main() {
+        println!("cargo:rustc-check-cfg=cfg(script_copy)");
+        if std::env::var_os("CARGO_FEATURE_COPY").is_some() {
+            println!("cargo:rustc-cfg=script_copy");
+        }
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        witness.join("src/lib.rs"),
+        "#[cfg_attr(script_copy, derive(Clone, Copy))] pub struct Value;",
+    )
+    .unwrap();
+    let plan = |root: &Path, features| {
+        manifest(root, features);
+        let path = root.join("Cargo.toml");
+        let contents = fs::read_to_string(&path).unwrap();
+        fs::write(
+            path,
+            format!("{contents}\n[dependencies.bytes]\nversion='=1.12.1'\n"),
+        )
+        .unwrap();
+        super::fetch_offline(root, root).unwrap();
+        let graph = resolved_dependency_metadata(root).unwrap();
+        let rustc = stable_rustc_verbose().unwrap();
+        Placement::Mixed(
+            crate::shared_cache::overlap::Mixed::new(
+                &graph,
+                &fs::read_to_string(root.join("Cargo.lock")).unwrap(),
+                &crate::cache_identity::cargo_configuration(root).unwrap(),
+                &selected_target(root, &rustc).unwrap(),
+                &rustc,
+                &native_inputs(root),
+            )
+            .unwrap(),
+        )
+    };
+    let first = plan(&a, "'copy'");
+    let second = plan(&b, "");
+    let policy = Containment::Enforced;
+    race(
+        (&a, &first, "witness::Value"),
+        (&b, &second, "witness::Value"),
+    );
+    crate::with_compilation_cache(|| {
+        let inputs = native_inputs(&b);
+        let oracle = oracle(&b, policy).with_build_lease(&inputs, &second);
+        let directory = second.acquire(&inputs, policy).unwrap().unwrap().directory;
+        check_interrupted_batch(&b, &oracle, &directory);
+        let cache = crate::shared_cache::location()
+            .unwrap()
+            .join("terrane-v1/native");
+        let shared = fs::read_dir(&cache)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.join("inputs.json").is_file())
+            .unwrap();
+        fs::write(shared.join("inputs.json"), "{truncated").unwrap();
+        let answer = oracle.prove_bounds(&[copy("witness::Value")]).unwrap();
+        assert_eq!(answer.evidence[0].answer, ProbeAnswer::No);
+        assert_eq!(
+            fs::read_to_string(shared.join("inputs.json")).unwrap(),
+            "{truncated"
+        );
+        maintain(Maintenance::Clean).unwrap();
+        assert!(!shared.exists());
+        assert_eq!(
+            oracle
+                .prove_bounds(&[copy("witness::Value")])
+                .unwrap()
+                .evidence[0]
+                .answer,
+            ProbeAnswer::No
+        );
+    });
+}
+
 fn race(a: (&Path, &Placement, &str), b: (&Path, &Placement, &str)) {
     let policy = containment();
     let prove = |(workspace, placement, ty): (&Path, &Placement, &str)| {
@@ -387,7 +474,11 @@ fn race(a: (&Path, &Placement, &str), b: (&Path, &Placement, &str)) {
             policy,
         )
         .with_build_lease(inputs, &lane)
-        .with_proof_lease(collect_during_check)
+        .with_proof_lease(if matches!(placement, Placement::Mixed(_)) {
+            collect_during_check::<4>
+        } else {
+            collect_during_check::<2>
+        })
         .prove_bounds(&[copy(ty)])
     };
     std::thread::scope(|scope| {
@@ -409,19 +500,19 @@ fn race(a: (&Path, &Placement, &str), b: (&Path, &Placement, &str)) {
 }
 
 #[derive(Debug)]
-struct ReservedLane(Mutex<Option<(fs::File, PathBuf)>>);
+struct ReservedLane(Mutex<Option<terrane_rust_analysis::CargoBuild>>);
 
 impl ProbeBuildLease for ReservedLane {
     fn acquire(
         &self,
         _graph: &str,
         _policy: Containment,
-    ) -> std::io::Result<Option<(fs::File, PathBuf)>> {
+    ) -> std::io::Result<Option<terrane_rust_analysis::CargoBuild>> {
         Ok(self.0.lock().unwrap().take())
     }
 }
 
-fn collect_during_check(
+fn collect_during_check<const NATIVE: u64>(
     workspace: &Path,
     filename: &str,
 ) -> std::io::Result<Option<(fs::File, PathBuf)>> {
@@ -434,9 +525,9 @@ fn collect_during_check(
     BOTH.wait();
     if let Some(report) = collected {
         let report = report.unwrap();
-        assert_eq!(report.busy, 4);
+        assert_eq!(report.busy, 2 + NATIVE);
         assert_eq!(report.usage["proofs"].0, 2);
-        assert_eq!(report.usage["native"].0, 2);
+        assert_eq!(report.usage["native"].0, NATIVE);
         assert_eq!(report.removed, 0);
     }
     lease

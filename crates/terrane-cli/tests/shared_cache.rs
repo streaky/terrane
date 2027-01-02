@@ -593,6 +593,97 @@ fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
     assert_eq!(native(), native_stamps);
 }
 
+#[cfg(unix)]
+#[test]
+fn mixed_graph_reuses_bytes_and_refreshes_host_inputs() {
+    // Rustdoc's sandbox must be able to see the projects and isolated home.
+    let exe = std::env::current_exe().unwrap();
+    let fixture = Fixture::under(exe.parent().unwrap());
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mixed-native");
+    let [a, b] = ["first", "second"].map(|name| {
+        let root = fixture.0.join(name);
+        fixture::copy_project(&source, &root);
+        root
+    });
+    let build_input =
+        |root: &Path| root.join("fixture-registry/terrane-mixed-witness-0.1.0/build-input.txt");
+    let macro_source =
+        |root: &Path| root.join("fixture-registry/terrane-mixed-macro-0.1.0/src/lib.rs");
+    let set_macro = |root: &Path, from: &str, to: &str| {
+        let path = macro_source(root);
+        let source = fs::read_to_string(&path).unwrap();
+        assert!(source.contains(from));
+        fs::write(path, source.replace(from, to)).unwrap();
+    };
+    fs::write(build_input(&b), "12\n").unwrap();
+    set_macro(&b, "{ 21 }", "{ 22 }");
+
+    let invoke = |command: &str, root: &Path| {
+        success(
+            fixture
+                .command()
+                .env("CARGO_NET_OFFLINE", "true")
+                .env_remove("TERRANE_COVERAGE_DIR")
+                .arg(command)
+                .arg(root)
+                .output()
+                .unwrap(),
+        )
+    };
+    let native = || {
+        cache_stamps(&fixture.0.join("store/terrane-v1/native"), &|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with("libbytes")
+                && matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("rlib" | "rmeta")
+                )
+        })
+    };
+
+    invoke("check", &a);
+    let checked_bytes = native();
+    assert!(
+        checked_bytes
+            .iter()
+            .any(|stamp| stamp.0.extension().is_some_and(|ext| ext == "rmeta")),
+        "{checked_bytes:?}"
+    );
+    assert_eq!(invoke("run", &a), "true\n11\n21\n");
+    let bytes = native();
+    assert!(
+        checked_bytes.iter().all(|stamp| bytes.contains(stamp)),
+        "check artifacts changed during run: {checked_bytes:?} vs {bytes:?}"
+    );
+    for extension in ["rlib", "rmeta"] {
+        assert!(
+            bytes
+                .iter()
+                .any(|stamp| stamp.0.extension().unwrap() == extension),
+            "{bytes:?}"
+        );
+    }
+    invoke("check", &b);
+    assert_eq!(native(), bytes);
+    assert_eq!(invoke("run", &b), "true\n12\n22\n");
+    assert_eq!(native(), bytes);
+
+    // Same-version edits independently affect the generated program, while
+    // the unrelated registry library remains reusable.
+    fs::write(build_input(&b), "13\n").unwrap();
+    assert_eq!(invoke("run", &b), "true\n13\n22\n");
+    set_macro(&b, "{ 22 }", "{ 23 }");
+    assert_eq!(invoke("run", &b), "true\n13\n23\n");
+    assert_eq!(invoke("run", &a), "true\n11\n21\n");
+    assert_eq!(native(), bytes);
+
+    // Discard the published application so the offline replay goes through
+    // Cargo again rather than merely executing the previous binary.
+    fs::remove_dir_all(b.join(".trn/build/application/artifacts")).unwrap();
+    assert_eq!(invoke("run", &b), "true\n13\n23\n");
+    assert_eq!(native(), bytes);
+}
+
 #[test]
 fn known_proofs_survive_native_cache_collection() {
     // Rustdoc masks host /tmp. Keep the isolated home and patch visible to it.
