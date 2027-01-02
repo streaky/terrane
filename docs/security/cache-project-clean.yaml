@@ -48,7 +48,7 @@ security:
       detail: Confined opens, ownership, locks, final identity checks and single-file unlink.
     - path: crates/terrane-compiler/src/shared_cache/project/ownership.rs
       role: enforcement
-      detail: Generated workspaces, hash-named dependency records, protected outputs and proof of independent executable publication.
+      detail: Generated workspace checks, exact legacy role fingerprints, hash-named dependency records, protected outputs and proof of independent executable publication.
     - path: crates/terrane-compiler/src/shared_cache/project/legacy.rs
       role: enforcement
       detail: Checksummed snapshot and Cargo layout recognizers with boundary witnesses.
@@ -60,7 +60,7 @@ security:
       detail: Generated role names, workspace locks and manifest layouts.
     - path: crates/terrane-cli/tests/shared_cache.rs
       role: evidence
-      detail: Isolated CLI checks of symlink refusal, record shape and identity, scope, preview, busy files, preservation, repeat cleanup and offline use.
+      detail: Isolated CLI checks of symlink refusal, record shape and identity, role ownership, preview, busy files, preservation of published outputs and active fingerprints, repeat cleanup and offline use.
 provenance:
   specification: []
   conformance: []

@@ -82,7 +82,7 @@ fn run_project(clean: bool, arguments: &[OsString]) -> Result<ExitCode, CliFailu
             show_group(reason, selection);
         }
         println!(
-            "kept current outputs, generated workspaces, history, locks, offline sources and shared storage"
+            "kept published outputs, generated workspaces, history, locks, offline sources and shared storage"
         );
     } else {
         show_info(&report);
@@ -117,7 +117,7 @@ fn show_group(reason: &str, group: &Group) {
 
 fn show_info(report: &Report) {
     for (class, name) in [
-        (Category::Deliverable, "current deliverables"),
+        (Category::Deliverable, "published artifacts"),
         (Category::Rebuildable, "rebuildable local work"),
         (Category::Protected, "protected local data"),
         (Category::Legacy, "recognized legacy data"),

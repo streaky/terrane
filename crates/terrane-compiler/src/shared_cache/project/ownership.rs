@@ -177,17 +177,25 @@ fn build(root: &File, path: &Path, name: &str, rest: &str) -> Class {
             .strip_prefix(role.cargo_name())
             .is_some_and(|ext| matches!(ext, ".so" | ".dylib" | ".dll" | ".dll.lib" | ".rlib")))
     {
-        return (Category::Deliverable, "published artifacts");
+        return (
+            Category::Deliverable,
+            "profile binaries, libraries and debug metadata",
+        );
+    }
+    // The old CLI wrote one lowercase SHA-256 digest, without a newline, at
+    // the role root. As for other build candidates, confirmed() checks both
+    // workspace manifests before selection. Sysroot markers are unrelated.
+    if rest == ".artifact-identity"
+        && let Ok(Some(digest)) = files::regular(root, path).and_then(|f| files::text(f, 64))
+        && legacy::hex(&digest, 64)
+    {
+        return (Category::Legacy, "obsolete role fingerprint");
     }
     if rest.starts_with("src/")
         || rest.starts_with("support/")
         || matches!(
             rest,
-            "Cargo.toml"
-                | "rust-toolchain.toml"
-                | "terrane-build.toml"
-                | ".artifact-identity"
-                | "artifacts/check-success"
+            "Cargo.toml" | "rust-toolchain.toml" | "terrane-build.toml" | "artifacts/check-success"
         )
         || rest.ends_with(".terrane-identity")
     {

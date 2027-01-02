@@ -744,7 +744,7 @@ fn project_cleanup_is_selective_and_repeatable_offline() {
     marker.set_modified(SystemTime::UNIX_EPOCH).unwrap();
     let info = fixture.project(&root.join("package.toml"), &["info", "--project"]);
     for expected in [
-        "current deliverables: 1 file,",
+        "\npublished artifacts: 1 file,",
         "rebuildable local work:",
         "recognized legacy data: 2 files",
         "unclassified files: 1 file,",
@@ -774,7 +774,8 @@ fn project_cleanup_is_selective_and_repeatable_offline() {
     assert!(
         preview.contains("would remove 2 files")
             && preview.contains("obsolete compiler snapshot")
-            && preview.contains("duplicate staged Cargo executable"),
+            && preview.contains("duplicate staged Cargo executable")
+            && preview.contains("kept published outputs"),
         "{preview}"
     );
     assert!(staged.is_file() && snapshot.is_file());
@@ -884,6 +885,66 @@ fn legacy_workspace(old: &Path) -> PathBuf {
     .unwrap();
     fs::write(old.join("Cargo.lock"), "version = 4\n").unwrap();
     source
+}
+
+#[test]
+fn project_cleanup_requires_exact_fingerprints_in_generated_roles() {
+    let fixture = Fixture::new();
+    let root = fixture.app("identities", 7);
+    let role = root.join(".trn/build/test-unit");
+    let marker = role.join(".artifact-identity");
+    let digest = "ab12".repeat(16);
+    let clean = || fixture.project(&root, &["clean", "--project"]);
+
+    // A generated manifest for a different role does not establish ownership.
+    legacy_workspace(&role);
+    fs::write(&marker, &digest).unwrap();
+    assert!(clean().contains("removed 0 files"));
+    assert_eq!(fs::read_to_string(&marker).unwrap(), digest);
+    fs::write(
+        role.join("Cargo.toml"),
+        "[package]\nname = \"terrane_program_test_unit\"\nversion = \"0.0.0\"\n",
+    )
+    .unwrap();
+    for invalid in [
+        digest[..63].to_owned(),
+        "z".repeat(64),
+        digest.to_uppercase(),
+        format!("{digest}\n"),
+    ] {
+        fs::write(&marker, &invalid).unwrap();
+        assert!(clean().contains("removed 0 files"));
+        assert_eq!(fs::read_to_string(&marker).unwrap(), invalid);
+    }
+
+    let keep = [
+        role.join("artifacts/check-success"),
+        role.join("artifacts/debug/terrane_program.terrane-identity"),
+        root.join(".trn/dependencies/rust-survey/sysroot/core/host/.artifact-identity"),
+    ];
+    for path in &keep {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, &digest).unwrap();
+    }
+    fs::write(&marker, &digest).unwrap();
+    let info = fixture.project(&root, &["info", "--project"]);
+    assert!(
+        info.contains("obsolete role fingerprint: 1 file,"),
+        "{info}"
+    );
+    let held = File::open(&marker).unwrap();
+    held.lock_shared().unwrap();
+    assert!(clean().contains("skipped 1: busy file or workspace"));
+    drop(held);
+    let preview = fixture.project(&root, &["clean", "--project", "--dry-run"]);
+    assert!(preview.contains("would remove 1 file,"), "{preview}");
+    assert!(marker.is_file());
+    assert_eq!(preview.replacen("would remove", "removed", 1), clean());
+    assert!(!marker.exists());
+    assert!(clean().contains("removed 0 files"));
+    for path in keep {
+        assert_eq!(fs::read_to_string(path).unwrap(), digest);
+    }
 }
 
 #[test]
