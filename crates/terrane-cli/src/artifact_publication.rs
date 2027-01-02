@@ -4,6 +4,7 @@ use std::os::unix::fs::{DirEntryExt as _, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const STAGE_PREFIX: &str = ".terrane-publishing-";
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 struct Temporary(PathBuf);
@@ -14,10 +15,46 @@ impl Drop for Temporary {
     }
 }
 
+// Generated role directories reserve canonical Terrane stage names. The role
+// lock excludes other publishers; do not follow links or remove linked files.
+pub(super) fn prepare_directory(parent: &Path) -> io::Result<()> {
+    fs::create_dir_all(parent)?;
+    // Role paths start at the canonical project root. Never sweep a
+    // redirected artifact directory, even if its files have reserved names.
+    if parent.canonicalize()? != parent {
+        return Ok(());
+    }
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(suffix) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(STAGE_PREFIX))
+        else {
+            continue;
+        };
+        let Some((pid, serial)) = suffix.split_once('-') else {
+            continue;
+        };
+        if pid.starts_with(['+', '0'])
+            || pid.parse::<u32>().is_err()
+            || (serial != "0" && serial.starts_with(['+', '0']))
+            || serial.parse::<u64>().is_err()
+        {
+            continue;
+        }
+        let metadata = entry.metadata()?;
+        if metadata.file_type().is_file() && metadata.nlink() == 1 {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 fn temporary(parent: &Path) -> io::Result<(Temporary, fs::File)> {
     loop {
         let name = format!(
-            ".terrane-publishing-{}-{}",
+            "{STAGE_PREFIX}{}-{}",
             std::process::id(),
             NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
         );
@@ -91,7 +128,7 @@ pub(crate) fn publish(
     package: &str,
 ) -> io::Result<()> {
     let parent = destination.parent().expect("artifact has a parent");
-    fs::create_dir_all(parent)?;
+    prepare_directory(parent)?;
     let source = fs::symlink_metadata(built)?;
     if !source.file_type().is_file() {
         return Err(io::Error::new(
@@ -184,9 +221,53 @@ mod tests {
         let public = root.join("public/program");
         fs::create_dir_all(&public).unwrap();
         fs::write(&built, b"new").unwrap();
+        let alias = root.join("unproven-alias");
+        fs::hard_link(&built, &alias).unwrap();
         assert!(publish(&built, &public, &root, "debug", "program").is_err());
         assert_eq!(fs::read(&built).unwrap(), b"new");
+        assert_eq!(fs::read(&alias).unwrap(), b"new");
         assert_eq!(fs::read_dir(public.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_stages_preserve_unrelated_objects() {
+        let root = directory();
+        let parent = root.join("public");
+        fs::create_dir(&parent).unwrap();
+        let stale = parent.join(".terrane-publishing-123-456");
+        fs::write(&stale, b"interrupted").unwrap();
+        let unrelated = parent.join(".terrane-publishing-0123-456");
+        fs::write(&unrelated, b"unrelated").unwrap();
+        let zero_pid = parent.join(".terrane-publishing-0-1");
+        fs::write(&zero_pid, b"not a pid").unwrap();
+        let linked = parent.join(".terrane-publishing-123-457");
+        fs::write(&linked, b"linked").unwrap();
+        fs::hard_link(&linked, root.join("other-link")).unwrap();
+        let symlink = parent.join(".terrane-publishing-123-458");
+        std::os::unix::fs::symlink(&unrelated, &symlink).unwrap();
+        let directory = parent.join(".terrane-publishing-123-459");
+        fs::create_dir(&directory).unwrap();
+        let built = root.join("program");
+        fs::write(&built, b"new").unwrap();
+        publish(&built, &parent.join("program"), &root, "debug", "program").unwrap();
+        assert!(!stale.exists());
+        assert_eq!(fs::read(&unrelated).unwrap(), b"unrelated");
+        assert!(zero_pid.is_file());
+        assert_eq!(fs::read(&linked).unwrap(), b"linked");
+        assert!(
+            fs::symlink_metadata(&symlink)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(directory.is_dir());
+        assert_eq!(fs::read(parent.join("program")).unwrap(), b"new");
+        let redirected = root.join("elsewhere");
+        std::os::unix::fs::symlink(&parent, &redirected).unwrap();
+        fs::write(&stale, b"not our stage").unwrap();
+        prepare_directory(&redirected).unwrap();
+        assert_eq!(fs::read(stale).unwrap(), b"not our stage");
         fs::remove_dir_all(root).unwrap();
     }
 

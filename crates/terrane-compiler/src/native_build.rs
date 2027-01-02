@@ -524,14 +524,13 @@ fn intermediate_directory(
             }
         }
     }
-    let mut build = crate::shared_cache::native_build(identity.finish_hex())?;
     if contained
         && let (Some(crate::shared_cache::overlap::Placement::Mixed(plan)), Some(profile)) =
             (placement, profile)
     {
-        overlap::attach(root, plan, &mut build, profile, verified)?;
+        return overlap::mixed_build(root, plan, identity.finish_hex(), profile, verified);
     }
-    Ok(build)
+    crate::shared_cache::native_build(identity.finish_hex())
 }
 
 /// Cargo's two output trees are writable only while the lane is leased.

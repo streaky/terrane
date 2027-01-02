@@ -818,7 +818,8 @@ fn artifact_identity(
         Ok(())
     }
     let mut hash = Sha256::new();
-    hash.update(b"terrane-native-artifact-v7\0");
+    // Even a dependency-free inline Rust block can use compile-time env!.
+    hash.update(b"terrane-native-artifact-v8\0");
     hash.update(terrane_compiler::VERSION.as_bytes());
     if let Some(identity) = dependency_identity {
         hash.update(b"native-dependency-inputs\0");
@@ -933,9 +934,12 @@ fn prepare_artifact(
             )?;
             let checked_identity =
                 artifact_identity(crate_dir, containment, artifact_kind, dependency_identity)?;
-            fs::create_dir_all(stamp.parent().expect("artifact stamp has a parent")).map_err(
-                |error| CliFailure::backend(format!("cannot create artifact cache: {error}")),
-            )?;
+            artifact_publication::prepare_directory(
+                stamp.parent().expect("artifact stamp has a parent"),
+            )
+            .map_err(|error| {
+                CliFailure::backend(format!("cannot create artifact cache: {error}"))
+            })?;
             record_artifact_identity(&stamp, &checked_identity)?;
         }
         return Ok(None);

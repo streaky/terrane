@@ -396,6 +396,7 @@ fn mixed_plan(root: &Path, features: &str) -> Placement {
             &selected_target(&config, &rustc).unwrap(),
             &rustc,
             &native_inputs(root),
+            false,
         )
         .unwrap(),
     )
@@ -500,6 +501,63 @@ fn closed_bounds() {
         fs::remove_file(switch).unwrap();
         assert!(second.prove_bounds(&questions[1..2]).is_err());
         assert!(!b.join("src/bin").exists());
+    });
+}
+
+#[test]
+fn bound_lane_handoff() {
+    // Release the primary as soon as we have the overflow lane. A second
+    // acquisition would pick the primary again. No sleep or second job needed.
+    #[derive(Debug)]
+    struct Handoff(Mutex<Option<terrane_rust_analysis::CargoBuild>>);
+    impl ProbeBuildLease for Handoff {
+        fn shared_bounds(
+            &self,
+            graph: &str,
+            role: &str,
+        ) -> Option<Box<dyn terrane_rust_analysis::BoundStore>> {
+            super::bounds::lease(graph, role)
+        }
+
+        fn acquire(
+            &self,
+            graph: &str,
+            policy: Containment,
+        ) -> std::io::Result<Option<terrane_rust_analysis::CargoBuild>> {
+            let lane = Placement::Exact.acquire(graph, policy)?;
+            if let Some(primary) = self.0.lock().unwrap().take() {
+                assert_ne!(lane.as_ref().unwrap().directory, primary.directory);
+            }
+            Ok(lane)
+        }
+    }
+    if crate::private_cache::run() || containment() != Containment::Enforced {
+        return;
+    }
+    let [a, b] = pair();
+    let witness = a.parent().unwrap().join("witness");
+    fs::write(witness.join("build.rs"), "fn main() {}").unwrap();
+    fs::write(
+        witness.join("src/lib.rs"),
+        r#"pub struct Value; pub const LANE: &str = env!("OUT_DIR");"#,
+    )
+    .unwrap();
+    let inputs = native_inputs(&a);
+    assert_eq!(inputs, native_inputs(&b));
+    let policy = Containment::Enforced;
+    let handoff = Handoff(Mutex::new(None));
+    let questions = [copy("bool"), copy("witness::Value")];
+    crate::with_compilation_cache(|| {
+        let first = oracle(&a, policy).with_build_lease(&inputs, &handoff);
+        let saved = first.prove_bounds(&questions[1..]).unwrap();
+        assert_eq!(saved.evidence[0].answer, ProbeAnswer::No);
+        *handoff.0.lock().unwrap() = Placement::Exact.acquire(&inputs, policy).unwrap();
+        let second = oracle(&b, policy).with_build_lease(&inputs, &handoff);
+        let report = second.prove_bounds(&questions).unwrap();
+        assert!(handoff.0.lock().unwrap().is_none());
+        assert_eq!(report.compiled_probe_count, 2);
+        assert_eq!(report.evidence[0].answer, ProbeAnswer::Yes);
+        assert_eq!(report.evidence[1], saved.evidence[0]);
     });
 }
 

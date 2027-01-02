@@ -165,17 +165,17 @@ fn build(root: &File, path: &Path, name: &str, rest: &str) -> Class {
         .and_then(|s| s.split_once('/'))
         && profile(profile_name)
         && !file.contains('/')
-        && (matches!(
-            file,
-            "terrane_program"
-                | "terrane_program.exe"
-                | "terrane_program.terrane-debug.json"
-                | "terrane_program.exe.terrane-debug.json"
-        ) || file
-            .strip_prefix("lib")
-            .unwrap_or(file)
-            .strip_prefix(role.cargo_name())
-            .is_some_and(|ext| matches!(ext, ".so" | ".dylib" | ".dll" | ".dll.lib" | ".rlib")))
+        && {
+            let artifact = file.strip_suffix(".terrane-debug.json").unwrap_or(file);
+            matches!(
+                artifact,
+                "terrane_program" | "terrane_program.exe" | "libterrane_program.rlib"
+            ) || artifact
+                .strip_prefix("lib")
+                .unwrap_or(artifact)
+                .strip_prefix(role.cargo_name())
+                .is_some_and(|ext| matches!(ext, ".so" | ".dylib" | ".dll" | ".dll.lib" | ".rlib"))
+        }
     {
         return (
             Category::Deliverable,
@@ -195,7 +195,12 @@ fn build(root: &File, path: &Path, name: &str, rest: &str) -> Class {
         || rest.starts_with("support/")
         || matches!(
             rest,
-            "Cargo.toml" | "rust-toolchain.toml" | "terrane-build.toml" | "artifacts/check-success"
+            "Cargo.toml"
+                | "rust-toolchain.toml"
+                | "terrane-build.toml"
+                | "artifacts/check-success"
+                | "terrane-debug.json"
+                | "terrane-debug-disassembly-v2.json"
         )
         || rest.ends_with(".terrane-identity")
     {
@@ -385,7 +390,8 @@ fn dependencies(root: &File, path: &Path, rest: &str) -> io::Result<Class> {
         | "Cargo.toml"
         | "src/lib.rs"
         | "local-source-identity"
-        | "target/.rustc_info.json" => (
+        | "target/.rustc_info.json"
+        | "target/rustdoc-57/.rustc_info.json" => (
             Category::Rebuildable,
             "dependency workspace and projection reference",
         ),
@@ -444,3 +450,102 @@ pub(super) fn classify(root: &File, path: &Path) -> io::Result<Class> {
     })
 }
 //# SECURITY-END [cache.project-clean]
+
+#[cfg(test)]
+mod tests {
+    use super::{Category, classify};
+    use crate::shared_cache::project::{Action, Inodes, Inventory, Report};
+    use std::fs::{self, File};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn current_outputs_survive_clean() {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "terrane-project-outputs-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(directory.join(".trn")).unwrap();
+        let project = File::open(&directory).unwrap();
+        let storage = directory.join(".trn");
+        let root = File::open(&storage).unwrap();
+        let cases = [
+            (
+                "dependencies/target/rustdoc-57/.rustc_info.json",
+                Category::Rebuildable,
+            ),
+            (
+                "build/application/artifacts/debug/libterrane_program.rlib",
+                Category::Deliverable,
+            ),
+            (
+                "build/application/artifacts/debug/libterrane_program.rlib.terrane-debug.json",
+                Category::Deliverable,
+            ),
+            (
+                "build/application/artifacts/debug/libterrane_program_application.so.terrane-debug.json",
+                Category::Deliverable,
+            ),
+            (
+                "build/application/terrane-debug.json",
+                Category::Rebuildable,
+            ),
+            (
+                "build/application/terrane-debug-disassembly-v2.json",
+                Category::Rebuildable,
+            ),
+            (
+                "dependencies/target/rustdoc-58/.rustc_info.json",
+                Category::Unclassified,
+            ),
+            (
+                "dependencies/target/rustdoc-57/doc/.rustc_info.json",
+                Category::Unclassified,
+            ),
+            (
+                "build/application/artifacts/debug/libother.rlib.terrane-debug.json",
+                Category::Unclassified,
+            ),
+            (
+                "build/application/terrane-debug-notes.json",
+                Category::Unclassified,
+            ),
+        ];
+        for (name, category) in cases {
+            let path = storage.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"retain").unwrap();
+            assert_eq!(
+                classify(&root, Path::new(name)).unwrap().0,
+                category,
+                "{name}"
+            );
+        }
+        let inventory = |action| {
+            let mut report = Report::default();
+            Inventory {
+                action,
+                project: &project,
+                root: &root,
+                managed: None,
+                inodes: &mut Inodes::default(),
+                report: &mut report,
+            }
+            .visit(&root, &mut PathBuf::new(), None, 0)
+            .unwrap();
+            report
+        };
+        let info = inventory(Action::Info);
+        assert_eq!(info.local[&Category::Rebuildable].files, 3);
+        assert_eq!(info.local[&Category::Deliverable].files, 3);
+        assert_eq!(info.local[&Category::Unclassified].files, 4);
+        let report = inventory(Action::Clean);
+        assert_eq!(report.selected.files, 0);
+        for (name, _) in cases {
+            assert_eq!(fs::read(storage.join(name)).unwrap(), b"retain", "{name}");
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

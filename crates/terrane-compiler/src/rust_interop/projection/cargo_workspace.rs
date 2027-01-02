@@ -15,8 +15,6 @@ use super::{
 pub(super) use crate::native_hydration::DEPENDENCY_LOCK_FILE;
 use crate::shared_cache::overlap::Placement;
 
-pub(super) const TIMING_FILE: &str = "TERRANE_TEST_TIMING_FILE";
-
 /// Cargo can turn an index read error into "no matching package" in frozen
 /// mode. Keep the error visible without changing the effective build
 /// environment (and hence the Rustdoc cache key) when timing is enabled.
@@ -229,13 +227,14 @@ impl terrane_rust_analysis::ProbeBuildLease for Placement {
         }
         let mut exact = hash.clone();
         exact.part(graph.as_bytes());
-        let mut build = crate::shared_cache::native_build(exact.finish_hex())?;
         if containment == Containment::Enforced
             && let Self::Mixed(plan) = self
         {
-            plan.attach(&mut build, &hash, "debug", None)?;
+            return plan
+                .build(&hash, "debug", exact.finish_hex(), None)
+                .map(Some);
         }
-        Ok(Some(build))
+        crate::shared_cache::native_build(exact.finish_hex()).map(Some)
     }
 }
 
@@ -276,13 +275,13 @@ fn rustdoc_build(
             );
         }
     }
-    let mut build = crate::shared_cache::native_build(exact.finish_hex())
-        .map_err(io_error("prepare Rustdoc build directory"))?;
     if sandboxed && let Placement::Mixed(plan) = placement {
-        plan.attach(&mut build, &hash, "debug", None)
-            .map_err(io_error("lease Rustdoc library directories"))?;
+        plan.build(&hash, "debug", exact.finish_hex(), None)
+            .map_err(io_error("lease Rustdoc build directories"))
+    } else {
+        crate::shared_cache::native_build(exact.finish_hex())
+            .map_err(io_error("prepare Rustdoc build directory"))
     }
-    Ok(build)
 }
 
 pub(super) fn run_cargo_in(
@@ -345,10 +344,7 @@ pub(super) fn run_cargo_in(
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
         if let Some(permit) = &permit {
             permit.configure(&mut command);
-        } else {
-            command.env_remove(terrane_rust_analysis::TestBuild::POOL);
         }
-        command.env_remove(TIMING_FILE);
         if let Some(log) = default_registry_log() {
             command.env("CARGO_LOG", log);
         }

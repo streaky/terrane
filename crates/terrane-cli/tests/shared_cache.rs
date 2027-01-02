@@ -457,6 +457,14 @@ fn cache_stamps(
 }
 
 #[cfg(unix)]
+fn native_directories(store: &Path) -> std::collections::BTreeSet<std::ffi::OsString> {
+    fs::read_dir(store.join("native"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect()
+}
+
+#[cfg(unix)]
 fn overlapping_projects(fixture: &Fixture) -> (PathBuf, PathBuf, String) {
     let case = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/conformance/run/projected-static-associated-owner");
@@ -498,6 +506,9 @@ fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
         let output = success(
             fixture
                 .command()
+                .current_dir(root)
+                .env("PWD", root)
+                .env("OLDPWD", root.parent().unwrap())
                 .env("CARGO_NET_OFFLINE", "true")
                 .env_remove("TERRANE_COVERAGE_DIR")
                 .env("TERRANE_TEST_TIMING_FILE", root.join("timings"))
@@ -525,12 +536,7 @@ fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
         })
     };
 
-    let directories = || {
-        fs::read_dir(store.join("native"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
+    let directories = || native_directories(&store);
     run(&a, &expected);
     let original_directories = directories();
     let native_stamps = native();
@@ -591,6 +597,123 @@ fn overlapping_graphs_reuse_common_native_and_rustdoc_work() {
     assert_eq!(success(output), expected);
     assert_eq!(directories(), original_directories);
     assert_eq!(native(), native_stamps);
+}
+
+#[cfg(unix)]
+fn patch_project(fixture: &Fixture) -> (PathBuf, PathBuf) {
+    let root = fixture.0.join("project");
+    let case = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance/run/projected-static-associated-owner");
+    fixture::copy_project(&case, &root);
+    let manifest = root.join("package.toml");
+    let mut package = fs::read_to_string(&manifest).unwrap();
+    package.push_str("\n[rust-dependencies.patch-witness]\nversion = '=0.1.0'\n");
+    fs::write(manifest, package).unwrap();
+    fs::create_dir_all(root.join(".cargo")).unwrap();
+    fs::write(
+        root.join(".cargo/config.toml"),
+        "[patch.crates-io]\npatch-witness = { path = 'patch-witness' }\n",
+    )
+    .unwrap();
+    let patch = root.join("patch-witness");
+    fs::create_dir_all(patch.join("src")).unwrap();
+    fs::write(
+        patch.join("Cargo.toml"),
+        "[package]\nname = 'patch-witness'\nversion = '0.1.0'\nedition = '2021'\n",
+    )
+    .unwrap();
+    let source = patch.join("src/lib.rs");
+    fs::write(
+        root.join("src/main.trn"),
+        "namespace app\nfunction main;\n    rust\n        println!(\"{}\", patch_witness::value());\n",
+    )
+    .unwrap();
+    (root, source)
+}
+
+#[cfg(unix)]
+#[test]
+fn portable_patch_edits_reuse_independent_native_units() {
+    let exe = std::env::current_exe().unwrap();
+    let fixture = Fixture::under(exe.parent().unwrap());
+    let (root, source) = patch_project(&fixture);
+    let edit = |value| {
+        fs::write(&source, format!("pub fn value() -> u32 {{ {value} }}\n")).unwrap();
+    };
+    let run = || {
+        success(
+            fixture
+                .command()
+                .env("CARGO_NET_OFFLINE", "true")
+                .env_remove("TERRANE_COVERAGE_DIR")
+                .arg("run")
+                .arg(&root)
+                .output()
+                .unwrap(),
+        )
+    };
+    let store = fixture.0.join("store/terrane-v1");
+    let native = || {
+        cache_stamps(&store.join("native"), &|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            // Both mounted libraries and the private runtime graph must
+            // survive edits. The patch and generated packages must not.
+            name.starts_with("lib")
+                && !name.starts_with("libpatch_witness-")
+                && !name.starts_with("libterrane_")
+                && matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("rlib" | "rmeta")
+                )
+        })
+    };
+    edit(11);
+    assert_eq!(run(), "11\n");
+    let directories = native_directories(&store);
+    let original_time = fs::metadata(&source).unwrap().modified().unwrap();
+    let payload = fs::read(fixture.projection().join("projection.bin")).unwrap();
+    let projection: serde_json::Value =
+        serde_json::from_slice(&payload[..payload.len() - 32]).unwrap();
+    let contained = projection["containment"] == "Enforced";
+    let original = native();
+    for extension in ["rlib", "rmeta"] {
+        assert!(
+            original.iter().any(|stamp| {
+                stamp
+                    .0
+                    .file_name()
+                    .unwrap()
+                    .as_encoded_bytes()
+                    .starts_with(b"libbytes-")
+                    && stamp.0.extension().unwrap() == extension
+            }),
+            "{original:?}"
+        );
+    }
+    for value in [12, 13] {
+        edit(value);
+        // Equal length and the previous mtime must not hide a content edit.
+        File::open(&source)
+            .unwrap()
+            .set_modified(original_time)
+            .unwrap();
+        assert_eq!(run(), format!("{value}\n"));
+        let after = native();
+        if contained {
+            assert_eq!(after, original);
+            assert_eq!(native_directories(&store), directories);
+        } else {
+            assert!(
+                after.len() > original.len() && original.iter().all(|stamp| after.contains(stamp))
+            );
+        }
+    }
+    fs::remove_dir_all(root.join(".trn/build/application/artifacts")).unwrap();
+    assert_eq!(run(), "13\n");
+    if contained {
+        assert_eq!(native(), original);
+        assert_eq!(native_directories(&store), directories);
+    }
 }
 
 #[cfg(unix)]

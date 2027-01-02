@@ -11,6 +11,7 @@ use sha2::{Digest as _, Sha256};
 use terrane_rust_analysis::CargoBuild;
 use terrane_rust_analysis::cargo_graph::{Graph, Metadata};
 
+use super::patches::PatchedGraph;
 use super::{MAX_PACKAGES, Packages, checksums, select};
 use crate::cache_io::HashWriter;
 
@@ -21,6 +22,7 @@ pub(crate) struct Mixed {
     target: String,
     platform: String,
     libraries: Packages,
+    patches: Option<PatchedGraph>,
 }
 
 impl Mixed {
@@ -31,8 +33,10 @@ impl Mixed {
         target: &str,
         rustc: &str,
         native_inputs: &str,
+        portable: bool,
     ) -> Option<Self> {
-        let libraries = independent(&metadata.graph(), lock)?;
+        let graph = metadata.graph();
+        let libraries = independent(&graph, lock)?;
         let mut platform = HashWriter::new();
         platform.part(target.as_bytes());
         platform.part(rustc.as_bytes());
@@ -42,19 +46,46 @@ impl Mixed {
             target: target.to_owned(),
             platform: platform.finish_hex(),
             libraries,
+            patches: portable.then(|| PatchedGraph::new(&graph, lock)).flatten(),
         })
     }
 
-    pub(crate) fn attach(
+    pub(crate) fn build(
         &self,
-        build: &mut CargoBuild,
         prefix: &HashWriter,
         profile: &str,
-        generated: Option<&Packages>,
-    ) -> io::Result<()> {
+        exact: String,
+        generated: Option<(&Graph<'_>, &str)>,
+    ) -> io::Result<CargoBuild> {
+        // The generated workspace can select different dependencies and add
+        // host programs. Its partition and private graph must both be its own.
+        let generated_libraries;
+        let generated_patches;
+        let (libraries, patches) = if let Some((graph, lock)) = generated {
+            let Some(selected) = independent(graph, lock) else {
+                return super::super::native_build(exact);
+            };
+            generated_libraries = selected;
+            generated_patches = self
+                .patches
+                .as_ref()
+                .and_then(|_| PatchedGraph::new(graph, lock));
+            (&generated_libraries, generated_patches.as_ref())
+        } else {
+            (&self.libraries, self.patches.as_ref())
+        };
+        let mut scope = prefix.clone();
+        scope.part(b"terrane-mixed-libraries-v1");
+        scope.part(&self.configuration);
+        scope.part(self.platform.as_bytes());
+        scope.part(profile.as_bytes());
+        let mut build = if let Some(graph) = patches {
+            graph.lease(&scope, profile, &exact)?
+        } else {
+            super::super::native_build(exact)?
+        };
         // Only the pinned layouts are supported. No path from a cached
         // resolution may escape a Cargo package directory.
-        let libraries = generated.unwrap_or(&self.libraries);
         if libraries.is_empty()
             || libraries.len() > MAX_PACKAGES
             || !component(profile)
@@ -63,17 +94,12 @@ impl Mixed {
                 key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) || !component(name)
             })
         {
-            return Ok(());
+            return Ok(build);
         }
-        let mut scope = prefix.clone();
-        scope.part(b"terrane-mixed-libraries-v1");
-        scope.part(&self.configuration);
-        scope.part(self.platform.as_bytes());
-        scope.part(profile.as_bytes());
         // Keys describe the complete dependency closure, not just a crate
         // name. Two incompatible closures can occupy distinct subdirectories.
         let Some(slot) = select(&scope.finish_hex(), libraries)? else {
-            return Ok(());
+            return Ok(build);
         };
         let shared = slot.build_directory()?;
         let mut mounts = Vec::with_capacity(libraries.len() * 2);
@@ -86,7 +112,7 @@ impl Mixed {
             }
         }
         build.mount_libraries(slot.into_guard(), mounts);
-        Ok(())
+        Ok(build)
     }
 }
 
@@ -100,7 +126,7 @@ fn component(value: &str) -> bool {
 /// all versions on a name collision with a private unit. The metadata union
 /// can only veto reuse: even inactive or host-only edges participate here;
 /// Cargo still selects and fingerprints the actual units within the directory.
-pub(crate) fn independent(graph: &Graph<'_>, lock: &str) -> Option<Packages> {
+fn independent(graph: &Graph<'_>, lock: &str) -> Option<Packages> {
     let checksums = checksums(graph, lock)?;
     let mut resolved = BTreeMap::new();
     let mut names = BTreeMap::<&str, Option<HashWriter>>::new();

@@ -25,6 +25,21 @@ pub struct BoundSnapshot {
 // One bounded working set per context, not a log of every specialisation.
 const MAX_ANSWERS: usize = 4096;
 
+impl BoundSnapshot {
+    fn record(&mut self, keys: BTreeMap<String, usize>, answers: &[ProbeAnswer]) -> bool {
+        let before = self.answers.len();
+        for (key, index) in keys {
+            if self.answers.len() >= MAX_ANSWERS {
+                break;
+            }
+            if let ProbeAnswer::Yes | ProbeAnswer::No = &answers[index] {
+                self.answers.insert(key, answers[index] == ProbeAnswer::Yes);
+            }
+        }
+        self.answers.len() != before
+    }
+}
+
 enum Source {
     Compile,
     Candidate,
@@ -46,7 +61,11 @@ impl ProjectionOracle<'_> {
             })
             .and_then(|(_, lease)| lease.shared_bounds(&self.cache_identity, self.cache_file));
         let Some(store) = store else {
-            let (answers, _) = self.compile_bounds(missing.iter().map(|(_, q)| *q), false)?;
+            let (answers, _) = self.compile_bounds(
+                &self.acquire_build()?,
+                missing.iter().map(|(_, q)| *q),
+                false,
+            )?;
             return Ok((answers, missing.len()));
         };
         let saved = store.load();
@@ -72,9 +91,12 @@ impl ProjectionOracle<'_> {
             pending.push(*question);
         }
         // Check all real misses first. Even an all-candidate request must have
-        // Cargo check the current library inputs under the ordinary build lease.
+        // Cargo check the current library inputs. A dependency can embed its
+        // OUT_DIR in metadata, so switching lanes between checks would look
+        // like an input change even if both builds were correct.
+        let build = self.acquire_build()?;
         let mut count = pending.len();
-        let (fresh, inputs) = self.compile_bounds(pending.into_iter(), !keys.is_empty())?;
+        let (fresh, inputs) = self.compile_bounds(&build, pending.into_iter(), !keys.is_empty())?;
         let mut fresh = fresh.into_iter();
         let mut matching = saved.filter(|s| Some(s.inputs) == inputs);
         let mut verified = if matching.is_some() || candidates.is_empty() {
@@ -90,8 +112,11 @@ impl ProjectionOracle<'_> {
                 .collect::<Vec<_>>()
         } else {
             count += candidates.len();
-            let (retry, actual) =
-                self.compile_bounds(candidates.into_iter().map(|(q, _)| q), inputs.is_some())?;
+            let (retry, actual) = self.compile_bounds(
+                &build,
+                candidates.into_iter().map(|(q, _)| q),
+                inputs.is_some(),
+            )?;
             if actual != inputs {
                 return Err(ProjectionError {
                     message:
@@ -102,6 +127,7 @@ impl ProjectionOracle<'_> {
             retry
         }
         .into_iter();
+        drop(build);
         let mut answers: Vec<ProbeAnswer> = Vec::with_capacity(order.len());
         for source in order {
             answers.push(match source {
@@ -115,18 +141,7 @@ impl ProjectionOracle<'_> {
                 inputs,
                 answers: BTreeMap::new(),
             });
-            let before = snapshot.answers.len();
-            for (key, index) in keys {
-                if snapshot.answers.len() >= MAX_ANSWERS {
-                    break;
-                }
-                if let ProbeAnswer::Yes | ProbeAnswer::No = &answers[index] {
-                    snapshot
-                        .answers
-                        .insert(key, answers[index] == ProbeAnswer::Yes);
-                }
-            }
-            if snapshot.answers.len() != before {
+            if snapshot.record(keys, &answers) {
                 store.publish(snapshot);
             }
         }
@@ -135,6 +150,7 @@ impl ProjectionOracle<'_> {
 
     fn compile_bounds<'q>(
         &self,
+        build: &build::ProbeBuild,
         questions: impl Iterator<Item = &'q BoundQuestion>,
         capture: bool,
     ) -> Result<(Vec<ProbeAnswer>, Option<[u8; 32]>), ProjectionError> {
@@ -152,7 +168,7 @@ impl ProjectionOracle<'_> {
                 },
             );
         }
-        let (answers, inputs) = self.check_probes(self.package_id, &names, capture)?;
+        let (answers, inputs) = self.check_probes(build, self.package_id, &names, capture)?;
         Ok((
             answers.into_iter().map(Observation::answer).collect(),
             inputs,

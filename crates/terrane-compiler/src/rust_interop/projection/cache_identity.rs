@@ -40,6 +40,8 @@ pub(super) fn native_input_identity(
     let lock = projection_lock_identity(&lock)?;
     let mut hash = crate::cache_io::HashWriter::new();
     for (label, bytes) in [
+        // Earlier projections and private proofs could observe shell state.
+        ("cargo-environment", b"no-shell-bookkeeping-v1".as_slice()),
         ("native-manifest", manifest.as_slice()),
         ("lock", lock.as_slice()),
         ("local-inputs", local_sources.as_bytes()),

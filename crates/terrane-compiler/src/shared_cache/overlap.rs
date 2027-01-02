@@ -1,8 +1,9 @@
 //! Placement only. Cargo owns the directory and validates each actual host/target
 //! unit. Neither the roster nor a matching unit is a successful compilation.
 mod mixed;
+mod patches;
 
-pub(crate) use mixed::{Mixed, independent};
+pub(crate) use mixed::Mixed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;

@@ -10,7 +10,7 @@ use std::path::Path;
 use terrane_rust_analysis::cargo_graph::{Graph, Metadata, MetadataPackage};
 
 use crate::cache_io::HashWriter;
-use crate::shared_cache::overlap::{Mixed, checksums, independent};
+use crate::shared_cache::overlap::{Mixed, checksums};
 
 fn generated(
     root: &Path,
@@ -66,21 +66,17 @@ pub(super) fn scope(root: &Path, contained: bool, configuration: &[u8; 32]) -> O
     Some(scope)
 }
 
-pub(super) fn attach(
+pub(super) fn mixed_build(
     root: &Path,
     plan: &Mixed,
-    build: &mut terrane_rust_analysis::CargoBuild,
+    exact: String,
     profile: &str,
     verified: Option<Metadata>,
-) -> std::io::Result<()> {
-    // Support dependencies can add host code and change feature selection.
-    // Never project the base graph's package partition onto a generated role.
-    if let Some((scope, metadata, lock)) = generated(root, true, &plan.configuration, verified)
-        && let Some(libraries) = independent(&metadata.graph(), &lock)
-    {
-        plan.attach(build, &scope, profile, Some(&libraries))?;
-    }
-    Ok(())
+) -> std::io::Result<terrane_rust_analysis::CargoBuild> {
+    let Some((scope, metadata, lock)) = generated(root, true, &plan.configuration, verified) else {
+        return crate::shared_cache::native_build(exact);
+    };
+    plan.build(&scope, profile, exact, Some((&metadata.graph(), &lock)))
 }
 
 fn has_target(package: &MetadataPackage, kind: &str) -> bool {

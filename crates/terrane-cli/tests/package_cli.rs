@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
+#[path = "../../../tests/support/cache_command.rs"]
+mod cache_command;
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 struct TempPackage(PathBuf);
@@ -650,16 +653,23 @@ fn cached_dynamic_library_links_and_loads_without_shared_build_outputs() {
         "#![allow(unsafe_code)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn terrane_cache_answer() -> i32 { 42 }\n",
     )
     .unwrap();
-    let build = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .arg("build")
-        .arg(&package.0)
-        .output()
-        .unwrap();
+    let command = || cache_command::isolated(env!("CARGO_BIN_EXE_terrane"), &package.0);
+    let build = command().arg("build").arg(&package.0).output().unwrap();
     assert!(build.status.success(), "{build:?}");
     let artifact = PathBuf::from(String::from_utf8(build.stdout).unwrap().trim());
     let slot = artifact.parent().unwrap();
-    // A host must load solely from the public slot, not accidentally from Cargo's outputs.
-    assert!(!package.0.join(".trn/cache/target").exists());
+    // Check the private cache really held a native build, then evict it
+    // through the same command a user would run before linking a consumer.
+    let native_present = || {
+        let info = command().args(["cache", "info"]).output().unwrap();
+        assert!(info.status.success(), "{info:?}");
+        String::from_utf8(info.stdout).unwrap().contains("native:")
+    };
+    assert!(native_present());
+    let clean = command().args(["cache", "clean"]).output().unwrap();
+    assert!(clean.status.success(), "{clean:?}");
+    assert!(!native_present());
+    assert!(artifact.is_file());
     let source = package.0.join("host.rs");
     fs::write(
         &source,

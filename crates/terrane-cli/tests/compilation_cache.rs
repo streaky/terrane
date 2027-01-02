@@ -365,6 +365,11 @@ fn damaged_plans_and_proofs_preserve_cold_diagnostics() {
         let source = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
         package.source(&source.replace("/deps/bytes/", "/deps/undeclared/"));
         let result = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            // Each checkout is entered from a different shell and measured
+            // separately. Recovered plans and bound decisions must still match.
+            .current_dir(&package.0)
+            .env("PWD", &package.0)
+            .env("TERRANE_TEST_TIMING_FILE", package.0.join("timings"))
             .env("CARGO_NET_OFFLINE", "true")
             .arg("check")
             .arg(&package.0)
@@ -638,7 +643,17 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     assert_eq!(package.output(), expected);
     let declarations_stamp = package.cache_stamp("declarations");
     let compilation_stamp = package.cache_stamp("compilation");
-    let warm = package.build();
+    let warm = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .current_dir(&package.0)
+        .env("PWD", &package.0)
+        .env("OLDPWD", package.0.parent().unwrap())
+        .env("SHLVL", "9")
+        .env("_", env!("CARGO_BIN_EXE_terrane"))
+        .env("TERRANE_TEST_TIMING_FILE", package.0.join("timings"))
+        .arg("build")
+        .arg(package.0.join("package.toml"))
+        .output()
+        .unwrap();
     assert!(
         warm.status.success(),
         "{}",

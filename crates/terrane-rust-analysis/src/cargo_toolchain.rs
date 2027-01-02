@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -27,10 +27,30 @@ pub fn cargo_target_override() -> Option<String> {
     TARGET_OVERRIDE.with(|target| target.borrow().clone())
 }
 
+// These identify the invoking shell or test run, not a generated workspace.
+// Keep the exclusions and the environment actually inherited by Cargo in sync:
+// even a build script must not be able to observe a value we ignore.
+const BOOKKEEPING: &[&str] = &[
+    "PWD",
+    "OLDPWD",
+    "SHLVL",
+    "_",
+    crate::TestBuild::POOL,
+    "TERRANE_TEST_TIMING_FILE",
+];
+
+/// Inherited inputs for compiler snapshots, Rustdoc and bound verification.
+pub fn cargo_environment() -> impl Iterator<Item = (OsString, OsString)> {
+    std::env::vars_os().filter(|(name, _)| !BOOKKEEPING.iter().any(|&key| name == key))
+}
+
 /// Makes Cargo use `sccache` only when `TERRANE_SCCACHE=1` explicitly opts in.
 ///
 /// An absolute wrapper path keeps the declared decision valid for contained Cargo processes.
 pub fn configure_cargo_command(command: &mut Command) {
+    for variable in BOOKKEEPING {
+        command.env_remove(variable);
+    }
     let path = (std::env::var_os("TERRANE_SCCACHE").as_deref() == Some(OsStr::new("1")))
         .then(|| std::env::var_os("PATH"))
         .flatten();

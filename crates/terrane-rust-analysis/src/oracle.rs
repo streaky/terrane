@@ -716,7 +716,7 @@ impl<'a> ProjectionOracle<'a> {
             None
         };
         let package_id = self.package_id.or(package_id.as_deref());
-        let (answers, _) = self.check_probes(package_id, &names, false)?;
+        let (answers, _) = self.check_probes(&self.acquire_build()?, package_id, &names, false)?;
 
         if record_call_evidence(&mut cache.calls, &mut evidence, missing, answers) {
             save_cache(&cache_path, &cache)?;
@@ -2418,6 +2418,51 @@ impl<'connection, 'borrow> Executor<'connection> for &'borrow mut Connection {
                 .find(|item| item.question.rust_bound.contains("OtherDatabase"))
                 .map(|item| &item.answer),
             Some(&ProbeAnswer::No)
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn inferred_database_preserves_named_lifetime_relationships() {
+        let workspace = workspace("mixed-lifetime-and-type-bounds");
+        fs::write(
+            workspace.join("src/lib.rs"),
+            r"
+pub struct Conn;
+pub trait Ex<'c> { type D; }
+impl<'c> Ex<'c> for &'c Conn { type D = u8; }
+",
+        )
+        .unwrap();
+        let oracle = ProjectionOracle::new(&workspace, "scope", Containment::Unavailable);
+        let question = |parameters: &[&str], lifetime: &str| BoundQuestion {
+            rust_type: "&'a terrane_dependency_projection::Conn".into(),
+            rust_bound: format!("terrane_dependency_projection::Ex<{lifetime}, D = DB>"),
+            inferred_parameters: parameters.iter().map(|p| (*p).to_owned()).collect(),
+        };
+        let same = question(&["'a", "DB"], "'a");
+        let related = question(&["'a: 'c", "'c: 'a", "DB"], "'c");
+        let independent = question(&["'a", "'c", "DB"], "'c");
+        let questions = [same, related, independent];
+        let report = oracle.prove_bounds(&questions).unwrap();
+        let answer = |index: usize| {
+            &report
+                .evidence
+                .iter()
+                .find(|e| e.question == questions[index])
+                .unwrap()
+                .answer
+        };
+        assert_eq!(answer(0), &ProbeAnswer::Yes);
+        assert_eq!(answer(1), &ProbeAnswer::Yes);
+        // Inferring DB must not silently unify two unrelated caller lifetimes.
+        assert!(matches!(answer(2), ProbeAnswer::Unknown { .. }));
+        assert_eq!(
+            oracle
+                .prove_bounds(&questions)
+                .unwrap()
+                .compiled_probe_count,
+            1
         );
         fs::remove_dir_all(workspace).unwrap();
     }

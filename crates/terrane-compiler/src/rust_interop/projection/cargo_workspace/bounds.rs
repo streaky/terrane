@@ -19,10 +19,8 @@ pub(super) fn lease(graph: &str, role: &str) -> Option<Box<dyn BoundStore>> {
     hash.part(role.as_bytes());
     let slot = hash.clone().finish_hex();
     // Keep just one environment per graph and role, not a new directory
-    // for every shell. The projection Cargo command removes the pool.
-    let mut environment = std::env::vars_os()
-        .filter(|(key, _)| key != terrane_rust_analysis::TestBuild::POOL)
-        .collect::<Vec<_>>();
+    // for every shell. Hash only what the Cargo process can inherit.
+    let mut environment = terrane_rust_analysis::cargo_environment().collect::<Vec<_>>();
     environment.sort_unstable();
     for (name, value) in environment {
         hash.part(name.as_encoded_bytes());

@@ -273,7 +273,7 @@ fn resolve_dependencies(
     {
         let lock = fs::read_to_string(workspace.join("Cargo.lock"))
             .map_err(super::io_error("read native placement lock"))?;
-        if portable {
+        let registry = if portable {
             Placement::registry(
                 &metadata,
                 &lock,
@@ -282,17 +282,25 @@ fn resolve_dependencies(
                 &rustc_verbose,
             )
         } else {
-            Mixed::new(
-                &metadata,
-                &lock,
-                &local_inputs.configuration,
-                &target,
-                &rustc_verbose,
-                &native_inputs,
-            )
-            .map(Placement::Mixed)
-        }
-        .unwrap_or_default()
+            None
+        };
+        registry
+            .or_else(|| {
+                if sandbox != super::Containment::Enforced {
+                    return None;
+                }
+                Mixed::new(
+                    &metadata,
+                    &lock,
+                    &local_inputs.configuration,
+                    &target,
+                    &rustc_verbose,
+                    &native_inputs,
+                    portable,
+                )
+                .map(Placement::Mixed)
+            })
+            .unwrap_or_default()
     } else {
         Placement::Exact
     };
