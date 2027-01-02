@@ -1361,24 +1361,22 @@ fn validate_native_nominal_bounds(
         })
         .collect::<BTreeMap<_, _>>();
     let workspace = package.root.join(".trn/dependencies");
-    let report = crate::rust_interop::ProjectionOracle::for_program(
-        &workspace,
-        &package.projection.native_proof_identity(),
-        package.projection.containment,
-    )
-    .prove_bounds(&questions.keys().cloned().collect::<Vec<_>>())
-    .map_err(|error| {
-        let (unit_index, span) = *questions.values().next().expect("questions are nonempty");
-        super::diagnostics::failure(
-            &package.units[unit_index].source,
-            "T0119",
-            format!(
-                "native nominal bounds could not be validated: {}",
-                error.message
-            ),
-            span,
-        )
-    })?;
+    let report = package
+        .projection
+        .program_oracle(&workspace)
+        .prove_bounds(&questions.keys().cloned().collect::<Vec<_>>())
+        .map_err(|error| {
+            let (unit_index, span) = *questions.values().next().expect("questions are nonempty");
+            super::diagnostics::failure(
+                &package.units[unit_index].source,
+                "T0119",
+                format!(
+                    "native nominal bounds could not be validated: {}",
+                    error.message
+                ),
+                span,
+            )
+        })?;
     for evidence in &report.evidence {
         if evidence.answer != crate::rust_interop::ProbeAnswer::Yes {
             let (unit_index, span) = questions[&evidence.question];

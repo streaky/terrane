@@ -21,7 +21,7 @@ pub struct MetadataResolve {
 // Rustdoc fingerprints the complete resolution node. Keep Cargo's additional
 // fields and the canonical key order used by serde_json::Value, including every
 // dependency kind and target condition, without interpreting cfg expressions.
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MetadataNode {
     pub dependencies: Vec<String>,
     pub deps: Vec<MetadataEdge>,
@@ -31,7 +31,7 @@ pub struct MetadataNode {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MetadataEdge {
     pub dep_kinds: Vec<DependencyKind>,
     pub name: String,
@@ -40,7 +40,7 @@ pub struct MetadataEdge {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
 pub struct DependencyKind {
     pub kind: Option<String>,
     pub target: Option<String>,

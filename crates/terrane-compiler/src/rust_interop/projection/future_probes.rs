@@ -791,7 +791,8 @@ mod tests {
     fn checks_receipts() {
         let metadata = terrane_rust_analysis::cargo_graph::Metadata::default();
         let graph = metadata.graph();
-        let packages = Packages::new(&graph, BTreeMap::new());
+        let artifacts = std::cell::RefCell::default();
+        let packages = Packages::new(&graph, &artifacts);
         let oracle = ProjectionOracle::new(
             std::path::Path::new("."),
             "identity",

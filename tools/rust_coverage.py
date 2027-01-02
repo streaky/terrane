@@ -16,6 +16,11 @@ import subprocess
 import sys
 import time
 
+if __package__:
+    from .native_build_budget import BuildBudget
+else:
+    from native_build_budget import BuildBudget
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,8 +47,8 @@ def llvm_tools():
     return tools
 
 
-def environment(directory, target):
-    env = os.environ.copy()
+def environment(directory, target, build_environment):
+    env = {**os.environ, **build_environment}
     # Encoded flags take precedence over RUSTFLAGS in Cargo. Normalize once so
     # nested test harnesses can preserve the same instrumentation contract.
     flags = env.pop("CARGO_ENCODED_RUSTFLAGS", None)
@@ -241,12 +246,18 @@ def main():
     if cargo_args[:1] == ["--"]:
         cargo_args = cargo_args[1:]
     tools = llvm_tools()
+    budget = BuildBudget.from_environment()
+    with budget.session() as build_environment:
+        return collect(args, cargo_args, tools, budget, build_environment)
+
+
+def collect(args, cargo_args, tools, budget, build_environment):
     directory = args.output.resolve()
     prepare_output(directory)
     aggregate = directory / "aggregate"
     aggregate.mkdir()
     target = directory / "build"
-    env = environment(aggregate, target)
+    env = environment(aggregate, target, build_environment)
     env["RUSTFLAGS"] += " -C instrument-coverage"
     env["LLVM_PROFILE_FILE"] = str(directory / "build-profiles/%m-%p.profraw")
     metadata = {
@@ -257,6 +268,7 @@ def main():
         "filter": args.filter,
         "per_test": args.per_test,
         "doctests": "excluded (stable libtest executable collection)",
+        "build_budget": budget._asdict(),
         "rustc": subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True),
     }
     metadata["environment"] = {key: value for key, value in os.environ.items() if key.startswith("TERRANE_") or key in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "TMPDIR"}}
@@ -267,7 +279,7 @@ def main():
         raise ValueError("Cargo selection produced no test executables")
     records = []
     failed = False
-    env = environment(aggregate, target)
+    env = environment(aggregate, target, build_environment)
     env["LLVM_PROFILE_FILE"] = str(directory / "discovery-profiles/%m-%p.profraw")
     env.pop("CARGO_TARGET_DIR", None)
     for target_name, binary, cwd in binaries:
@@ -287,7 +299,7 @@ def main():
             relative = "tests/" + slug
             work = directory / relative
             work.mkdir(parents=True)
-            run_env = environment(work if args.per_test else aggregate, target)
+            run_env = environment(work if args.per_test else aggregate, target, build_environment)
             # Nested Cargo/projection probes own their target directories. A
             # shared outer override can escape sandbox write mounts and caches.
             run_env.pop("CARGO_TARGET_DIR", None)

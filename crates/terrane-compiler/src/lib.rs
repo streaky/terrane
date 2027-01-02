@@ -13,6 +13,9 @@ mod consumers;
 pub mod debugging;
 pub mod diagnostic;
 mod execution;
+#[cfg(test)]
+#[path = "../../../tests/support/fixture.rs"]
+mod fixture;
 pub mod highlight;
 mod invocation;
 pub mod lexer;

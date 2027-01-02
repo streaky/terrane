@@ -7,7 +7,7 @@ use crate::rust_interop::projection::{
     NativeOperation, ProjectedConditionalFactory, ProjectedParameter, ProjectedType,
     native_binding::native_failure,
 };
-use crate::rust_interop::{CallQuestion, ProbeAnswer, ProjectionOracle};
+use crate::rust_interop::{CallQuestion, ProbeAnswer};
 use terrane_interface_ir::native::operations::NativeFailure;
 use terrane_interface_ir::native::requirements::{
     AppliedPath, AssociatedRequirement, Bound, BoundModifier, GenericParameter, NativeType,
@@ -340,22 +340,22 @@ pub(super) fn prove_constructions<'a>(
         return Ok(());
     };
     let workspace = package.root.join(".trn/dependencies");
-    let identity = package.projection.native_proof_identity();
-    let report =
-        ProjectionOracle::for_program(&workspace, &identity, package.projection.containment)
-            .prove_calls(
-                &sites
-                    .iter()
-                    .map(|(_, _, question)| (*question).clone())
-                    .collect::<Vec<_>>(),
+    let report = package
+        .projection
+        .program_oracle(&workspace)
+        .prove_calls(
+            &sites
+                .iter()
+                .map(|(_, _, question)| (*question).clone())
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| {
+            construction_failure(
+                &package.units[first_unit],
+                first_span,
+                &oracle_diagnostic_summary(&error.message),
             )
-            .map_err(|error| {
-                construction_failure(
-                    &package.units[first_unit],
-                    first_span,
-                    &oracle_diagnostic_summary(&error.message),
-                )
-            })?;
+        })?;
     package
         .native_probe_telemetry
         .record_execution(report.compiled_probe_count, report.wall_time_ms);
@@ -568,33 +568,33 @@ pub(super) fn select_awaits(package: &mut SemanticPackage) -> Result<bool, Seman
         return Ok(false);
     }
     let workspace = package.root.join(".trn/dependencies");
-    let identity = package.projection.native_proof_identity();
-    let report =
-        ProjectionOracle::for_program(&workspace, &identity, package.projection.containment)
-            .prove_calls(
-                &pending
-                    .iter()
-                    .flat_map(|site| {
-                        site.questions.iter().flat_map(|question| {
-                            [
-                                &question.completion,
-                                &question.transfer,
-                                &question.pinned_box,
-                            ]
-                            .into_iter()
-                            .chain(question.error_display.iter())
-                            .cloned()
-                        })
+    let report = package
+        .projection
+        .program_oracle(&workspace)
+        .prove_calls(
+            &pending
+                .iter()
+                .flat_map(|site| {
+                    site.questions.iter().flat_map(|question| {
+                        [
+                            &question.completion,
+                            &question.transfer,
+                            &question.pinned_box,
+                        ]
+                        .into_iter()
+                        .chain(question.error_display.iter())
+                        .cloned()
                     })
-                    .collect::<Vec<_>>(),
+                })
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| {
+            await_failure(
+                &package.units[pending[0].unit],
+                pending[0].span,
+                &oracle_diagnostic_summary(&error.message),
             )
-            .map_err(|error| {
-                await_failure(
-                    &package.units[pending[0].unit],
-                    pending[0].span,
-                    &oracle_diagnostic_summary(&error.message),
-                )
-            })?;
+        })?;
     package
         .native_probe_telemetry
         .record_execution(report.compiled_probe_count, report.wall_time_ms);

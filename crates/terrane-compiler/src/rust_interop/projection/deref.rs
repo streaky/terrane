@@ -169,16 +169,14 @@ fn owner_clone(owner: &ProjectedType) -> ProjectedFunction {
 pub(super) fn project_deref_receivers(
     dependencies: &mut [ProjectedDependency],
     rustdocs: &[(&RustDependency, RustdocCrate, BTreeMap<Id, String>)],
-    workspace: &Path,
-    identity: &str,
-    sandbox: Containment,
+    oracle: &crate::rust_interop::ProjectionOracle<'_>,
 ) -> Result<(), ProjectionError> {
     let (types, namespaces, native_views) = collect_projected_types(dependencies);
     let pairs = discover_receiver_pairs(&types, rustdocs);
     if pairs.is_empty() {
         return Ok(());
     }
-    let access = prove_receiver_access(&pairs, workspace, identity, sandbox)?;
+    let access = prove_receiver_access(&pairs, oracle)?;
     apply_receiver_methods(dependencies, &pairs, &access, &namespaces, &native_views);
     Ok(())
 }
@@ -256,6 +254,9 @@ fn discover_receiver_pairs(
         .collect::<Vec<_>>();
     let mut pairs = BTreeMap::new();
     for (owner_key, owner) in types {
+        if owner.contains_open_generic() {
+            continue;
+        }
         let ProjectedType::Foreign {
             arguments,
             base_rust_path,
@@ -272,6 +273,9 @@ fn discover_receiver_pairs(
             }
         }
         for target in targets {
+            if target.contains_open_generic() {
+                continue;
+            }
             let Some(target_key) = key(&target.rust_type()) else {
                 continue;
             };
@@ -287,9 +291,7 @@ fn discover_receiver_pairs(
 
 fn prove_receiver_access(
     pairs: &BTreeMap<(String, String), (ProjectedType, ProjectedType)>,
-    workspace: &Path,
-    identity: &str,
-    sandbox: Containment,
+    oracle: &crate::rust_interop::ProjectionOracle<'_>,
 ) -> Result<BTreeMap<(String, String), DerefAccess>, ProjectionError> {
     let mut questions = Vec::new();
     let mut calls = Vec::new();
@@ -319,7 +321,6 @@ fn prove_receiver_access(
             ));
         }
     }
-    let oracle = crate::rust_interop::ProjectionOracle::new(workspace, identity, sandbox);
     let bounds = oracle.prove_bounds(&questions)?;
     let moves = oracle.prove_calls(&calls)?;
     let yes = bounds

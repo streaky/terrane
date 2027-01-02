@@ -6,6 +6,8 @@ use super::super::future_probes::MissingExports;
 use super::super::test_support::{cargo_metadata, dependency};
 use super::*;
 
+use super::super::run_cargo;
+
 fn host_target() -> String {
     let version = std::process::Command::new("rustc")
         .arg(format!("+{}", crate::BUILD_TOOLCHAIN))
@@ -110,6 +112,25 @@ impl RustdocFixture {
 
     fn output(&self, library: &str) -> PathBuf {
         rustdoc_output_path(&self.scratch.0, Some(&self.host), library)
+    }
+
+    fn mark_output(&self, library: &str) -> PathBuf {
+        let output = self.output(library);
+        fs::create_dir_all(output.parent().unwrap()).unwrap();
+        fs::write(&output, b"untouched").unwrap();
+        output
+    }
+
+    fn identity(&self, package: &str, library: &str, hidden: bool) -> String {
+        let path = rustdoc_cache_path(
+            &self.scratch.0.join("target/terrane-rustdoc-cache"),
+            package_id(&self.metadata, package),
+            library,
+            Some(&self.host),
+            hidden,
+        );
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        value["terrane_cache_identity"].as_str().unwrap().to_owned()
     }
 }
 
@@ -221,7 +242,8 @@ fn ambiguous_library_owners_decline() {
         &[("consumer", "old", "old"), ("consumer", "new", "new")],
     );
     let graph = metadata.graph();
-    let packages = super::super::package_identities::Packages::new(&graph, BTreeMap::new());
+    let artifacts = RefCell::default();
+    let packages = super::super::package_identities::Packages::new(&graph, &artifacts);
     assert!(
         packages
             .external(
@@ -257,10 +279,8 @@ fn artifact_must_be_reachable() {
         html_root_url: None,
         path: "/new.rlib".into(),
     };
-    let packages = super::super::package_identities::Packages::new(
-        &graph,
-        BTreeMap::from([(external.path.clone(), "new".to_owned())]),
-    );
+    let artifacts = RefCell::new(BTreeMap::from([(external.path.clone(), "new".to_owned())]));
+    let packages = super::super::package_identities::Packages::new(&graph, &artifacts);
     assert_eq!(packages.external("root", &external), Some("new"));
     assert_eq!(packages.external("consumer", &external), None);
 }
@@ -413,7 +433,7 @@ fn stale_owner_cache_rebuilds() {
     .unwrap();
 
     let document = load_owner(&fixture);
-    assert!(fixture.output("owner_fixture").is_file());
+    assert!(!fixture.output("owner_fixture").exists());
     assert!(has_item(&document, "UsableOwnerType"));
     assert!(has_item(&document, "usable_owner_function"));
 }
@@ -425,13 +445,12 @@ fn same_crate_owners_coexist() {
     let other = fixture.load("other-owner", "owner_fixture", true);
     assert!(has_item(&other, "OtherOwnerType"));
 
-    let output = fixture.output("owner_fixture");
-    fs::remove_file(&output).unwrap();
+    let output = fixture.mark_output("owner_fixture");
     let cached = load_owner(&fixture);
     assert!(has_item(&cached, "UsableOwnerType"));
     assert!(has_item(&cached, "usable_owner_function"));
     assert!(
-        !output.exists(),
+        fs::read(&output).unwrap() == b"untouched",
         "owners with the same crate name must not evict each other"
     );
 }
@@ -440,8 +459,7 @@ fn same_crate_owners_coexist() {
 fn manifest_invalidates_owner() {
     let fixture = RustdocFixture::new(owner_workspace(false));
     let _ = load_owner(&fixture);
-    let output = fixture.output("owner_fixture");
-    fs::remove_file(&output).unwrap();
+    let before = fixture.identity("owner-fixture", "owner_fixture", true);
 
     let manifest = fixture.scratch.0.join("Cargo.toml");
     let mut changed_manifest = fs::read_to_string(&manifest).unwrap();
@@ -449,15 +467,17 @@ fn manifest_invalidates_owner() {
     fs::write(manifest, changed_manifest).unwrap();
 
     let _ = load_owner(&fixture);
-    assert!(output.is_file(), "manifest changes must invalidate Rustdoc");
+    assert_ne!(
+        before,
+        fixture.identity("owner-fixture", "owner_fixture", true)
+    );
 }
 
 #[test]
 fn config_invalidates_owner() {
     let fixture = RustdocFixture::new(owner_workspace(false));
     let _ = load_owner(&fixture);
-    let output = fixture.output("owner_fixture");
-    fs::remove_file(&output).unwrap();
+    let before = fixture.identity("owner-fixture", "owner_fixture", true);
 
     fixture.scratch.write(
         ".cargo/config.toml",
@@ -465,9 +485,9 @@ fn config_invalidates_owner() {
     );
 
     let _ = load_owner(&fixture);
-    assert!(
-        output.is_file(),
-        "effective Cargo config must invalidate Rustdoc"
+    assert_ne!(
+        before,
+        fixture.identity("owner-fixture", "owner_fixture", true)
     );
 }
 
@@ -507,11 +527,10 @@ fn public_dependency_cache_reuses() {
         "pub struct PublicDependencyType;\n",
     ));
     let document = load_dependency(&fixture);
-    let output = fixture.output("dependency_fixture");
-    fs::remove_file(&output).unwrap();
+    let output = fixture.mark_output("dependency_fixture");
 
     let cached = load_dependency(&fixture);
-    assert!(!output.exists(), "expected public dependency cache reuse");
+    assert_eq!(fs::read(output).unwrap(), b"untouched");
     for loaded in [&document, &cached] {
         assert!(has_item(loaded, "PublicDependencyType"));
     }
@@ -582,14 +601,13 @@ fn transitive_source_invalidates() {
     scratch.write("leaf/src/schema.txt", "original");
     let fixture = RustdocFixture::new(scratch);
     let _ = load_dependency(&fixture);
-    let output = fixture.output("dependency_fixture");
-    fs::remove_file(&output).unwrap();
+    let before = fixture.identity("dependency-fixture", "dependency_fixture", false);
 
     fixture.scratch.write("leaf/src/schema.txt", "edited");
     let _ = load_dependency(&fixture);
-    assert!(
-        output.is_file(),
-        "an edited transitive source must rebuild the dependency"
+    assert_ne!(
+        before,
+        fixture.identity("dependency-fixture", "dependency_fixture", false)
     );
 }
 
@@ -647,8 +665,7 @@ fn registry_ignores_local_edits() {
     for hidden in [false, true] {
         let _ = fixture.load("itoa", "itoa", hidden);
     }
-    let output = fixture.output("itoa");
-    fs::remove_file(&output).unwrap();
+    let output = fixture.mark_output("itoa");
 
     fixture
         .scratch
@@ -656,7 +673,7 @@ fn registry_ignores_local_edits() {
     for hidden in [false, true] {
         let _ = fixture.load("itoa", "itoa", hidden);
         assert!(
-            !output.exists(),
+            fs::read(&output).unwrap() == b"untouched",
             "local source edits must not rebuild registry-only Rustdoc"
         );
     }
@@ -666,8 +683,7 @@ fn registry_ignores_local_edits() {
 fn lock_invalidates_registry() {
     let fixture = registry_fixture();
     let _ = fixture.load("itoa", "itoa", false);
-    let output = fixture.output("itoa");
-    fs::remove_file(&output).unwrap();
+    let before = fixture.identity("itoa", "itoa", false);
 
     let lock = fixture.scratch.0.join("Cargo.lock");
     let mut changed_lock = fs::read_to_string(&lock).unwrap();
@@ -675,5 +691,269 @@ fn lock_invalidates_registry() {
     fs::write(lock, changed_lock).unwrap();
 
     let _ = fixture.load("itoa", "itoa", false);
-    assert!(output.is_file(), "lock changes must invalidate Rustdoc");
+    assert_ne!(before, fixture.identity("itoa", "itoa", false));
+}
+
+#[test]
+fn warm_restores_package_provenance() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let scratch = dependency_workspace(
+        "\"dependency\", \"old\", \"new\"",
+        "[dependencies]\nold = { package = \"old-owner\", path = \"../old\" }\nnew = { package = \"new-owner\", path = \"../new\" }\n",
+        "pub use old::Old;\npub use new::New;\n",
+    );
+    scratch.library(
+        "old",
+        "old-owner",
+        "[lib]\nname = \"shared_owner\"\n",
+        "pub struct Old;\n",
+    );
+    scratch.library(
+        "new",
+        "new-owner",
+        "[lib]\nname = \"shared_owner\"\n",
+        "pub struct New;\n",
+    );
+    let consumer = || {
+        let root = Scratch::new();
+        root.write("Cargo.toml", &format!(
+            "[workspace]\n[package]\nname = 'caller'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\ndependency-fixture = {{ path = {:?} }}\n",
+            scratch.0.join("dependency"),
+        ));
+        root.write("src/lib.rs", "");
+        RustdocFixture::new(root)
+    };
+    let first = consumer();
+    let second = consumer();
+    let owners = |fixture: &RustdocFixture| {
+        let root = package_id(&fixture.metadata, "dependency-fixture");
+        let local = crate::cache_identity::local_rust_inputs(&fixture.scratch.0).unwrap();
+        let inputs = RustdocInputs::new(&fixture.scratch.0, &fixture.metadata, &local);
+        assert!(inputs.portable);
+        let packages = inputs.packages();
+        let document = cached_rustdoc(
+            &inputs,
+            root,
+            "dependency_fixture",
+            "dependency-fixture",
+            &fixture.host,
+            Containment::Unavailable,
+            false,
+        )
+        .unwrap();
+        document
+            .external_crates
+            .values()
+            .filter(|external| external.name == "shared_owner")
+            .map(|external| {
+                (
+                    external.path.clone(),
+                    packages.external(root, external).unwrap().to_owned(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    crate::with_compilation_cache(|| {
+        let fresh = owners(&first);
+        assert_eq!(
+            fresh.values().map(String::as_str).collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                package_id(&first.metadata, "old-owner"),
+                package_id(&first.metadata, "new-owner")
+            ])
+        );
+        assert!(!first.output("dependency_fixture").exists());
+        for fixture in [&first, &second] {
+            let marker = fixture.mark_output("dependency_fixture");
+            assert_eq!(owners(fixture), fresh);
+            assert_eq!(fs::read(marker).unwrap(), b"untouched");
+        }
+    });
+}
+
+#[test]
+fn interrupted_publication_keeps_raw() {
+    let scratch = Scratch::new();
+    let output = scratch.0.join("target/rustdoc-57/doc/fixture.json");
+    fs::create_dir_all(output.parent().unwrap()).unwrap();
+    fs::write(&output, b"raw metadata").unwrap();
+    let cache = scratch.0.join("occupied");
+    fs::create_dir(&cache).unwrap();
+    let header = CacheHeader {
+        identity: "fixture".into(),
+        package: "fixture".into(),
+        library: "fixture".into(),
+        artifacts: BTreeMap::new(),
+    };
+    let error = publish_rustdoc(&cache, &header, b"{}", &scratch.0, &output).unwrap_err();
+    assert!(
+        error.message.contains("replace dependency cache"),
+        "{error:?}"
+    );
+    assert_eq!(fs::read(output).unwrap(), b"raw metadata");
+}
+
+#[cfg(unix)]
+#[test]
+fn retirement_skips_symlinks() {
+    use std::os::unix::fs::symlink;
+    let scratch = Scratch::new();
+    let external = Scratch::new();
+    fs::write(external.0.join("fixture.json"), b"keep").unwrap();
+    fs::create_dir_all(scratch.0.join("target/rustdoc-57")).unwrap();
+    symlink(&external.0, scratch.0.join("target/rustdoc-57/doc")).unwrap();
+    retire_rustdoc_output(
+        &scratch.0,
+        &scratch.0.join("target/rustdoc-57/doc/fixture.json"),
+    )
+    .unwrap();
+    assert_eq!(fs::read(external.0.join("fixture.json")).unwrap(), b"keep");
+}
+
+#[test]
+fn managed_keys_isolate_workspaces() {
+    let a = Scratch::new();
+    let b = Scratch::new();
+    let shared = managed_rustdoc_key(&a.0, "fingerprint", true).unwrap();
+    assert_eq!(
+        shared,
+        managed_rustdoc_key(&b.0, "fingerprint", true).unwrap()
+    );
+    let private = managed_rustdoc_key(&a.0, "fingerprint", false).unwrap();
+    assert_ne!(private, shared);
+    assert_ne!(
+        private,
+        managed_rustdoc_key(&b.0, "fingerprint", false).unwrap()
+    );
+}
+
+#[test]
+fn private_managed_rustdoc_reuses() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let scratch = owner_workspace(false);
+    scratch.write("owner/build.rs", "fn main() {}\n");
+    let fixture = RustdocFixture::new(scratch);
+    crate::cache_scope::with_compilation_cache(|| {
+        let local = crate::cache_identity::local_rust_inputs(&fixture.scratch.0).unwrap();
+        let inputs = RustdocInputs::new(&fixture.scratch.0, &fixture.metadata, &local);
+        assert!(!inputs.portable);
+        let identity = package_id(&fixture.metadata, "owner-fixture");
+        let (fingerprint, portable) = rustdoc_fingerprint(
+            &inputs,
+            identity,
+            "owner_fixture",
+            "owner-fixture",
+            Some(&fixture.host),
+            Containment::Unavailable,
+            true,
+        )
+        .unwrap();
+        assert!(!portable);
+        let key = managed_rustdoc_key(&fixture.scratch.0, &fingerprint, portable).unwrap();
+        let root =
+            crate::shared_cache::directory(crate::shared_cache::Kind::Rustdoc, key.as_bytes())
+                .unwrap();
+        assert!(has_item(&load_owner(&fixture), "UsableOwnerType"));
+        assert!(
+            rustdoc_cache_path(&root, identity, "owner_fixture", Some(&fixture.host), true)
+                .is_file()
+        );
+        assert!(!fixture.output("owner_fixture").exists());
+        let marker = fixture.mark_output("owner_fixture");
+        assert!(has_item(&load_owner(&fixture), "UsableOwnerType"));
+        assert_eq!(fs::read(marker).unwrap(), b"untouched");
+    });
+}
+
+#[test]
+fn portable_rustdoc_crosses_workspaces() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let a = registry_fixture();
+    let b = registry_fixture();
+    crate::cache_scope::with_compilation_cache(|| {
+        let local = crate::cache_identity::local_rust_inputs(&a.scratch.0).unwrap();
+        assert!(RustdocInputs::new(&a.scratch.0, &a.metadata, &local).portable);
+        let fresh = a.load("itoa", "itoa", false);
+        assert!(!a.output("itoa").exists());
+        let marker = b.mark_output("itoa");
+        let warm = b.load("itoa", "itoa", false);
+        assert_eq!(fs::read(marker).unwrap(), b"untouched");
+        assert_eq!(fresh.root, warm.root);
+        assert_eq!(fresh.index.len(), warm.index.len());
+    });
+}
+
+#[test]
+fn reuse_with_host_code() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let a = registry_fixture();
+    let RustdocFixture { scratch, .. } = registry_fixture();
+    scratch.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"dependency\", \"host-code\"]\nresolver = \"2\"\n",
+    );
+    scratch.library("host-code", "host-code", "", "pub struct HostCode;\n");
+    scratch.write("host-code/build.rs", "fn main() {}\n");
+    let b = RustdocFixture::new(scratch);
+    crate::cache_scope::with_compilation_cache(|| {
+        let first = a.load("itoa", "itoa", false);
+        let marker = b.mark_output("itoa");
+        let second = b.load("itoa", "itoa", false);
+        assert_eq!(fs::read(marker).unwrap(), b"untouched");
+        assert_eq!(first.root, second.root);
+        assert_eq!(first.index.len(), second.index.len());
+    });
+}
+
+// `bytes` has no build script. Its optional serde dependency does. The
+// selected Rustdoc plan, not the name of the top-level crate, decides.
+#[test]
+fn selected_units() {
+    if crate::private_cache::run() {
+        return;
+    }
+    let fixture = |dependency: &str| {
+        RustdocFixture::new(dependency_workspace(
+            "\"dependency\"",
+            &format!("[dependencies]\n{dependency}\n"),
+            "",
+        ))
+    };
+    let key = |fixture: &RustdocFixture, name: &str, target: &str| {
+        let local = crate::cache_identity::local_rust_inputs(&fixture.scratch.0).unwrap();
+        let inputs = RustdocInputs::new(&fixture.scratch.0, &fixture.metadata, &local);
+        portable::fingerprint(
+            &inputs,
+            package_id(&fixture.metadata, name),
+            name,
+            Some(target),
+            Containment::Unavailable,
+            false,
+        )
+    };
+    crate::cache_scope::with_compilation_cache(|| {
+        let ordinary = fixture("bytes = '=1.12.1'");
+        let host = &ordinary.host;
+        let original = key(&ordinary, "bytes", host).expect("ordinary archive");
+        assert_ne!(
+            original,
+            key(&ordinary, "bytes", "wasm32-unknown-unknown").unwrap()
+        );
+        let no_std = fixture("bytes = {version = '=1.12.1', default-features = false}");
+        assert_ne!(original, key(&no_std, "bytes", host).unwrap());
+        let script = fixture("bytes = {version = '=1.12.1', features = ['serde']}");
+        assert!(key(&script, "bytes", host).is_none());
+        let plain = fixture("zerofrom = '=0.1.8'");
+        assert!(key(&plain, "zerofrom", host).is_some());
+        let derive = fixture("zerofrom = {version = '=0.1.8', features = ['derive']}");
+        assert!(key(&derive, "zerofrom", host).is_none());
+    });
 }

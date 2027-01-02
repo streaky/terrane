@@ -23,6 +23,7 @@
 //! - `reexports.rs`: supplemental Rustdoc discovery for reexports.
 //! - `resolution.rs`: the resolution transaction and impl-witness/bound admission policy.
 //! - `rustdoc_support.rs`: Rustdoc path resolution, type inspection, and boundary capabilities.
+//! - `storage.rs`: leased exact projection payloads and local integrity references.
 //! - `source_rendering.rs`: Terrane declaration rendering and import closure.
 //! - `type_rendering.rs`: Rust type spelling and instantiated nominal names.
 //! - `associated_types.rs`: canonical associated-result normalization and equality obligations.
@@ -93,6 +94,7 @@ mod resolution_batch;
 mod rustdoc_support;
 mod scoped_await;
 mod source_rendering;
+mod storage;
 #[cfg(test)]
 mod test_support;
 mod type_rendering;
@@ -104,15 +106,20 @@ pub use super::generated_projection::{GeneratedProjectionUnit, generated_project
 pub use crate::RUSTDOC_TOOLCHAIN;
 pub(crate) use call_bindings::{BoundOperation, bound_operation};
 pub use callback_inputs::ProjectedCallbackInput;
+pub(crate) use cargo_workspace::workspace_proof_key;
 pub(crate) use checked_calls::{NativeDispatch, NativeInvocation, NativeOperation};
 pub use resolution::resolve;
 pub(crate) use resolution::resolve_observing;
 pub(crate) use resolution_batch::ProjectionBatch;
 pub(crate) use scoped_await::ProjectedScopedAwait;
+pub(crate) use storage::artifact_fingerprint;
+pub(crate) use storage::recorded_key;
+#[cfg(test)]
+pub(crate) use storage::referenced_payload;
 
 use artifacts::{
-    PublishedProjection, fetch_remote_projection, projection_content_hash,
-    remove_legacy_projection_cache, write_cache_atomically, write_if_changed,
+    PublishedProjection, fetch_remote_projection, projection_content_hash, write_cache_atomically,
+    write_if_changed,
 };
 use cache_identity::{
     binding_build_identity, native_input_identity, projection_cache_identity, proof_graph_identity,
@@ -195,7 +202,7 @@ use types::{
     projectable_interface_bound,
 };
 
-const PROJECTION_SCHEMA: &str = "425";
+const PROJECTION_SCHEMA: &str = "427";
 pub type ProjectedMemberDemands = BTreeMap<(String, String), BTreeSet<String>>;
 pub type ProjectionDemandSites = BTreeMap<(String, String, Option<String>), BTreeSet<String>>;
 pub(crate) type ProjectedInstanceMembers = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
@@ -267,14 +274,29 @@ impl Projection {
         )
     }
 
-    pub(crate) fn native_proof_identity(&self) -> String {
+    pub(crate) fn program_oracle<'a>(
+        &'a self,
+        workspace: &'a Path,
+    ) -> crate::rust_interop::ProjectionOracle<'a> {
         // The runtime can add Cargo edges after projection. Those edges and
         // the probe toolchain affect caller proof, not the stored declaration.
-        proof_graph_identity(
+        let identity = proof_graph_identity(
             self.native_artifact_identity(),
             self.containment,
             &self.bound_dependencies,
-        )
+        );
+        let graph = self
+            .dependency_snapshot
+            .as_deref()
+            .and_then(|snapshot| snapshot.shared_probe_inputs.as_deref())
+            .unwrap_or_else(|| self.native_artifact_identity());
+        let placement = self.dependency_snapshot.as_deref().map_or(
+            &crate::shared_cache::overlap::Placement::Exact,
+            |snapshot| &snapshot.placement,
+        );
+        crate::rust_interop::ProjectionOracle::for_program(workspace, identity, self.containment)
+            .with_build_lease(graph, placement)
+            .with_proof_lease(cargo_workspace::proof_slot)
     }
 
     #[must_use]

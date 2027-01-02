@@ -1339,10 +1339,6 @@ pub(super) fn project_rustdoc(
         items.extend(macros::macro_reexports(dependency, document));
     }
     borrowed_graph::add_owners(&mut items);
-    super::descriptor_owners::add_backing_owners(
-        &mut items,
-        &format!("/deps/{}", dependency.name.replace('_', "-")),
-    );
     projected_associated_items.sort_by(|left, right| {
         (&left.namespace, &left.name, &left.rust_path).cmp(&(
             &right.namespace,

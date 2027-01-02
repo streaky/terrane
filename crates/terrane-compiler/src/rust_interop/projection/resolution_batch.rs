@@ -1,6 +1,5 @@
 //! In-memory projection reuse after each root has resolved and fingerprinted its inputs.
 use std::collections::VecDeque;
-use std::io;
 use std::rc::Rc;
 
 use serde_json::Value;
@@ -20,7 +19,7 @@ pub(crate) struct ProjectionBatch {
     entries: VecDeque<Rc<PreparedProjection>>,
     bytes: usize,
     hits: usize,
-    misses: usize,
+    lookups: usize,
 }
 
 pub(super) struct PreparedProjection {
@@ -64,6 +63,37 @@ fn can_share_generated_with_env(
     local: &crate::cache_identity::LocalRustInputs,
     env_is_set: impl FnMut(&str) -> bool,
 ) -> bool {
+    if !portable_configuration_with_env(local, env_is_set) {
+        return false;
+    }
+    let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
+    metadata.packages.iter().all(|package| {
+        let pinned_source = if package.source.is_none() {
+            package.manifest_path == workspace_manifest
+                || local.covers_manifest(&package.manifest_path)
+        } else {
+            package.is_registry_archive()
+        };
+        pinned_source
+            && !package.targets.iter().any(|target| {
+                target
+                    .kind
+                    .iter()
+                    .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
+            })
+    })
+}
+
+pub(super) fn portable_configuration(local: &crate::cache_identity::LocalRustInputs) -> bool {
+    portable_configuration_with_env(local, |key| {
+        std::env::var_os(key).is_some_and(|value| key == ARTIFACT_URL_ENV || !value.is_empty())
+    })
+}
+
+fn portable_configuration_with_env(
+    local: &crate::cache_identity::LocalRustInputs,
+    env_is_set: impl FnMut(&str) -> bool,
+) -> bool {
     if [
         ARTIFACT_URL_ENV,
         "RUSTC",
@@ -92,11 +122,11 @@ fn can_share_generated_with_env(
             })
         })
     });
-    if target_overrides
-        || ["source", "paths", "env"]
+    !target_overrides
+        && ["source", "paths", "env"]
             .iter()
-            .any(|key| config.get(key).is_some())
-        || [
+            .all(|key| config.get(key).is_none())
+        && [
             "rustc",
             "rustc-wrapper",
             "rustc-workspace-wrapper",
@@ -105,38 +135,17 @@ fn can_share_generated_with_env(
             "rustdocflags",
         ]
         .iter()
-        .any(|key| config["build"].get(key).is_some())
-    {
-        return false;
-    }
-    let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
-    metadata.packages.iter().all(|package| {
-        let pinned_source = if package.source.is_none() {
-            // Includes the synthetic workspace itself, whose manifest was
-            // generated from the already hashed dependency declarations.
-            package.manifest_path == workspace_manifest
-                || local.covers_manifest(&package.manifest_path)
-        } else {
-            package.is_registry_archive()
-        };
-        pinned_source
-            && !package.targets.iter().any(|target| {
-                target
-                    .kind
-                    .iter()
-                    .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
-            })
-    })
+        .all(|key| config["build"].get(key).is_none())
 }
 
-/// Only an absent or conclusively stale file permits installation. An
-/// unreadable or malformed header is neither a match nor a portable miss.
-pub(super) fn local_match(identity: &str, on_disk: &io::Result<Vec<u8>>) -> Option<bool> {
+/// An incompatible header must go through ordinary local recovery, not
+/// installation from another root. I/O errors are handled before lookup.
+pub(super) fn local_match(identity: &str, on_disk: Option<&[u8]>) -> Option<bool> {
     match on_disk {
-        Ok(bytes) => serde_json::from_slice::<ProjectionCacheIdentity<'_>>(bytes)
+        Some(bytes) => serde_json::from_slice::<ProjectionCacheIdentity<'_>>(bytes)
             .ok()
             .map(|header| header.cache_identity == identity),
-        Err(error) => (error.kind() == io::ErrorKind::NotFound).then_some(false),
+        None => Some(false),
     }
 }
 
@@ -146,7 +155,13 @@ impl ProjectionBatch {
     }
 
     pub(crate) fn misses(&self) -> usize {
-        self.misses
+        self.lookups - self.hits
+    }
+
+    // One lookup per resolution, including a cold or corrupt managed slot.
+    // An exclusive recheck after waiting for another producer is not a new lookup.
+    pub(super) fn begin_lookup(&mut self) {
+        self.lookups += 1;
     }
 
     pub(super) fn remember(&mut self, prepared: Rc<PreparedProjection>) {
@@ -174,7 +189,8 @@ impl ProjectionBatch {
     pub(super) fn reuse(
         &mut self,
         identity: &str,
-        on_disk: &io::Result<Vec<u8>>,
+        on_disk: Option<&[u8]>,
+        allow_install: bool,
     ) -> Option<(Rc<PreparedProjection>, bool)> {
         let hit = self
             .entries
@@ -183,23 +199,15 @@ impl ProjectionBatch {
             .and_then(|prepared| {
                 // The entire artifact must match, not just its header: the content hash doesn't
                 // cover all fields, and a different root's cache may have different provenance.
-                if on_disk
-                    .as_ref()
-                    .is_ok_and(|bytes| prepared.bytes.as_ref() == bytes)
-                {
+                if on_disk == Some(prepared.bytes.as_slice()) {
                     return Some((Rc::clone(prepared), false));
                 }
-                // Only locally generated artifacts may fill misses. Leave any configured
-                // published-artifact lookup authoritative.
-                if !prepared.share_on_miss || std::env::var_os(ARTIFACT_URL_ENV).is_some() {
-                    return None;
-                }
-                (local_match(identity, on_disk) == Some(false)).then(|| (Rc::clone(prepared), true))
+                // Only a portable producer and a portable destination may
+                // fill an unmanaged miss. Managed slots verify their own bytes.
+                (prepared.share_on_miss && allow_install).then(|| (Rc::clone(prepared), true))
             });
         if hit.is_some() {
             self.hits += 1;
-        } else {
-            self.misses += 1;
         }
         hit
     }

@@ -23,7 +23,11 @@ fn target_reads_cargo_config() {
     )
     .unwrap();
     assert_eq!(
-        selected_target(&directory, "host: x86_64-unknown-linux-gnu").unwrap(),
+        selected_target(
+            &crate::cache_identity::cargo_configuration(&directory).unwrap(),
+            "host: x86_64-unknown-linux-gnu",
+        )
+        .unwrap(),
         "wasm32-unknown-unknown"
     );
     fs::remove_dir_all(directory).unwrap();
@@ -45,7 +49,8 @@ fn rejects_json_target_config() {
     let config = directory.join(".cargo/config.toml");
     for target in ["\"targets/custom.json\"", "[\"targets/custom.json\"]"] {
         fs::write(&config, format!("[build]\ntarget = {target}\n")).unwrap();
-        let error = selected_target(&workspace, "host: x86_64-unknown-linux-gnu").unwrap_err();
+        let configuration = crate::cache_identity::cargo_configuration(&workspace).unwrap();
+        let error = selected_target(&configuration, "host: x86_64-unknown-linux-gnu").unwrap_err();
         assert!(
             error
                 .message

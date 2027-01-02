@@ -35,7 +35,8 @@ fn resolved_features_and_names() {
         .unwrap();
     node.features = vec!["default".to_owned(), "data-engine".to_owned()];
     let graph = metadata.graph();
-    let packages = Packages::new(&graph, BTreeMap::new());
+    let artifacts = std::cell::RefCell::default();
+    let packages = Packages::new(&graph, &artifacts);
     assert_eq!(
         namespace_overlays_from_metadata(&packages, &dependencies).unwrap(),
         [NamespaceOverlay {
@@ -72,8 +73,11 @@ fn resolved_version_gate() {
     });
     let overlays = |metadata: &terrane_rust_analysis::cargo_graph::Metadata| {
         let graph = metadata.graph();
-        namespace_overlays_from_metadata(&Packages::new(&graph, BTreeMap::new()), &dependencies)
-            .unwrap()
+        namespace_overlays_from_metadata(
+            &Packages::new(&graph, &std::cell::RefCell::default()),
+            &dependencies,
+        )
+        .unwrap()
     };
     for id in ["other", "selected"] {
         metadata
@@ -116,7 +120,8 @@ fn direct_target_no_collision() {
         .unwrap();
     node.features.push("bridge".to_owned());
     let graph = metadata.graph();
-    let packages = Packages::new(&graph, BTreeMap::new());
+    let artifacts = std::cell::RefCell::default();
+    let packages = Packages::new(&graph, &artifacts);
     let undeclared = namespace_overlays_from_metadata(
         &packages,
         &[dependency("adapter", "adapter", &["bridge"])],

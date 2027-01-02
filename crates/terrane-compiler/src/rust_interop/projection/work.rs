@@ -199,6 +199,36 @@ fn reuse_graph() {
 }
 
 #[test]
+fn open_owners_wait_for_selection() {
+    let root = fixture();
+    fs::write(root.join("src/main.trn"), SOURCE).unwrap();
+    fs::write(
+        root.join("vendor/projection-reuse-1.0.0/src/lib.rs"),
+        "pub struct Closed;\npub struct Open<T: Clone>(pub T);\npub enum Pending<V> { Ready(V), Waiting }\n",
+    ).unwrap();
+    let package = crate::Package::load(root.as_path()).unwrap();
+    let (projection, work) =
+        measure(|| super::resolve(&root, &package.rust_dependencies, None).unwrap());
+    for name in ["Open", "Pending"] {
+        let item = projection.item("/deps/projection-reuse", name).unwrap();
+        assert!(matches!(&item.kind,
+            super::ProjectedKind::ForeignType { generic_parameters, .. }
+            | super::ProjectedKind::Enum { generic_parameters, .. } if !generic_parameters.is_empty()));
+    }
+    let closed = projection.item("/deps/projection-reuse", "Closed").unwrap();
+    assert!(matches!(
+        closed.kind,
+        super::ProjectedKind::ForeignType {
+            send: true,
+            sync: true,
+            ..
+        }
+    ));
+    // Only Closed's two auto traits: even unsuccessful submissions count.
+    assert_eq!(work.compiled_probes, 2);
+}
+
+#[test]
 fn resolved_build_is_not_interface_demand() {
     let root = fixture();
     fs::write(root.join("src/main.trn"), SOURCE).unwrap();

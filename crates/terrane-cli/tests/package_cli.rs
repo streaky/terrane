@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
+#[path = "../../../tests/support/cache_command.rs"]
+mod cache_command;
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 struct TempPackage(PathBuf);
@@ -379,6 +382,7 @@ fn check_reports_projected_native_macro_error_and_warning() {
 
 #[test]
 fn manifest_file_and_package_directory_use_the_shared_cli_pipeline() {
+    use std::os::unix::fs::MetadataExt as _;
     let package = TempPackage::new();
     let executable = env!("CARGO_BIN_EXE_terrane");
 
@@ -448,12 +452,17 @@ fn manifest_file_and_package_directory_use_the_shared_cli_pipeline() {
         )
         .unwrap()
     );
-    fs::remove_dir_all(build_root.join("cache/target")).unwrap();
+    assert!(!build_root.join("cache/target").exists());
+    let original = fs::File::open(&executable_path).unwrap();
     let cached_build = Command::new(executable)
         .args(["build", package.0.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(cached_build.status.success());
+    assert_eq!(
+        original.metadata().unwrap().ino(),
+        fs::metadata(&executable_path).unwrap().ino()
+    );
     assert_eq!(
         PathBuf::from(String::from_utf8(cached_build.stdout).unwrap().trim()),
         executable_path
@@ -644,16 +653,23 @@ fn cached_dynamic_library_links_and_loads_without_shared_build_outputs() {
         "#![allow(unsafe_code)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn terrane_cache_answer() -> i32 { 42 }\n",
     )
     .unwrap();
-    let build = Command::new(env!("CARGO_BIN_EXE_terrane"))
-        .arg("build")
-        .arg(&package.0)
-        .output()
-        .unwrap();
+    let command = || cache_command::isolated(env!("CARGO_BIN_EXE_terrane"), &package.0);
+    let build = command().arg("build").arg(&package.0).output().unwrap();
     assert!(build.status.success(), "{build:?}");
     let artifact = PathBuf::from(String::from_utf8(build.stdout).unwrap().trim());
     let slot = artifact.parent().unwrap();
-    // A host must load solely from the public slot, not accidentally from Cargo's outputs.
-    fs::remove_dir_all(package.0.join(".trn/cache/target")).unwrap();
+    // Check the private cache really held a native build, then evict it
+    // through the same command a user would run before linking a consumer.
+    let native_present = || {
+        let info = command().args(["cache", "info"]).output().unwrap();
+        assert!(info.status.success(), "{info:?}");
+        String::from_utf8(info.stdout).unwrap().contains("native:")
+    };
+    assert!(native_present());
+    let clean = command().args(["cache", "clean"]).output().unwrap();
+    assert!(clean.status.success(), "{clean:?}");
+    assert!(!native_present());
+    assert!(artifact.is_file());
     let source = package.0.join("host.rs");
     fs::write(
         &source,
@@ -1642,7 +1658,7 @@ fn stable_build_roles_invalidate_changed_sources_and_isolate_tests() {
         String::from_utf8(output.stdout).unwrap()
     };
     assert_eq!(invoke("run"), "manifest CLI\n");
-    assert!(!legacy.exists());
+    assert!(legacy.join("terrane-build.toml").is_file());
     assert_eq!(
         fs::read_to_string(unrelated.join("keep.txt")).unwrap(),
         "user-owned"
@@ -1651,6 +1667,7 @@ fn stable_build_roles_invalidate_changed_sources_and_isolate_tests() {
         fs::read_to_string(unmarked_hash.join("keep.txt")).unwrap(),
         "not-a-generated-crate"
     );
+    fs::remove_dir_all(legacy).unwrap();
     fs::remove_dir_all(unrelated).unwrap();
     fs::remove_dir_all(unmarked_hash).unwrap();
     fs::create_dir_all(package.0.join("tests/unit")).unwrap();

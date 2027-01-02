@@ -101,6 +101,7 @@ where
     E: Send,
 {
     let cache_enabled = crate::cache_scope::enabled();
+    let references = crate::shared_cache::project_references();
     let reporting = crate::compilation_progress::reporting();
     let queue = Mutex::new((jobs.enumerate(), None::<(usize, E)>));
     let run = || loop {
@@ -123,9 +124,11 @@ where
     std::thread::scope(|scope| {
         for worker in 0..workers {
             let run = &run;
+            let references = references.clone();
             if std::thread::Builder::new()
                 .stack_size(WORKER_STACK_SIZE)
                 .spawn_scoped(scope, move || {
+                    let _references = crate::shared_cache::inherit_references(references);
                     crate::cache_scope::with_enabled(cache_enabled, || {
                         crate::compilation_progress::with_reporting(reporting, run);
                     });

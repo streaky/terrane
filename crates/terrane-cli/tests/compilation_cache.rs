@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "../../../tests/support/fixture.rs"]
+mod fixture;
 #[path = "../../../tests/support/private_cache.rs"]
 mod private_cache;
 
@@ -33,7 +35,7 @@ impl Package {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        copy_fixture(&workspace.join("tests/conformance/run").join(case), &root);
+        fixture::copy_project(&workspace.join("tests/conformance/run").join(case), &root);
         Self(root.canonicalize().unwrap())
     }
     fn build(&self) -> Output {
@@ -264,18 +266,171 @@ fn changed_imported_contract_rechecks_unchanged_caller() {
     assert_eq!(package.output(), "fixed\n");
 }
 
-fn copy_fixture(source: &std::path::Path, destination: &std::path::Path) {
-    fs::create_dir_all(destination).unwrap();
-    for entry in fs::read_dir(source).unwrap() {
-        let entry = entry.unwrap();
-        if matches!(entry.file_name().to_str(), Some(".trn" | "target")) {
-            continue;
+// These tests run under private_cache::run. Evict the actual payload; removing
+// its project reference alone would simply repair that reference on an exact hit.
+fn evict_projections() {
+    let slots = std::env::home_dir()
+        .unwrap()
+        .join("cache/terrane-v1/projections");
+    if slots.exists() {
+        for slot in fs::read_dir(slots).unwrap() {
+            let path = slot.unwrap().path().join("projection.bin");
+            if path.is_file() {
+                fs::remove_file(path).unwrap();
+            }
         }
-        let target = destination.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_fixture(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
+    }
+}
+
+#[test]
+fn overlapping_aliases_preserve_cold_diagnostics_and_history() {
+    if private_cache::run() {
+        return;
+    }
+    let home = std::env::home_dir().unwrap();
+    let fixture = || Package::native_fixture("projected-static-associated-owner");
+    let original = fixture();
+    let renamed = fixture();
+    let manifest = renamed.0.join("package.toml");
+    let text = fs::read_to_string(&manifest).unwrap().replace(
+        "[rust-dependencies.bytes]",
+        "[rust-dependencies.renamed]\npackage = 'bytes'",
+    );
+    fs::write(
+        manifest,
+        format!("{text}\n[rust-dependencies.itoa]\nversion = '=1.0.18'\n"),
+    )
+    .unwrap();
+    let source = fs::read_to_string(original.0.join("src/main.trn")).unwrap();
+    let check = |package: &Package, cache: &str| {
+        Command::new(env!("CARGO_BIN_EXE_terrane"))
+            .env("TERRANE_CACHE_DIR", home.join(cache))
+            .env("CARGO_NET_OFFLINE", "true")
+            .arg("check")
+            .arg(&package.0)
+            .output()
+            .unwrap()
+    };
+    let history = || {
+        let bytes = fs::read(renamed.0.join(".trn/projection-cache.json")).unwrap();
+        let record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        (
+            record["content_hash"].as_str().unwrap().to_owned(),
+            record["removed"].clone(),
+        )
+    };
+    // The original spelling is unavailable in the second project, even if
+    // the first just produced the document that declares the requested item.
+    let rejection = |cache| {
+        let failed = check(&renamed, cache);
+        let message = String::from_utf8(failed.stderr).unwrap();
+        assert!(
+            !failed.status.success()
+                && message.contains("error[S2027]: Rust dependency `bytes` is not declared"),
+            "{message}"
+        );
+        let errors = message
+            .lines()
+            .filter(|line| line.contains("error["))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        (errors, history())
+    };
+    let cold = rejection("cold");
+    let warm = check(&original, "shared");
+    assert!(
+        warm.status.success(),
+        "{}",
+        String::from_utf8_lossy(&warm.stderr)
+    );
+    assert_eq!(rejection("shared"), cold);
+    renamed.source(&source.replace("/deps/bytes/", "/deps/renamed/"));
+    let recovered = check(&renamed, "shared");
+    assert!(
+        recovered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&recovered.stderr)
+    );
+    assert_eq!(history(), cold.1);
+}
+
+#[test]
+fn damaged_plans_and_proofs_preserve_cold_diagnostics() {
+    if private_cache::run() {
+        return;
+    }
+    let cache = std::env::home_dir().unwrap().join("cache/terrane-v1");
+    let reject = || {
+        let package = Package::native_fixture("projected-static-associated-owner");
+        let source = fs::read_to_string(package.0.join("src/main.trn")).unwrap();
+        package.source(&source.replace("/deps/bytes/", "/deps/undeclared/"));
+        let result = Command::new(env!("CARGO_BIN_EXE_terrane"))
+            // Each checkout is entered from a different shell and measured
+            // separately. Recovered plans and bound decisions must still match.
+            .current_dir(&package.0)
+            .env("PWD", &package.0)
+            .env("TERRANE_TEST_TIMING_FILE", package.0.join("timings"))
+            .env("CARGO_NET_OFFLINE", "true")
+            .arg("check")
+            .arg(&package.0)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            !result.status.success() && stderr.contains("error[S2027]"),
+            "{stderr}"
+        );
+        let diagnostics = stderr
+            .lines()
+            .filter(|line| line.contains("error["))
+            // Each invocation must diagnose its own tree. Compare the
+            // relative path, location, code and message across checkouts.
+            .map(|line| {
+                line.strip_prefix(package.0.to_str().unwrap())
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
+        (
+            diagnostics,
+            fs::read(package.0.join("terrane-dependencies.lock")).unwrap(),
+            fs::read(package.0.join(".trn/projection-cache.json")).unwrap(),
+        )
+    };
+    let cold = reject();
+    let mut records = Vec::new();
+    for category in ["rustdoc", "proofs"] {
+        for slot in fs::read_dir(cache.join(category)).unwrap() {
+            for file in fs::read_dir(slot.unwrap().path()).unwrap() {
+                let path = file.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "plan")
+                    || path.ends_with("bounds.json")
+                {
+                    records.push((path.clone(), fs::read(&path).unwrap()));
+                }
+            }
+        }
+    }
+    assert!(
+        records
+            .iter()
+            .any(|(path, _)| path.extension().unwrap() == "plan")
+    );
+    // The projects must resolve from the shared evidence, not the completed
+    // projection. An uncontained platform can have plans but no shared bounds.
+    for damage in [false, true] {
+        evict_projections();
+        if damage {
+            for (path, _) in &records {
+                fs::write(path, "{truncated").unwrap();
+            }
+        }
+        let (diagnostics, lock, history) = reject();
+        assert_eq!(diagnostics, cold.0);
+        assert_eq!(lock, cold.1);
+        assert_eq!(history, cold.2);
+        for (path, original) in &records {
+            assert_eq!(&fs::read(path).unwrap(), original);
         }
     }
 }
@@ -318,10 +473,8 @@ function main;
         (wrong_owner_executor, Some("T0119"), ""),
     ] {
         package.source(source);
-        let projection = package.0.join(".trn/dependencies/projection.json");
-        if projection.exists() {
-            fs::remove_file(&projection).unwrap();
-        }
+        evict_projections();
+        let workspace = package.0.join(".trn/dependencies");
         let mut cold_diagnostics = None;
         for _ in 0..2 {
             // Force semantic reanalysis while retaining the projection on the second pass.
@@ -350,7 +503,8 @@ function main;
             } else {
                 assert!(checked.status.success(), "{stderr}");
             }
-            assert!(projection.is_file(), "the warm pass must load a projection");
+            assert!(workspace.join("projection.ref").is_file());
+            assert!(!workspace.join("projection.json").exists());
             if let Some(cold) = &cold_diagnostics {
                 assert_eq!(&diagnostics, cold, "{stderr}");
             } else {
@@ -379,11 +533,31 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
         .unwrap();
     for (source, rejects) in [(accepted.as_str(), false), (rejected.as_str(), true)] {
         package.source(source);
-        let projection = package.0.join(".trn/dependencies/projection.json");
-        if projection.exists() {
-            fs::remove_file(projection).unwrap();
-        }
-        for _ in 0..2 {
+        evict_projections();
+        let workspace = package.0.join(".trn/dependencies");
+        let answers = || {
+            let mut key = workspace
+                .canonicalize()
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes()
+                .to_vec();
+            key.push(0);
+            key.extend_from_slice(b"program-oracle.json");
+            terrane_compiler::shared_cache::directory(
+                terrane_compiler::shared_cache::Kind::Proof,
+                &key,
+            )
+            .unwrap()
+            .join("program-oracle.json")
+        };
+        for pass in 0..2 {
+            if rejects && pass == 1 {
+                // Recover a rejected call from rustc, not the preceding accepted
+                // call's reused target name or a partially written answer map.
+                assert!(answers().is_file());
+                fs::write(answers(), b"{").unwrap();
+            }
             let snapshots = package.snapshots();
             if snapshots.exists() {
                 fs::remove_dir_all(snapshots).unwrap();
@@ -394,10 +568,22 @@ fn native_receiver_predicates_survive_projection_cache_reloads() {
                 .output()
                 .unwrap();
             let stderr = String::from_utf8(checked.stderr).unwrap();
+            assert!(!workspace.join("src/bin").exists(), "{stderr}");
+            assert!(workspace.join("projection.ref").is_file(), "{stderr}");
+            assert!(!workspace.join("projection.json").exists());
             if rejects {
                 assert!(!checked.status.success(), "{stderr}");
                 assert!(stderr.contains("error[T0119]"), "{stderr}");
                 assert!(stderr.contains("borrowed = ref value"), "{stderr}");
+                let recovered: serde_json::Value =
+                    serde_json::from_slice(&fs::read(answers()).unwrap()).unwrap();
+                assert!(
+                    recovered["calls"]
+                        .as_object()
+                        .unwrap()
+                        .values()
+                        .any(|call| call["answer"] == "No")
+                );
             } else {
                 assert!(checked.status.success(), "{stderr}");
             }
@@ -457,7 +643,17 @@ json.dump({"format": 1, "generated_sources": [{"identity": "value", "source": so
     assert_eq!(package.output(), expected);
     let declarations_stamp = package.cache_stamp("declarations");
     let compilation_stamp = package.cache_stamp("compilation");
-    let warm = package.build();
+    let warm = Command::new(env!("CARGO_BIN_EXE_terrane"))
+        .current_dir(&package.0)
+        .env("PWD", &package.0)
+        .env("OLDPWD", package.0.parent().unwrap())
+        .env("SHLVL", "9")
+        .env("_", env!("CARGO_BIN_EXE_terrane"))
+        .env("TERRANE_TEST_TIMING_FILE", package.0.join("timings"))
+        .arg("build")
+        .arg(package.0.join("package.toml"))
+        .output()
+        .unwrap();
     assert!(
         warm.status.success(),
         "{}",

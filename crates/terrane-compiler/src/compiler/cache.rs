@@ -71,33 +71,34 @@ pub(super) fn capture(package: &Package, expected_sources: Option<&str>) -> Opti
     hash.part(root.as_os_str().as_encoded_bytes());
     // Consumers are executed before compilation lookup; their actual generated output is part
     // of the expanded package key, so arbitrary consumer environment is not cached here.
-    // Shell/tool environment is still relevant to Cargo and Rust dependency resolution.
-    let mut environment = std::env::vars_os().collect::<Vec<_>>();
-    environment.sort();
     let include_all_environment = !package.rust_dependencies.is_empty();
-    for (name, value) in environment.into_iter().filter(|(name, _)| {
-        include_all_environment
-            || name.to_str().is_some_and(|name| {
-                name.starts_with("CARGO_")
-                    || name.starts_with("RUST")
-                    || name.starts_with("TERRANE_")
-                    || matches!(
-                        name,
-                        "PATH"
-                            | "HOME"
-                            | "CARGO_HOME"
-                            | "RUSTUP_HOME"
-                            | "RUSTUP_TOOLCHAIN"
-                            | "CC"
-                            | "CXX"
-                            | "AR"
-                            | "TARGET"
-                            | "HOST"
-                            | "PKG_CONFIG_PATH"
-                            | "LIBRARY_PATH"
-                    )
-            })
-    }) {
+    let mut environment = terrane_rust_analysis::cargo_environment()
+        .filter(|(name, _)| {
+            include_all_environment
+                || name.to_str().is_some_and(|name| {
+                    name.starts_with("CARGO_")
+                        || name.starts_with("RUST")
+                        || name.starts_with("TERRANE_")
+                        || matches!(
+                            name,
+                            "PATH"
+                                | "HOME"
+                                | "CARGO_HOME"
+                                | "RUSTUP_HOME"
+                                | "RUSTUP_TOOLCHAIN"
+                                | "CC"
+                                | "CXX"
+                                | "AR"
+                                | "TARGET"
+                                | "HOST"
+                                | "PKG_CONFIG_PATH"
+                                | "LIBRARY_PATH"
+                        )
+                })
+        })
+        .collect::<Vec<_>>();
+    environment.sort_unstable();
+    for (name, value) in environment {
         hash.part(name.as_encoded_bytes());
         hash.part(value.as_encoded_bytes());
     }
@@ -145,11 +146,13 @@ fn projection_inputs(
         ".trn/projection-cache.json",
         ".trn/dependencies/Cargo.toml",
         ".trn/dependencies/Cargo.lock",
-        ".trn/dependencies/projection.json",
     ] {
         hash.file(&root.join(name))?;
     }
     if !package.rust_dependencies.is_empty() {
+        let artifact =
+            crate::rust_interop::projection::artifact_fingerprint(&root.join(".trn/dependencies"))?;
+        hash.part(artifact.as_bytes());
         let current;
         let sources = if let Some(sources) = expected_sources {
             sources

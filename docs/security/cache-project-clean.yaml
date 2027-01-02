@@ -1,0 +1,67 @@
+format: 1
+id: cache.project-clean
+kind: security-contract
+surface: null
+lifecycle:
+  status: current
+  stability: experimental
+  since: "0.1"
+  deprecated-since: null
+  removed-in: null
+  replacement: null
+documentation:
+  status: complete
+  title: Project cache cleanup
+  title-style: text
+  summary: >-
+    Confine explicit project cleanup to identified, idle legacy files under the selected package's generated storage.
+  tags: [security, filesystem, cache]
+  sections: []
+  see-also: []
+security:
+  audiences: [core, application]
+  invariant: |-
+    Only explicit project cleanup can authorize removal through this path. Inspection and preview do not remove files. Preview and removal use the same local evidence, nonblocking advisory locks, ownership and identity checks. No shared index supplies deletion candidates. A candidate must be a regular single-link file beneath the selected project's `.trn`, not a symlink, mount crossing or nested project. Removal uses a verified parent handle and a single basename, never a recursive delete. Existing lock files retain their identity.
+  threats:
+    - Project caches can contain authored files, offline-only inputs, unrelated exports and obsolete data alongside current compiler outputs.
+    - A symlink or a misleading directory name must not redirect cleanup to another tree. A changed file or a cooperating reader must not lose its file to an old preview.
+    - Mistyped project options must not instead invoke global cache eviction.
+  assumptions:
+    - The operator chooses an owned, trusted local package and reserves compiler-generated filenames for Terrane. The kernel and filesystem enforce Linux descriptor-relative resolution, advisory locks and inode identities. Procfs exposes the process's own descriptors.
+    - Active tools coordinate through the documented role, dependency, Cargo and session locks. Older versions that do not use those locks must be stopped before migration.
+  limitations:
+    - Recognition is conservative, not authentication. Deliberately forged compiler outputs in an otherwise trusted project cannot be distinguished from the originals.
+    - There is no atomic conditional unlink by inode. A hostile process with write authority can race final verification and unlink or move an already opened directory. Do not run cleanup in a checkout under adversarial mutation.
+    - Preview is a point-in-time estimate, not a reservation. Hash-named records require both a generated dependency workspace and a recognized record shape. A filename hash is not authentication. Unverifiable sidecars, workspace ownership markers, lockfiles and empty directories can remain. Mount crossings, hostile concurrent renames and all historical toolchain layouts are not exhaustively tested.
+  guidance: |-
+    Use `terrane cache clean --project --dry-run` first. Review skipped groups and preserve offline sources. The separate unqualified clean command acts on the user cache, not the selected checkout.
+  review:
+    considerations:
+      - Review ownership evidence, basename and ancestor checks, lock lifetimes and order, current publication paths, and handling of renamed, linked and unrelated files together.
+      - Run the project cache CLI scenarios and legacy recognizer tests in isolated workspaces. Include preview parity, repeated cleanup, busy paths, independent shared collection and offline rebuilding.
+  files:
+    - path: crates/terrane-compiler/src/shared_cache/project.rs
+      role: enforcement
+      detail: Project anchor, protected subtrees and explicit selection boundary.
+    - path: crates/terrane-compiler/src/shared_cache/project/files.rs
+      role: enforcement
+      detail: Confined opens, ownership, locks, final identity checks and single-file unlink.
+    - path: crates/terrane-compiler/src/shared_cache/project/ownership.rs
+      role: enforcement
+      detail: Generated workspace checks, exact legacy role fingerprints, hash-named dependency records, protected outputs, proof of independent executable publication, and cleanup tests preserving current outputs including host and target Rustdoc cache markers.
+    - path: crates/terrane-compiler/src/shared_cache/project/legacy.rs
+      role: enforcement
+      detail: Checksummed snapshot and Cargo layout recognizers with boundary witnesses.
+    - path: crates/terrane-cli/src/cache_command.rs
+      role: dependency
+      detail: Explicit command selection and reporting.
+    - path: crates/terrane-compiler/src/native_build.rs
+      role: dependency
+      detail: Generated role names, workspace locks and manifest layouts.
+    - path: crates/terrane-cli/tests/shared_cache.rs
+      role: evidence
+      detail: Isolated CLI checks of symlink refusal, record shape and identity, role ownership, preview, busy files, preservation of published outputs and active fingerprints, repeat cleanup and offline use.
+provenance:
+  specification: []
+  conformance: []
+  compiler: null

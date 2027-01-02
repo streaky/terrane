@@ -1,4 +1,6 @@
 //! Owns generated Cargo workspaces, execution, metadata, and resolved dependency locks.
+mod bounds;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -11,8 +13,7 @@ use super::{
     io_error, write_cache_atomically, write_if_changed,
 };
 pub(super) use crate::native_hydration::DEPENDENCY_LOCK_FILE;
-
-pub(super) const TIMING_FILE: &str = "TERRANE_TEST_TIMING_FILE";
+use crate::shared_cache::overlap::Placement;
 
 /// Cargo can turn an index read error into "no matching package" in frozen
 /// mode. Keep the error visible without changing the effective build
@@ -51,6 +52,10 @@ pub(super) fn write_workspace_with_bound_dependencies(
     dependencies: &[RustDependency],
     bound_dependencies: &[ProjectedBoundDependency],
 ) -> Result<(), ProjectionError> {
+    // The base manifest was already written and resolved under this lock.
+    if bound_dependencies.is_empty() {
+        return Ok(());
+    }
     let mut dependencies = dependencies.to_vec();
     for dependency in bound_dependencies {
         if let Some(existing) = dependencies
@@ -79,13 +84,15 @@ pub(super) fn write_workspace_with_bound_dependencies(
 }
 
 pub(super) fn fetch_offline(root: &Path, workspace: &Path) -> Result<(), ProjectionError> {
-    run_cargo_with_fetch_root(
+    run_cargo_in(
         workspace,
         &["fetch", "--offline"],
         CargoToolchain::Default,
         CargoExecution::Host,
         Some(root),
+        None,
     )
+    .map(drop)
 }
 
 fn offline_fetch_hint(root: &Path, stderr: &str) -> &'static str {
@@ -159,22 +166,132 @@ pub(super) fn write_workspace(
     Ok(())
 }
 
+pub(super) fn proof_key(workspace: &Path, filename: &str) -> std::io::Result<Vec<u8>> {
+    Ok(workspace_proof_key(&workspace.canonicalize()?, filename))
+}
+
+pub(crate) fn workspace_proof_key(workspace: &Path, filename: &str) -> Vec<u8> {
+    let mut key = workspace.as_os_str().as_encoded_bytes().to_vec();
+    key.push(0);
+    key.extend_from_slice(filename.as_bytes());
+    key
+}
+
+pub(super) fn proof_slot(
+    workspace: &Path,
+    filename: &str,
+) -> std::io::Result<Option<(fs::File, std::path::PathBuf)>> {
+    if !crate::shared_cache::active() {
+        return Ok(None);
+    }
+    let entry = crate::shared_cache::lock(
+        crate::shared_cache::Kind::Proof,
+        &proof_key(workspace, filename)?,
+    )?;
+    let path = entry.path().to_owned();
+    Ok(Some((entry.into_guard(), path)))
+}
+
+/// The compiler supplies the resolved build inputs, including the selected target,
+/// effective configuration and mutable source fingerprints. An explicit host
+/// target still needs a different Cargo layout from an implicit host build.
+impl terrane_rust_analysis::ProbeBuildLease for Placement {
+    fn shared_bounds(
+        &self,
+        graph: &str,
+        role: &str,
+    ) -> Option<Box<dyn terrane_rust_analysis::BoundStore>> {
+        if matches!(self, Self::Exact) || !crate::shared_cache::active() {
+            return None;
+        }
+        bounds::lease(graph, role)
+    }
+
+    fn acquire(
+        &self,
+        graph: &str,
+        containment: Containment,
+    ) -> std::io::Result<Option<terrane_rust_analysis::CargoBuild>> {
+        if !crate::shared_cache::active() {
+            return Ok(None);
+        }
+        let mut hash = crate::cache_io::HashWriter::new();
+        hash.part(b"projection-probes-v1");
+        hash.part(RUSTDOC_TOOLCHAIN.as_bytes());
+        hash.part(&[u8::from(containment == Containment::Enforced)]);
+        let target = terrane_rust_analysis::cargo_target_override()
+            .or_else(|| std::env::var("CARGO_BUILD_TARGET").ok());
+        hash.part(target.as_deref().unwrap_or_default().as_bytes());
+        if let Some(build) = self.try_build(&hash)? {
+            return Ok(Some(build));
+        }
+        let mut exact = hash.clone();
+        exact.part(graph.as_bytes());
+        if containment == Containment::Enforced
+            && let Self::Mixed(plan) = self
+        {
+            return plan
+                .build(&hash, "debug", exact.finish_hex(), None)
+                .map(Some);
+        }
+        crate::shared_cache::native_build(exact.finish_hex()).map(Some)
+    }
+}
+
 pub(super) fn run_cargo(
     directory: &Path,
     arguments: &[&str],
     toolchain: CargoToolchain,
     execution: CargoExecution,
-) -> Result<(), ProjectionError> {
-    run_cargo_with_fetch_root(directory, arguments, toolchain, execution, None)
+) -> Result<Vec<u8>, ProjectionError> {
+    run_cargo_in(directory, arguments, toolchain, execution, None, None)
 }
 
-fn run_cargo_with_fetch_root(
+// Stage raw JSON in the workspace, but share dependency compilation.
+// Separate contained build scripts by graph and sandbox policy.
+fn rustdoc_build(
+    directory: &Path,
+    placement: &Placement,
+    sandboxed: bool,
+) -> Result<terrane_rust_analysis::CargoBuild, ProjectionError> {
+    let mut hash = crate::cache_io::HashWriter::new();
+    hash.part(RUSTDOC_TOOLCHAIN.as_bytes());
+    hash.part(&[u8::from(sandboxed)]);
+    if let Some(lease) = placement
+        .try_build(&hash)
+        .map_err(io_error("lease shared Rustdoc dependencies"))?
+    {
+        return Ok(lease);
+    }
+    let mut exact = hash.clone();
+    if let Placement::Mixed(plan) = placement {
+        // Include mutable source fingerprints, not just relative patch paths.
+        exact.part(plan.native_inputs.as_bytes());
+    } else {
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            exact.part(
+                &fs::read(directory.join(file))
+                    .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
+            );
+        }
+    }
+    if sandboxed && let Placement::Mixed(plan) = placement {
+        plan.build(&hash, "debug", exact.finish_hex(), None)
+            .map_err(io_error("lease Rustdoc build directories"))
+    } else {
+        crate::shared_cache::native_build(exact.finish_hex())
+            .map_err(io_error("prepare Rustdoc build directory"))
+    }
+}
+
+pub(super) fn run_cargo_in(
     directory: &Path,
     arguments: &[&str],
     toolchain: CargoToolchain,
     execution: CargoExecution,
     fetch_root: Option<&Path>,
-) -> Result<(), ProjectionError> {
+    rustdoc: Option<&Placement>,
+) -> Result<Vec<u8>, ProjectionError> {
     let sandboxed = matches!(execution, CargoExecution::Contained);
     let canonical_directory = if sandboxed {
         Some(
@@ -186,25 +303,15 @@ fn run_cargo_with_fetch_root(
         None
     };
     let working_directory = canonical_directory.as_deref().unwrap_or(directory);
-    // Leave final JSON in the workspace, but share dependency compilation.
-    // Separate contained build scripts by graph and sandbox policy.
-    let build = if crate::shared_cache::active() && arguments.first() == Some(&"rustdoc") {
-        let mut hash = crate::cache_io::HashWriter::new();
-        hash.part(super::RUSTDOC_TOOLCHAIN.as_bytes());
-        hash.part(&[u8::from(sandboxed)]);
-        for file in ["Cargo.toml", "Cargo.lock"] {
-            hash.part(
-                &std::fs::read(working_directory.join(file))
-                    .map_err(io_error("fingerprint Rustdoc dependency graph"))?,
-            );
-        }
-        Some(
-            crate::shared_cache::native_build(hash.finish_hex())
-                .map_err(io_error("prepare Rustdoc build directory"))?,
-        )
-    } else {
-        None
-    };
+    // Metadata and unit-plan queries don't compile any targets.
+    let permit = rustdoc
+        .map(|_| terrane_rust_analysis::TestBuild::acquire())
+        .transpose()
+        .map_err(io_error("schedule Rustdoc build"))?;
+    let build = rustdoc
+        .filter(|_| crate::shared_cache::active())
+        .map(|placement| rustdoc_build(working_directory, placement, sandboxed))
+        .transpose()?;
     let mut command = if sandboxed {
         let mut command = Command::new("bwrap");
         command.args([
@@ -222,20 +329,22 @@ fn run_cargo_with_fetch_root(
             "--bind",
         ]);
         command.arg(working_directory).arg(working_directory);
-        if let Some((_, build_dir)) = &build {
-            command.arg("--bind").arg(build_dir).arg(build_dir);
+        if let Some(build) = &build {
+            build.bind(&mut command);
         }
         command.args(["--", "cargo"]);
         command
     } else {
         Command::new("cargo")
     };
-    if let Some((_, build_dir)) = &build {
-        command.env("CARGO_BUILD_BUILD_DIR", build_dir);
+    if let Some(build) = &build {
+        command.env("CARGO_BUILD_BUILD_DIR", &build.directory);
     }
     crate::rust_interop::configure_projection_cargo_command(&mut command);
     let toolchain_hint = if matches!(toolchain, CargoToolchain::RustdocNightly) {
-        command.env_remove(TIMING_FILE);
+        if let Some(permit) = &permit {
+            permit.configure(&mut command);
+        }
         if let Some(log) = default_registry_log() {
             command.env("CARGO_LOG", log);
         }
@@ -252,10 +361,7 @@ fn run_cargo_with_fetch_root(
             message: format!("cannot run Cargo dependency projection: {error}{toolchain_hint}"),
         })?;
     if output.status.success() {
-        if arguments.first() == Some(&"rustdoc") {
-            super::package_identities::record_artifacts(working_directory, &output.stdout)?;
-        }
-        return Ok(());
+        return Ok(output.stdout);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let hint = fetch_root.map_or("", |root| offline_fetch_hint(root, &stderr));
@@ -338,5 +444,7 @@ pub(super) fn containment() -> Containment {
     });
     *CONTAINMENT
 }
+#[cfg(test)]
+mod probe_tests;
 #[cfg(test)]
 mod tests;

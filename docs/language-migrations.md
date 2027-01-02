@@ -342,3 +342,19 @@ Namespace bindings that store callable values now report `T0012`; declare a name
 **Keep.** Two paths to the same declaration are valid, as are separate instance and static members. A replacement still has to respect any base-class field type.
 
 **Verify.** Check the using class and exercise the selected field or method on it and its subclasses. See [traits](../manual/reference/records/language/classes/traits.yaml) and `transitive_trait_conflicts_precede_subclass_checks`.
+
+### 2027-01-01 — Select the defining Rust dependency for ambiguous types
+
+**`select-versioned-rust-owner` · Behaviour review; required edit for ambiguous imports.** Check facades that mention the same type path from multiple versions of a Rust crate. A signature-only name could previously expose fields or methods from the wrong version, even when the application compiled.
+
+**Change.** Instead of `from /deps/witness import Hidden`, use `from /deps/terrane-versioned-trait import Hidden` for the integer-backed type or `from /deps/provider-v2 import Hidden` for the boolean-backed type when those are the declared dependency aliases. A real, unambiguous facade re-export remains valid. Do not change a field type to accommodate an accidental binding.
+
+**Verify.** Check and run consumers of both versions, including generated callers. The first check regenerates the projected interfaces; keep the dependency lock. Compare the exact field types and methods after a repeat. See [Rust dependency imports](../manual/reference/records/packages/rust-dependencies.yaml), [the versioned descriptor fixture](../tests/conformance/run/projected-versioned-trait-defaults/) and `versioned_signature_owners`.
+
+### 2027-01-02 — Use explicit native build inputs
+
+**`native-build-shell-state` · Behaviour review.** Check build scripts, procedural macros and embedded Rust for build-time reads of `PWD`, `OLDPWD`, `SHLVL` or `_`. Terrane no longer passes those shell variables to Cargo. A required read can fail; an optional read can silently take its fallback.
+
+**Change.** For a path relative to the Rust crate, replace `env!("PWD")` with `env!("CARGO_MANIFEST_DIR")`. If the input really comes from the invoking project, pass it explicitly instead. A generated crate's manifest directory is not the Terrane package root. Do not change runtime environment reads.
+
+**Verify.** Check and build from the package directory and its parent, then compare the generated interface and program output. The first check can regenerate older records without changing the lock. See [generated builds](../manual/reference/records/internals/build-toolchain-profiles.yaml) and `overlapping_graphs_reuse_common_native_and_rustdoc_work`.

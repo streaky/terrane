@@ -1,6 +1,9 @@
 //! User-owned cache slots. The slot selects *where* to look. A caller must
 //! still validate all inputs after acquiring the lock and before publication.
+pub(crate) mod overlap;
 mod policy;
+pub mod project;
+mod references;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -12,8 +15,11 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest as _, Sha256};
+use terrane_rust_analysis::CargoBuild;
 
 pub use policy::{Maintenance, Report, maintain, set_gc_launcher};
+pub use references::track_project;
+pub(crate) use references::{inherit_references, project_references};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -27,10 +33,12 @@ pub enum Kind {
     ToolBinary,
     Reconciliation,
     Rustdoc,
+    Proof,
+    References,
 }
 
 impl Kind {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::Packages,
         Self::Projection,
         Self::Sysroot,
@@ -41,6 +49,8 @@ impl Kind {
         Self::ToolBinary,
         Self::Reconciliation,
         Self::Rustdoc,
+        Self::Proof,
+        Self::References,
     ];
 
     const fn name(self) -> &'static str {
@@ -55,6 +65,8 @@ impl Kind {
             Self::ToolBinary => "tool-binaries",
             Self::Reconciliation => "reconciliation",
             Self::Rustdoc => "rustdoc",
+            Self::Proof => "proofs",
+            Self::References => "references",
         }
     }
 }
@@ -132,10 +144,27 @@ fn package_idle(path: &Path) -> io::Result<bool> {
 #[derive(Debug)]
 pub struct Entry {
     path: PathBuf,
-    _guard: File,
+    guard: File,
 }
 
 impl Entry {
+    fn record_use(&self, kind: Kind, held: &fs::Metadata) -> io::Result<()> {
+        let touch_after = settings()?.interval.min(Duration::from_hours(24));
+        if held
+            .modified()?
+            .elapsed()
+            .is_ok_and(|age| age >= touch_after)
+        {
+            self.guard.set_modified(SystemTime::now())?;
+        }
+        references::record(kind, &self.path);
+        Ok(())
+    }
+
+    pub(crate) fn into_guard(self) -> File {
+        self.guard
+    }
+
     pub(crate) fn can_repair_package(&self) -> io::Result<bool> {
         package_idle(&self.path)
     }
@@ -146,10 +175,21 @@ impl Entry {
         path.canonicalize()
     }
 
+    pub(crate) fn into_build(self) -> io::Result<CargoBuild> {
+        let directory = self.build_directory()?;
+        Ok(CargoBuild::new(self.guard, directory))
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+pub(crate) fn native_target(build: &CargoBuild) -> io::Result<PathBuf> {
+    let path = build.directory.join("terrane-target");
+    private_directory(&path)?;
+    path.canonicalize()
 }
 
 fn settings() -> io::Result<&'static policy::Settings> {
@@ -254,7 +294,7 @@ pub fn lock(kind: Kind, key: &[u8]) -> io::Result<Entry> {
 /// Prefer the warmest lane. Cargo holds its own build-directory lock through
 /// linking, so concurrent builds need separate directories even when their
 /// dependency inputs agree. Only create overflow lanes under contention.
-pub(crate) fn native_build(mut key: String) -> io::Result<(Entry, PathBuf)> {
+pub(crate) fn native_build(mut key: String) -> io::Result<CargoBuild> {
     const LANES: u8 = 8;
     let primary = key.len();
     for lane in 0..LANES {
@@ -264,17 +304,12 @@ pub(crate) fn native_build(mut key: String) -> io::Result<(Entry, PathBuf)> {
             key.push(char::from(b'0' + lane));
         }
         match acquire(Kind::Native, key.as_bytes(), Access::TryWrite) {
-            Ok(slot) => {
-                let directory = slot.build_directory()?;
-                return Ok((slot, directory));
-            }
+            Ok(slot) => return slot.into_build(),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
     }
-    let slot = lock(Kind::Native, &key.as_bytes()[..primary])?;
-    let directory = slot.build_directory()?;
-    Ok((slot, directory))
+    lock(Kind::Native, &key.as_bytes()[..primary])?.into_build()
 }
 
 #[derive(Clone, Copy)]
@@ -282,13 +317,14 @@ enum Access {
     Read,
     Write,
     TryWrite,
+    // Do not renew an incompatible candidate or attribute it to this project.
+    Inspect,
 }
 
 fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
     let parent = root()?.join(kind.name());
     let path = directory(kind, key)?;
     let marker = path.join(".lock");
-    let touch_after = settings()?.interval.min(Duration::from_hours(24));
     match check_directory(&parent) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => private_directory(&parent)?,
         result => result?,
@@ -305,7 +341,7 @@ fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
         match access {
             Access::Read => guard.lock_shared()?,
             Access::Write => guard.lock()?,
-            Access::TryWrite => guard.try_lock()?,
+            Access::TryWrite | Access::Inspect => guard.try_lock()?,
         }
         // A collector may have retired this slot while we waited on the old
         // inode. Never write to a replacement directory under the old lock.
@@ -316,16 +352,10 @@ fn acquire(kind: Kind, key: &[u8], access: Access) -> io::Result<Entry> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         }
-        if held
-            .modified()?
-            .elapsed()
-            .is_ok_and(|age| age >= touch_after)
-        {
-            guard.set_modified(SystemTime::now())?;
+        let entry = Entry { path, guard };
+        if !matches!(access, Access::Inspect) {
+            entry.record_use(kind, &held)?;
         }
-        return Ok(Entry {
-            path,
-            _guard: guard,
-        });
+        return Ok(entry);
     }
 }

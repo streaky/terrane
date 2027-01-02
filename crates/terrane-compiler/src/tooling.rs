@@ -1059,6 +1059,9 @@ impl ToolingEngine {
             lock,
             options,
         } = inputs;
+        let _references = manifest
+            .as_ref()
+            .map(|_| crate::shared_cache::track_project(&authored_package.root));
         let analyze_authored =
             options.semantic && (!authored_package.units.is_empty() || manifest.is_some());
         let mut syntax_invalid = documents
@@ -5975,6 +5978,9 @@ declarations = ["/app::main"]
     }
     #[test]
     fn dependency_inputs_drive_snapshot_invalidation() {
+        if crate::private_cache::run() {
+            return;
+        }
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/conformance/check/rust-dependency-reqwest")
             .canonicalize()
@@ -5984,13 +5990,9 @@ declarations = ["/app::main"]
         fs::create_dir_all(&source_directory).expect("temporary package source directory");
         let manifest_path = directory.path().join("package.toml");
         let source_path = source_directory.join("main.trn");
-        fs::copy(fixture.join("package.toml"), &manifest_path).expect("copy manifest");
-        fs::copy(fixture.join("src/main.trn"), &source_path).expect("copy source");
-        fs::copy(
-            fixture.join("terrane-dependencies.lock"),
-            directory.path().join("terrane-dependencies.lock"),
-        )
-        .expect("copy dependency lock");
+        for relative in ["package.toml", "src/main.trn", "terrane-dependencies.lock"] {
+            fs::copy(fixture.join(relative), directory.path().join(relative)).unwrap();
+        }
         let manifest_text = fs::read_to_string(&manifest_path).expect("manifest");
         let source_text = fs::read_to_string(&source_path).expect("source");
         let manifest_uri = format!("file://{}", manifest_path.display());
@@ -6016,6 +6018,15 @@ declarations = ["/app::main"]
                 .expect("dependency snapshot")
         };
         let first = open_dependency(&mut engine, &manifest_text, &source_text);
+        let workspace = directory.path().join(".trn/dependencies");
+        let reference = fs::read(workspace.join("projection.ref")).unwrap();
+        let repeated = open_dependency(&mut engine, &manifest_text, &source_text);
+        assert_eq!(first.snapshot_id, repeated.snapshot_id);
+        assert_eq!(
+            fs::read(workspace.join("projection.ref")).unwrap(),
+            reference
+        );
+        assert!(!workspace.join("projection.json").exists());
         let Availability::Known(first_projection) = &first.dependency_projection else {
             panic!("real dependency projection should be known");
         };
@@ -6078,6 +6089,7 @@ declarations = ["/app::main"]
         uri: &str,
         open: impl Fn(&mut ToolingEngine, &str) -> SnapshotMetadata,
     ) {
+        use sha2::Digest as _;
         let source = "namespace app\nfrom /deps/http import StatusCode as ReplyCode\nfunction main;\n    reply ReplyCode = ReplyCode::from_u16; 200\n    print; (reply.is_success;)\n";
         let signature = |engine: &ToolingEngine, snapshot: &SnapshotMetadata| {
             engine
@@ -6148,12 +6160,17 @@ declarations = ["/app::main"]
             );
         }
 
-        // Keep the Cargo inputs and the artifact's advertised digest unchanged.
-        let path = root.join(".trn/dependencies/projection.json");
+        // Keep Cargo inputs and the advertised semantic hash unchanged. Even
+        // a self-consistent storage trailer cannot authorize altered bindings.
+        let path =
+            crate::rust_interop::projection::referenced_payload(&root.join(".trn/dependencies"));
+        let bytes = fs::read(&path).unwrap();
         let mut artifact: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            serde_json::from_slice(&bytes[..bytes.len() - 32]).unwrap();
         artifact["native_build_identity"] = "different-build".into();
-        fs::write(path, serde_json::to_vec(&artifact).unwrap()).unwrap();
+        let mut bytes = serde_json::to_vec(&artifact).unwrap();
+        bytes.extend_from_slice(&sha2::Sha256::digest(&bytes));
+        fs::write(path, bytes).unwrap();
         for (text, prior) in [(pending.as_str(), &recovered), (source, &checked)] {
             let reopened = open(engine, text);
             assert_ne!(reopened.snapshot_id, prior.snapshot_id);

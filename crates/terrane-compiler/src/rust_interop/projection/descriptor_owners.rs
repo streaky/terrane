@@ -2,7 +2,7 @@
 //! A source-only placeholder cannot carry binding, native identity or capability
 //! proofs. Descriptor fields and closed weak handles share this publication path.
 use super::{
-    BTreeMap, HashMap, Id, Item, ItemSummary, ProjectedBoundaryCapabilities,
+    BTreeMap, HashMap, Id, Item, ItemSummary, ProjectedBoundaryCapabilities, ProjectedDependency,
     ProjectedFieldConversion, ProjectedItem, ProjectedKind, ProjectedType,
 };
 use terrane_ir_interop::fields::native_field_capabilities;
@@ -20,10 +20,48 @@ pub(super) fn owned_field_conversion(
     }
 }
 
-pub(super) fn add_backing_owners(items: &mut Vec<ProjectedItem>, namespace: &str) {
+// An opaque backing is a fallback. Publishing it while projecting a single
+// document can shadow a full declaration from a different crate or fragment.
+pub(super) fn add_backing_owners(dependencies: &mut [ProjectedDependency]) {
+    let mut pending = Vec::new();
+    for (index, dependency) in dependencies.iter().enumerate() {
+        let referenced = backing_types(&dependency.items);
+        if !referenced.is_empty() {
+            pending.push((index, referenced));
+        }
+    }
+    if pending.is_empty() {
+        return;
+    }
+    let declared = dependencies
+        .iter()
+        .flat_map(|dependency| &dependency.items)
+        .filter(|item| {
+            matches!(
+                item.kind,
+                ProjectedKind::ForeignType { .. }
+                    | ProjectedKind::Enum { .. }
+                    | ProjectedKind::Interface(_)
+            )
+        })
+        .map(|item| item.rust_path.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    for (_, referenced) in &mut pending {
+        referenced.retain(|path, _| !declared.contains(path.as_str()));
+    }
+    for (index, referenced) in pending {
+        if !referenced.is_empty() {
+            let dependency = &mut dependencies[index];
+            let namespace = format!("/deps/{}", dependency.name.replace('_', "-"));
+            publish(&mut dependency.items, &namespace, referenced);
+        }
+    }
+}
+
+fn backing_types(items: &[ProjectedItem]) -> BTreeMap<String, String> {
     let mut referenced = BTreeMap::new();
     let mut signature_types = BTreeMap::new();
-    for item in items.iter() {
+    for item in items {
         collect_signature_types(&item.kind, &mut signature_types);
         if let ProjectedKind::ForeignType {
             fields,
@@ -46,11 +84,24 @@ pub(super) fn add_backing_owners(items: &mut Vec<ProjectedItem>, namespace: &str
             );
         }
     }
+    referenced
+}
+
+fn publish(
+    items: &mut Vec<ProjectedItem>,
+    namespace: &str,
+    mut referenced: BTreeMap<String, String>,
+) {
+    // Different descriptor fields may refer to distinct versions of the
+    // same nominal. Neither backing owner gets the bare name by sort order.
+    let mut names = std::collections::BTreeSet::new();
+    if referenced.values().any(|name| !names.insert(name)) {
+        referenced = super::source_rendering::foreign_aliases(&referenced);
+    }
     for (rust_path, name) in referenced {
-        if items.iter().any(|item| item.rust_path == rust_path)
-            || items
-                .iter()
-                .any(|item| item.namespace == namespace && item.name == name)
+        if items
+            .iter()
+            .any(|item| item.namespace == namespace && item.name == name)
         {
             continue;
         }

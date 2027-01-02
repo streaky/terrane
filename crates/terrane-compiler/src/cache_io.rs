@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 /// SHA-256 stream with an explicit length-prefix operation for structured components.
+#[derive(Clone)]
 pub(crate) struct HashWriter(Sha256);
 
 impl HashWriter {
@@ -19,6 +20,10 @@ impl HashWriter {
     pub(crate) fn part(&mut self, bytes: &[u8]) {
         self.0.update((bytes.len() as u64).to_le_bytes());
         self.0.update(bytes);
+    }
+
+    pub(crate) fn finish(self) -> [u8; 32] {
+        self.0.finalize().into()
     }
 
     pub(crate) fn finish_hex(self) -> String {

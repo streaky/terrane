@@ -171,6 +171,7 @@ fn assert_witness_count(capture: &Path, tools: &(PathBuf, PathBuf)) {
 
 #[test]
 fn native_coverage_records_execution_on_cache_hits_and_in_cleared_test_children() {
+    use std::os::unix::fs::MetadataExt as _;
     let Some(tools) = llvm_tools() else {
         return;
     };
@@ -180,13 +181,16 @@ fn native_coverage_records_execution_on_cache_hits_and_in_cleared_test_children(
     assert_eq!(output.stdout, b"42\n");
     assert_witness_count(&first, &tools);
 
-    let build_target = fixture.0.join(".trn/cache/target");
-    fs::remove_dir_all(&build_target).unwrap();
+    let artifact = fixture
+        .0
+        .join(".trn/build/application/artifacts/debug/terrane_program");
+    let running = fs::File::open(&artifact).unwrap();
     let restored = fixture.0.join("restored-capture");
     let output = successful(fixture.command("run", &restored).output().unwrap());
     assert_eq!(output.stdout, b"42\n");
-    assert!(
-        !build_target.exists(),
+    assert_eq!(
+        running.metadata().unwrap().ino(),
+        fs::metadata(&artifact).unwrap().ino(),
         "a cache hit must not rebuild the generated crate"
     );
     assert_witness_count(&restored, &tools);

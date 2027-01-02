@@ -1,0 +1,7 @@
+[package]
+name = "terrane-mixed-witness"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+terrane-mixed-macro = { path = "../terrane-mixed-macro-0.1.0" }

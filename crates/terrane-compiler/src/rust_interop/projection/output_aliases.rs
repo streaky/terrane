@@ -121,11 +121,7 @@ pub(super) fn hydrate(
     target: &str,
     containment: Containment,
 ) -> Result<bool, ProjectionError> {
-    let workspace = inputs.workspace;
-    let packages = super::package_identities::Packages::new(
-        &inputs.graph,
-        super::package_identities::read_artifacts(workspace)?,
-    );
+    let packages = inputs.packages();
     let mut attempted = BTreeSet::new();
     let mut wanted = BTreeSet::new();
     loop {

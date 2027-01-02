@@ -1,0 +1,14 @@
+namespace app
+
+from /deps/bytes import BytesMut
+
+function main;
+    buffer = BytesMut::with_capacity; 8
+    remaining = buffer.remaining_mut;
+    print; remaining > 0
+    build-value int64 = rust
+        terrane_mixed_witness::build_value()
+    macro-value int64 = rust
+        terrane_mixed_witness::macro_value()
+    print; build-value
+    print; macro-value

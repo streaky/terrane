@@ -3,11 +3,14 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::native_hydration::{Scratch, verify_generated_lock};
 use crate::native_snapshot::{DependencySnapshot, local_manifests};
+use terrane_rust_analysis::CargoBuild;
+
+mod overlap;
 
 #[derive(Debug)]
 pub struct NativeBuildError(String);
@@ -482,12 +485,26 @@ pub fn write_regex_support(directory: &Path) -> std::io::Result<()> {
 
 /// Select compatible Cargo intermediates, not a final executable target.
 /// The cache chooses an idle build directory for this graph and retains
-/// exclusive use of it until Cargo exits.
+/// exclusive use of it through artifact publication.
 fn intermediate_directory(
     root: &Path,
     compilation: &crate::Compilation,
     contained: bool,
-) -> std::io::Result<(crate::shared_cache::Entry, std::path::PathBuf)> {
+    profile: Option<&str>,
+    verified: Option<terrane_rust_analysis::cargo_graph::Metadata>,
+) -> std::io::Result<CargoBuild> {
+    let placement = compilation
+        .dependency_snapshot
+        .as_deref()
+        .filter(|_| profile.is_some() && std::env::var_os("TERRANE_COVERAGE_DIR").is_none())
+        .map(|snapshot| &snapshot.placement);
+    if let Some(policy @ crate::shared_cache::overlap::Placement::Registry { configuration, .. }) =
+        placement
+        && let Some(scope) = overlap::scope(root, contained, configuration)
+        && let Some(build) = policy.try_build(&scope)?
+    {
+        return Ok(build);
+    }
     let mut identity = crate::cache_io::HashWriter::new();
     identity.part(crate::BUILD_TOOLCHAIN.as_bytes());
     identity.part(if contained { b"contained" } else { b"host" });
@@ -507,24 +524,38 @@ fn intermediate_directory(
             }
         }
     }
+    if contained
+        && let (Some(crate::shared_cache::overlap::Placement::Mixed(plan)), Some(profile)) =
+            (placement, profile)
+    {
+        return overlap::mixed_build(root, plan, identity.finish_hex(), profile, verified);
+    }
     crate::shared_cache::native_build(identity.finish_hex())
+}
+
+/// Cargo's two output trees are writable only while the lane is leased.
+#[derive(Debug)]
+pub struct NativeOutputs {
+    pub target: PathBuf,
+    pub intermediates: CargoBuild,
+    _permit: terrane_rust_analysis::TestBuild,
 }
 
 /// Prepare a native Cargo process using the same fetch, containment and toolchain
 /// policy for ordinary artifacts and host-side consumer executables.
 /// The caller must hold the role's workspace lock for a shared project crate.
-/// Keep the returned cache lease alive through the command's completion.
+/// Keep the returned cache lease alive through publication of the finished artifact.
 ///
 /// # Errors
 ///
 /// Returns dependency-fetch or generated workspace preparation failures.
 pub fn prepare_cargo_command(
     crate_dir: &Path,
-    target_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
-) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
-    prepare_cargo_command_in(crate_dir, target_dir, compilation, role, None)
+    profile: &str,
+) -> Result<(Command, NativeOutputs), NativeBuildError> {
+    prepare_cargo_command_in(crate_dir, compilation, role, profile, None)
 }
 
 /// The tool slot, not the source package, owns the generated crate and its
@@ -534,23 +565,23 @@ pub(crate) fn prepare_tool_cargo_command(
     target_dir: &Path,
     compilation: &crate::Compilation,
     cwd: &Path,
-) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
+) -> Result<(Command, NativeOutputs), NativeBuildError> {
     prepare_cargo_command_in(
         crate_dir,
-        target_dir,
         compilation,
         GeneratedCrateRole::ConsumerTool,
-        Some(cwd),
+        "debug",
+        Some((cwd, target_dir)),
     )
 }
 
 fn prepare_cargo_command_in(
     crate_dir: &Path,
-    target_dir: &Path,
     compilation: &crate::Compilation,
     role: GeneratedCrateRole,
-    cwd: Option<&Path>,
-) -> Result<(Command, crate::shared_cache::Entry), NativeBuildError> {
+    profile: &str,
+    tool: Option<(&Path, &Path)>,
+) -> Result<(Command, NativeOutputs), NativeBuildError> {
     let has_rust_dependencies = !compilation.rust_dependencies.is_empty();
     let containment = compilation.dependency_containment;
     let contained = has_rust_dependencies
@@ -558,10 +589,11 @@ fn prepare_cargo_command_in(
     let root = crate_dir.canonicalize().map_err(|error| {
         NativeBuildError::backend(format!("cannot canonicalize generated crate: {error}"))
     })?;
-    let cwd = cwd.unwrap_or(&root);
+    let cwd = tool.map_or(root.as_path(), |(cwd, _)| cwd);
+    let mut verified = None;
     if has_rust_dependencies {
         if let Some(snapshot) = &compilation.dependency_snapshot {
-            prepare_locked_workspace(&root, cwd, role, snapshot)
+            verified = prepare_locked_workspace(&root, cwd, role, snapshot)
                 .map_err(NativeBuildError::backend)?;
         } else {
             require_cargo_success(
@@ -577,18 +609,30 @@ fn prepare_cargo_command_in(
             );
         }
     }
-    fs::create_dir_all(target_dir).map_err(|error| {
-        NativeBuildError::backend(format!("cannot create Cargo target directory: {error}"))
+    let permit = terrane_rust_analysis::TestBuild::acquire().map_err(|error| {
+        NativeBuildError::backend(format!("cannot schedule native build: {error}"))
     })?;
-    let target = target_dir.canonicalize().map_err(|error| {
-        NativeBuildError::backend(format!(
-            "cannot canonicalize Cargo target directory: {error}"
-        ))
+    let intermediates = intermediate_directory(
+        cwd,
+        compilation,
+        contained,
+        tool.is_none().then_some(profile),
+        verified,
+    )
+    .map_err(|error| {
+        NativeBuildError::backend(format!("cannot access native build cache: {error}"))
     })?;
-    let (lease, intermediates) =
-        intermediate_directory(cwd, compilation, contained).map_err(|error| {
-            NativeBuildError::backend(format!("cannot access native build cache: {error}"))
-        })?;
+    // Cargo links its final output into the target directory. Keep those
+    // links on the same filesystem even when the project is on another mount.
+    // Consumer tools retain their own staged workspace and executable.
+    let target = if let Some((_, target_dir)) = tool {
+        fs::create_dir_all(target_dir).and_then(|()| target_dir.canonicalize())
+    } else {
+        crate::shared_cache::native_target(&intermediates)
+    }
+    .map_err(|error| {
+        NativeBuildError::backend(format!("cannot prepare Cargo target directory: {error}"))
+    })?;
     let mut cargo = if contained {
         let mut command = Command::new("bwrap");
         command.args([
@@ -608,28 +652,33 @@ fn prepare_cargo_command_in(
             // The private /tmp otherwise hides the provider's Cargo config.
             command.arg("--ro-bind").arg(cwd).arg(cwd);
         }
-        command
-            .arg("--bind")
-            .arg(&root)
-            .arg(&root)
-            .arg("--bind")
-            .arg(&target)
-            .arg(&target)
-            .arg("--bind")
-            .arg(&intermediates)
-            .arg(&intermediates)
-            .args(["--", "cargo"]);
+        command.arg("--bind").arg(&root).arg(&root);
+        intermediates.bind(&mut command);
+        // Separate bind mounts break hard links even on one filesystem.
+        // Only the consumer's target lives outside the leased build tree.
+        if tool.is_some() {
+            command.arg("--bind").arg(&target).arg(&target);
+        }
+        command.args(["--", "cargo"]);
         command
     } else {
         Command::new("cargo")
     };
     crate::rust_interop::configure_cargo_command(&mut cargo);
+    permit.configure(&mut cargo);
     configure_generated_toolchain(&mut cargo, crate_dir);
     cargo
         .current_dir(cwd)
-        .env("CARGO_TARGET_DIR", target)
-        .env("CARGO_BUILD_BUILD_DIR", intermediates);
-    Ok((cargo, lease))
+        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_BUILD_DIR", &intermediates.directory);
+    Ok((
+        cargo,
+        NativeOutputs {
+            target,
+            intermediates,
+            _permit: permit,
+        },
+    ))
 }
 
 fn prepare_locked_workspace(
@@ -637,7 +686,7 @@ fn prepare_locked_workspace(
     cwd: &Path,
     role: GeneratedCrateRole,
     snapshot: &DependencySnapshot,
-) -> Result<(), String> {
+) -> Result<Option<terrane_rust_analysis::cargo_graph::Metadata>, String> {
     let lock_path = root.join("Cargo.lock");
     let existing = match fs::read_to_string(&lock_path) {
         Ok(lock) => Some(lock),
@@ -676,6 +725,7 @@ fn prepare_locked_workspace(
     verify_generated_lock(&snapshot.lock, &resolved, role.cargo_name())?;
     verify_local_manifests(cwd, root, stage, snapshot)?;
     fs::rename(staged_lock, lock_path)
+        .map(|()| None) // Staged metadata is not the final workspace's resolution.
         .map_err(|error| format!("cannot publish generated dependency lock: {error}"))
 }
 
@@ -684,9 +734,9 @@ fn verify_local_manifests(
     root: &Path,
     workspace: &Path,
     snapshot: &DependencySnapshot,
-) -> Result<(), String> {
+) -> Result<Option<terrane_rust_analysis::cargo_graph::Metadata>, String> {
     if snapshot.local_manifests.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let output = require_cargo_success(
         run_workspace_cargo(
@@ -709,7 +759,7 @@ fn verify_local_manifests(
             changed.manifest_path.display(),
         ));
     }
-    Ok(())
+    Ok(Some(metadata))
 }
 
 fn run_workspace_cargo(
@@ -746,17 +796,18 @@ fn require_cargo_success(output: Output, operation: &str) -> Result<Output, Stri
     }
 }
 
-fn configure_generated_toolchain(command: &mut Command, crate_dir: &Path) {
-    let Ok(metadata) = fs::read_to_string(crate_dir.join("terrane-build.toml")) else {
-        return;
-    };
-    let Some(toolchain) = metadata.lines().find_map(|line| {
+fn generated_toolchain(crate_dir: &Path) -> Option<String> {
+    let metadata = fs::read_to_string(crate_dir.join("terrane-build.toml")).ok()?;
+    metadata.lines().find_map(|line| {
         line.strip_prefix("rust-toolchain = ")
-            .map(|value| value.trim_matches('"'))
-    }) else {
-        return;
-    };
-    if toolchain != "system" {
+            .map(|value| value.trim_matches('"').to_owned())
+    })
+}
+
+fn configure_generated_toolchain(command: &mut Command, crate_dir: &Path) {
+    if let Some(toolchain) = generated_toolchain(crate_dir)
+        && toolchain != "system"
+    {
         command
             .arg(format!("+{toolchain}"))
             .env("RUSTUP_AUTO_INSTALL", "0");
@@ -787,6 +838,61 @@ mod tests {
             ".cargo-checksum.json",
             &format!(r#"{{"files":{{}},"package":"{}"}}"#, "a".repeat(64)),
         );
+    }
+
+    #[test]
+    fn generated_host_inputs() {
+        use sha2::{Digest as _, Sha256};
+        let fixture = Scratch::create(&std::env::temp_dir()).unwrap();
+        let root = fixture.path();
+        write(root, "src/main.rs", "fn main() {}\n");
+        write(
+            root,
+            "terrane-build.toml",
+            &format!("rust-toolchain = \"{}\"\n", crate::BUILD_TOOLCHAIN),
+        );
+        let configuration: [u8; 32] =
+            Sha256::digest(crate::cache_identity::cargo_configuration(root).unwrap()).into();
+        let fingerprint = || {
+            overlap::scope(root, true, &configuration).map(crate::cache_io::HashWriter::finish_hex)
+        };
+        let graph = |dependencies, debug| {
+            write(
+                root,
+                "Cargo.toml",
+                &format!(
+                    "[package]\nname='app'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[profile.dev]\ndebug={debug}\n[dependencies]\n{dependencies}\n"
+                ),
+            );
+            let locked =
+                run_workspace_cargo(root, root, root, &["generate-lockfile", "--offline"]).unwrap();
+            assert!(
+                locked.status.success(),
+                "{}",
+                String::from_utf8_lossy(&locked.stderr)
+            );
+            fingerprint().unwrap()
+        };
+        let base = graph("serde_core='=1.0.228'", 1);
+        assert_eq!(base, graph("serde_core='=1.0.228'\nitoa='=1.0.18'", 1));
+        assert_ne!(base, graph("serde_core='=1.0.228'", 0));
+        assert_ne!(
+            base,
+            graph("serde_core={version='=1.0.228',default-features=false}", 1)
+        );
+        assert_ne!(
+            base,
+            graph("serde_core='=1.0.228'\nserde_derive='=1.0.228'", 1)
+        );
+        write(
+            root,
+            ".cargo/config.toml",
+            "[build]\nrustflags=['--cfg=other']\n",
+        );
+        assert!(fingerprint().is_none());
+        fs::remove_file(root.join(".cargo/config.toml")).unwrap();
+        write(root, "terrane-build.toml", "rust-toolchain = \"system\"\n");
+        assert!(fingerprint().is_none());
     }
 
     #[test]
@@ -827,6 +933,8 @@ mod tests {
                 manifest_path: root.join(projected).join("Cargo.toml"),
             }]),
             build_identity: "fixture".to_owned(),
+            shared_probe_inputs: None,
+            placement: crate::shared_cache::overlap::Placement::Exact,
         };
         let assert_locked = |lock: &str, name: &str, version: &str| {
             let lock: toml::Value = lock.parse().unwrap();
@@ -868,7 +976,9 @@ mod tests {
         assert_locked(&reconciled, "runtime-pin", "1.0.0");
 
         write(&root, "Cargo.toml", &manifest);
-        let error = prepare_locked_workspace(&root, &root, role, &snapshot).unwrap_err();
+        let Err(error) = prepare_locked_workspace(&root, &root, role, &snapshot) else {
+            panic!("changed local manifest was accepted");
+        };
         assert!(error.contains("`projected 1.0.0`"), "{error}");
         assert_eq!(fs::read_to_string(lock_path).unwrap(), reconciled);
     }

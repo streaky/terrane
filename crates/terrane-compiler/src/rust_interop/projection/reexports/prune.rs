@@ -124,7 +124,7 @@ fn prunes_only_on_local_success() {
     .unwrap();
     let exact = resolve(&root, &dependencies, None).unwrap();
     assert_eq!(exact.resolution.outcome, ResolutionOutcome::ExactCache);
-    assert!(!legacy.exists());
+    assert!(legacy.is_file());
     assert!(obsolete.is_file());
     assert!(retained.is_file());
 

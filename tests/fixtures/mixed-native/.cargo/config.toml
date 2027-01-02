@@ -1,0 +1,2 @@
+[patch.crates-io]
+terrane-mixed-witness = { path = "fixture-registry/terrane-mixed-witness-0.1.0" }

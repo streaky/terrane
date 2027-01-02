@@ -16,25 +16,6 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const ARTIFACT_URL_ENV: &str = "TERRANE_PROJECTION_ARTIFACT_URL";
 
-/// The semantic projection hash deliberately excludes telemetry and history.
-/// Cover the complete portable byte stream too, before installing a local copy.
-pub(super) fn read_shared_projection(entry: &crate::shared_cache::Entry) -> Option<Vec<u8>> {
-    let mut bytes = fs::read(entry.path().join("projection.bin")).ok()?;
-    let end = bytes.len().checked_sub(32)?;
-    let (payload, checksum) = bytes.split_at(end);
-    if Sha256::digest(payload)[..] != *checksum {
-        return None;
-    }
-    bytes.truncate(end);
-    Some(bytes)
-}
-
-pub(super) fn publish_shared_projection(entry: &crate::shared_cache::Entry, bytes: &[u8]) {
-    let checksum = Sha256::digest(bytes);
-    // An unavailable optional accelerator must not invalidate a successful local resolution.
-    let _ = write_cache_atomically(&entry.path().join("projection.bin"), &[bytes, &checksum]);
-}
-
 pub(super) fn fetch_remote_projection(
     identity: &str,
     native_inputs: &str,
@@ -238,83 +219,6 @@ pub(super) fn projection_content_hash(projection: &Projection) -> Result<String,
     Ok(format!("{:x}", Sha256::digest(payload)))
 }
 
-pub(super) fn remove_legacy_projection_cache(directory: &Path) -> Result<(), ProjectionError> {
-    let mut rustdoc_directories = Vec::new();
-    for entry in fs::read_dir(directory).map_err(io_error("read dependency projection cache"))? {
-        let entry = entry.map_err(io_error("read dependency projection cache entry"))?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if matches!(name, "owner-rustdoc" | "dependency-rustdoc")
-            && entry
-                .file_type()
-                .map_err(io_error("read legacy Rustdoc cache type"))?
-                .is_dir()
-        {
-            rustdoc_directories.push(path);
-            continue;
-        }
-        let json_stem = name.strip_suffix(".json").unwrap_or_default();
-        let identity_stem = name.strip_suffix(".identity").unwrap_or_default();
-        let legacy_projection = json_stem
-            .strip_prefix("projection-")
-            .is_some_and(is_legacy_cache_hash);
-        let legacy_owner = json_stem
-            .strip_prefix("owner-rustdoc-")
-            .is_some_and(is_legacy_cache_hash)
-            || identity_stem
-                .strip_prefix("owner-rustdoc-")
-                .is_some_and(is_legacy_cache_hash);
-        if (legacy_projection || legacy_owner)
-            && entry
-                .file_type()
-                .map_err(io_error("read legacy projection cache type"))?
-                .is_file()
-        {
-            fs::remove_file(path).map_err(io_error("remove legacy projection cache"))?;
-        }
-    }
-    if !rustdoc_directories.is_empty() {
-        // Older resolvers may still use this lock. Never replace or unlink its
-        // inode: existing waiters would no longer coordinate with new openers.
-        let path = directory.join("rustdoc.lock");
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if !metadata.is_file() => return Ok(()),
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_error("read legacy Rustdoc lock type")(error)),
-        }
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)
-            .map_err(io_error("open legacy Rustdoc workspace lock"))?;
-        lock.lock()
-            .map_err(io_error("lock legacy Rustdoc workspace"))?;
-        for path in rustdoc_directories {
-            match fs::symlink_metadata(&path) {
-                Ok(metadata) if metadata.is_dir() => {}
-                Ok(_) => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(io_error("read legacy Rustdoc cache type")(error)),
-            }
-            match fs::remove_dir_all(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(io_error("remove legacy Rustdoc cache")(error)),
-            }
-        }
-    }
-    Ok(())
-}
-
-fn is_legacy_cache_hash(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 #[derive(Deserialize)]
 pub(super) struct ProjectionCacheIdentity<'a> {
     #[serde(borrow)]
@@ -376,18 +280,25 @@ pub(super) fn write_cache_atomically(
     let name = path.file_name().ok_or_else(|| ProjectionError {
         message: format!("cache path `{}` has no file name", path.display()),
     })?;
-    let sequence = TEMP_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temporary = parent.join(format!(
-        ".{}.{}.{}.tmp",
-        name.to_string_lossy(),
-        std::process::id(),
-        sequence
-    ));
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(io_error("create temporary dependency cache"))?;
+    let (temporary, file) = loop {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temporary = parent.join(format!(
+            ".{}.{}.{}.tmp",
+            name.to_string_lossy(),
+            std::process::id(),
+            sequence
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            // A previous writer may have been interrupted before rename.
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(io_error("create temporary dependency cache")(error)),
+        }
+    };
     let mut file = std::mem::DropGuard::new(file, |file| {
         drop(file);
         let _ = fs::remove_file(&temporary);

@@ -489,6 +489,7 @@ pub(crate) fn run(arguments: &[OsString]) -> Result<ExitCode, CliFailure> {
         .to_str()
         .filter(|scope| *scope == "all" || scope.starts_with('/'))
         .ok_or_else(|| CliFailure::usage_with(USAGE))?;
+    let _references = terrane_compiler::shared_cache::track_project(input);
     let (package, is_manifest) = load_package(input)?;
     let snapshot = export_snapshot(&package, is_manifest, scope)?;
     let output = Path::new(&arguments[5]);
